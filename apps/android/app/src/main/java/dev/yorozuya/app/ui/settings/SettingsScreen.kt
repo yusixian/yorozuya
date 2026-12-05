@@ -37,6 +37,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -54,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,6 +66,8 @@ import dev.yorozuya.app.core.ai.AiConnectionTestResult
 import dev.yorozuya.app.core.data.db.RequestLogEntity
 import dev.yorozuya.app.core.data.prefs.UiDensity
 import dev.yorozuya.app.core.data.prefs.UserPreferences
+import dev.yorozuya.app.core.update.AppUpdater
+import dev.yorozuya.app.core.update.ReleaseUpdateInfo
 import dev.yorozuya.app.core.model.PromptCategory
 import dev.yorozuya.app.core.model.PromptOutputContract
 import dev.yorozuya.app.core.model.PromptPreset
@@ -87,6 +91,10 @@ fun SettingsScreen(
     presets: List<PromptPreset>,
     requestLogs: List<RequestLogEntity> = emptyList(),
     aiClient: AiClient,
+    appUpdater: AppUpdater? = null,
+    hasGithubToken: Boolean = false,
+    getGithubToken: () -> String? = { null },
+    onSaveUpdateConfig: (String, String?) -> Unit = { _, _ -> },
     hasSecret: (ProviderProfile) -> Boolean,
     getSecret: (ProviderProfile) -> String?,
     onSetDarkTheme: (Boolean) -> Unit,
@@ -101,6 +109,7 @@ fun SettingsScreen(
     onClearRequestLogs: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val spacing = LocalYorozuyaSpacing.current
     val extColors = LocalYorozuyaColors.current
     val clipboard = LocalClipboardManager.current
@@ -113,6 +122,13 @@ fun SettingsScreen(
     var onlyFailedLogs by remember { mutableStateOf(false) }
     var testResultMap by remember { mutableStateOf<Map<String, AiConnectionTestResult>>(emptyMap()) }
     var testingProviderId by remember { mutableStateOf<String?>(null) }
+
+    var showUpdateConfigDialog by remember { mutableStateOf(false) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var updateInfo by remember { mutableStateOf<ReleaseUpdateInfo?>(null) }
+    var updateStatusMsg by remember { mutableStateOf<String?>(null) }
+    var downloadProgress by remember { mutableStateOf<Float?>(null) }
+    var downloadedApkFile by remember { mutableStateOf<java.io.File?>(null) }
 
     val displayedLogs = remember(requestLogs, onlyFailedLogs) {
         if (onlyFailedLogs) requestLogs.filter { !it.success } else requestLogs
@@ -147,6 +163,155 @@ fun SettingsScreen(
                         color = extColors.brandWarm,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
+                }
+            }
+        }
+
+        // 0. 应用内更新（GitHub Release）
+        if (appUpdater != null) {
+            item {
+                SettingsCard(title = "应用更新") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = preferences.updateRepoSlug.ifBlank { "未配置更新仓库" },
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                text = if (hasGithubToken) "只读 Token 已加密保存" else "私有仓库需配置只读 Token",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (hasGithubToken) extColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = { showUpdateConfigDialog = true },
+                                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+                            ) {
+                                Text("配置")
+                            }
+                            Button(
+                                enabled = !checkingUpdate && downloadProgress == null,
+                                onClick = {
+                                    if (preferences.updateRepoSlug.isBlank()) {
+                                        showUpdateConfigDialog = true
+                                        return@Button
+                                    }
+                                    scope.launch {
+                                        checkingUpdate = true
+                                        updateStatusMsg = null
+                                        updateInfo = null
+                                        downloadedApkFile = null
+                                        val res = appUpdater.checkLatestRelease(
+                                            repoSlug = preferences.updateRepoSlug,
+                                            currentVersionName = BuildConfig.VERSION_NAME,
+                                            githubToken = getGithubToken(),
+                                        )
+                                        res.fold(
+                                            onSuccess = { info ->
+                                                updateInfo = info
+                                                updateStatusMsg = if (info.isNewer) {
+                                                    "发现新版本 ${info.tagName}"
+                                                } else {
+                                                    "已是最新（${info.tagName}）"
+                                                }
+                                            },
+                                            onFailure = { e ->
+                                                updateStatusMsg = "检查失败：${e.message}"
+                                            },
+                                        )
+                                        checkingUpdate = false
+                                    }
+                                },
+                                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+                            ) {
+                                Text(if (checkingUpdate) "检查中..." else "检查更新")
+                            }
+                        }
+                    }
+
+                    updateStatusMsg?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = when {
+                                msg.startsWith("发现新版本") -> extColors.brandWarm
+                                msg.startsWith("已是最新") -> extColors.success
+                                else -> MaterialTheme.colorScheme.error
+                            },
+                        )
+                    }
+
+                    val info = updateInfo
+                    if (info != null && info.isNewer) {
+                        if (info.notes.isNotBlank()) {
+                            Text(
+                                text = info.notes.trim(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        downloadProgress?.let { progress ->
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text(
+                                text = "下载中 ${(progress * 100).roundToInt()}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = extColors.brandWarm,
+                            )
+                        }
+                        val readyFile = downloadedApkFile
+                        Button(
+                            enabled = downloadProgress == null,
+                            onClick = {
+                                if (readyFile != null && readyFile.exists()) {
+                                    val launched = AppUpdater.triggerApkInstall(context, readyFile)
+                                    if (!launched) {
+                                        updateStatusMsg = "请在系统设置中允许「安装未知应用」，返回后再点一次安装"
+                                    }
+                                } else {
+                                    scope.launch {
+                                        downloadProgress = 0f
+                                        val res = appUpdater.downloadApk(
+                                            cacheDir = context.cacheDir,
+                                            info = info,
+                                            githubToken = getGithubToken(),
+                                            onProgress = { p -> downloadProgress = p },
+                                        )
+                                        downloadProgress = null
+                                        res.fold(
+                                            onSuccess = { file ->
+                                                downloadedApkFile = file
+                                                val launched = AppUpdater.triggerApkInstall(context, file)
+                                                if (!launched) {
+                                                    updateStatusMsg = "下载完成，请允许「安装未知应用」后再次点击安装"
+                                                }
+                                            },
+                                            onFailure = { e ->
+                                                updateStatusMsg = "下载失败：${e.message}"
+                                            },
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 46.dp),
+                        ) {
+                            val sizeMb = if (info.assetSizeBytes > 0L) {
+                                " (%.1f MB)".format(info.assetSizeBytes / (1024f * 1024f))
+                            } else {
+                                ""
+                            }
+                            Text(if (readyFile != null) "安装 ${info.tagName}" else "下载并更新 ${info.tagName}$sizeMb")
+                        }
+                    }
                 }
             }
         }
@@ -628,6 +793,18 @@ fun SettingsScreen(
         )
     }
 
+    if (showUpdateConfigDialog) {
+        UpdateConfigDialog(
+            initialRepo = preferences.updateRepoSlug,
+            hasExistingToken = hasGithubToken,
+            onDismiss = { showUpdateConfigDialog = false },
+            onSave = { repo, token ->
+                onSaveUpdateConfig(repo, token)
+                showUpdateConfigDialog = false
+            },
+        )
+    }
+
     if (showNewProviderDialog || editingProvider != null) {
         ProviderEditorDialog(
             initial = editingProvider,
@@ -655,6 +832,55 @@ fun SettingsScreen(
             },
         )
     }
+}
+
+@Composable
+private fun UpdateConfigDialog(
+    initialRepo: String,
+    hasExistingToken: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String, String?) -> Unit,
+) {
+    var repoSlug by remember { mutableStateOf(initialRepo) }
+    var token by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("应用更新配置") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = repoSlug,
+                    onValueChange = { repoSlug = it },
+                    label = { Text("GitHub 仓库（owner/repo）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = token,
+                    onValueChange = { token = it },
+                    label = {
+                        Text(if (hasExistingToken) "更新只读 Token（留空保持不变）" else "GitHub 只读 Token（Contents: Read）")
+                    },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(repoSlug.trim(), token.trim().takeIf { it.isNotBlank() })
+                },
+            ) {
+                Text("保存")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
 }
 
 @Composable

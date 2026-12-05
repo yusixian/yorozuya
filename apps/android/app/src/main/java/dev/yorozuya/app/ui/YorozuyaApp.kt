@@ -92,6 +92,7 @@ import dev.yorozuya.app.core.model.RecordToolType
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.core.theme.LocalYorozuyaSpacing
 import dev.yorozuya.app.core.theme.YorozuyaTheme
+import dev.yorozuya.app.core.update.AppUpdater
 import dev.yorozuya.app.core.work.PendingAnalysisScheduler
 import dev.yorozuya.app.tools.audio.AudioPlaybackBar
 import dev.yorozuya.app.tools.audio.AudioRecordingService
@@ -266,6 +267,17 @@ fun YorozuyaApp(
                         presets = presets,
                         requestLogs = requestLogs,
                         aiClient = container.aiClient,
+                        appUpdater = container.appUpdater,
+                        hasGithubToken = container.secretStore.hasSecret(AppUpdater.GITHUB_TOKEN_SECRET_REF),
+                        getGithubToken = { container.secretStore.getSecret(AppUpdater.GITHUB_TOKEN_SECRET_REF) },
+                        onSaveUpdateConfig = { repo, token ->
+                            scope.launch {
+                                container.userPreferences.setUpdateRepoSlug(repo)
+                                if (!token.isNullOrBlank()) {
+                                    container.secretStore.putSecret(AppUpdater.GITHUB_TOKEN_SECRET_REF, token)
+                                }
+                            }
+                        },
                         hasSecret = { container.repository.hasProviderApiKey(it) },
                         getSecret = { container.repository.getProviderApiKey(it) },
                         onSetDarkTheme = { scope.launch { container.userPreferences.setDarkTheme(it) } },
