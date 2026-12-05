@@ -25,6 +25,7 @@ google-services.json
 # Gradle & Android
 .gradle/
 **/build/
+apps/android/app/libs/*.aar
 captures/
 .externalNativeBuild/
 .cxx/

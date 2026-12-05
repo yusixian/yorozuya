@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -25,11 +26,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -41,8 +44,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,9 +62,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import dev.yorozuya.app.core.data.prefs.UserPreferences
 import dev.yorozuya.app.core.model.PromptPreset
 import dev.yorozuya.app.core.model.ProviderProfile
 import dev.yorozuya.app.core.model.ToolKind
+import dev.yorozuya.app.core.speech.ModelInstallState
+import dev.yorozuya.app.core.speech.SpeechModelCatalog
+import dev.yorozuya.app.core.speech.SpeechModelManager
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.core.theme.LocalYorozuyaSpacing
 import dev.yorozuya.app.core.util.TimeUtil
@@ -68,6 +78,11 @@ fun AudioToolScreen(
     presets: List<PromptPreset> = emptyList(),
     providers: List<ProviderProfile> = emptyList(),
     isTabletop: Boolean = false,
+    preferences: UserPreferences = UserPreferences(),
+    speechModelManager: SpeechModelManager? = null,
+    onSetLiveSubtitlesEnabled: (Boolean) -> Unit = {},
+    onSetLiveTranslateEnabled: (Boolean) -> Unit = {},
+    onOpenSpeechModelsSettings: () -> Unit = {},
     onFinishSaveOnly: (String) -> Unit = {},
     onFinishAnalyzeNow: (String, PromptPreset, ProviderProfile?) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
@@ -77,6 +92,19 @@ fun AudioToolScreen(
     val extColors = LocalYorozuyaColors.current
 
     val recState by AudioRecordingService.state.collectAsState()
+    val modelStates by (speechModelManager?.states?.collectAsState() ?: remember { mutableStateOf(emptyMap()) })
+
+    val activeInstalledModel = remember(preferences.activeAsrModelId, modelStates) {
+        val preferred = SpeechModelCatalog.findById(preferences.activeAsrModelId)
+        if (preferred != null && modelStates[preferred.id] is ModelInstallState.Installed) {
+            preferred
+        } else {
+            SpeechModelCatalog.selectableAsrModels.firstOrNull {
+                modelStates[it.id] is ModelInstallState.Installed
+            }
+        }
+    }
+
     // 把默认录音预设「通用长录音解读」置顶排第 1 位，避免滑出屏幕看不见选中态（走查 #2）
     val audioPresets = remember(presets) {
         val filtered = presets.filter { ToolKind.AUDIO in it.supportedTools }.ifEmpty { presets }
@@ -131,7 +159,7 @@ fun AudioToolScreen(
 
     val isActive = recState.phase == RecordingPhase.RECORDING || recState.phase == RecordingPhase.PAUSED
 
-    // 半折 Tabletop Mode
+    // 半折 Tabletop Mode：上半屏显示实时字幕 + 计时波形，下半屏放大操作按钮
     if (isTabletop && isActive) {
         Column(
             modifier = modifier
@@ -142,25 +170,53 @@ fun AudioToolScreen(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("桌面录音中", style = MaterialTheme.typography.titleMedium, color = extColors.recording)
-                Text(
-                    text = TimeUtil.formatDurationMs(recState.elapsedMs),
-                    fontSize = 38.sp,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                AudioLevelMeter(level = recState.amplitudeLevel)
-                if (recState.savedChunkCount > 0) {
-                    Text("已存 ${recState.savedChunkCount} 段", style = MaterialTheme.typography.bodySmall, color = extColors.success)
-                }
-                recState.marks.forEach { mk ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = "• [${TimeUtil.formatDurationMs(mk.offsetMs)}] ${mk.label ?: "重点"}",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = if (recState.liveSubtitlesActive) "桌面同传中" else "桌面录音中",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = extColors.recording,
                     )
+                    Text(
+                        text = TimeUtil.formatDurationMs(recState.elapsedMs),
+                        fontSize = 26.sp,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                AudioLevelMeter(level = recState.amplitudeLevel)
+                if (recState.liveSubtitlesActive) {
+                    LiveSubtitleFeed(
+                        subtitles = recState.subtitles,
+                        partialTranscript = recState.partialTranscript,
+                        modelTitle = recState.activeAsrModelTitle,
+                        translateEnabled = recState.liveTranslateEnabled,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (recState.savedChunkCount > 0) {
+                            Text("已存 ${recState.savedChunkCount} 段", style = MaterialTheme.typography.bodySmall, color = extColors.success)
+                        }
+                        recState.marks.forEach { mk ->
+                            Text(
+                                text = "• [${TimeUtil.formatDurationMs(mk.offsetMs)}] ${mk.label ?: "重点"}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -168,7 +224,7 @@ fun AudioToolScreen(
 
             Column(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(0.75f)
                     .fillMaxWidth(),
                 verticalArrangement = Arrangement.Center,
             ) {
@@ -238,12 +294,12 @@ fun AudioToolScreen(
         verticalArrangement = Arrangement.spacedBy(spacing.itemGap),
     ) {
         Text(
-            text = "长录音",
+            text = "长录音与实时字幕",
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onBackground,
         )
         Text(
-            text = "每 4 分钟自动分段保存，后台不中断",
+            text = "每 4 分钟自动分段保存，支持端侧离线听写与双语实时字幕",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -268,7 +324,7 @@ fun AudioToolScreen(
                     Text(
                         text = when (recState.phase) {
                             RecordingPhase.IDLE -> "就绪"
-                            RecordingPhase.RECORDING -> "● 录音中"
+                            RecordingPhase.RECORDING -> if (recState.liveSubtitlesActive) "● 实时同传中" else "● 录音中"
                             RecordingPhase.PAUSED -> "❚❚ 已暂停"
                             RecordingPhase.STOPPED_AWAITING_ACTION -> "✓ 已保存"
                         },
@@ -279,7 +335,6 @@ fun AudioToolScreen(
                             else -> extColors.brandWarm
                         },
                     )
-                    // 走查 #3：待机 0 片时不显示多余的「已安全落盘 0 片」
                     if (recState.savedChunkCount > 0) {
                         Text(
                             text = "已存 ${recState.savedChunkCount} 段",
@@ -305,9 +360,92 @@ fun AudioToolScreen(
         recState.errorMessage?.let { msg ->
             Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
+        recState.liveSubtitleNotice?.let { msg ->
+            Text(msg, style = MaterialTheme.typography.bodySmall, color = extColors.brandWarm)
+        }
 
         when (recState.phase) {
             RecordingPhase.IDLE -> {
+                // 实时字幕配置摘要卡片
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, extColors.hairline),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Subtitles,
+                                    contentDescription = null,
+                                    tint = extColors.brandWarm,
+                                )
+                                Column {
+                                    Text("实时字幕与翻译", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        text = if (activeInstalledModel != null) {
+                                            "离线模型：${activeInstalledModel.title}"
+                                        } else {
+                                            "尚未下载离线语音模型，下载后即可边录边出字幕"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            if (activeInstalledModel != null) {
+                                Switch(
+                                    checked = preferences.liveSubtitlesEnabled,
+                                    onCheckedChange = onSetLiveSubtitlesEnabled,
+                                )
+                            }
+                        }
+
+                        if (activeInstalledModel == null) {
+                            OutlinedButton(
+                                onClick = onOpenSpeechModelsSettings,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Outlined.Download, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("去设置页按需下载离线语音模型")
+                            }
+                        } else if (preferences.liveSubtitlesEnabled) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                FilterChip(
+                                    selected = preferences.liveTranslateEnabled,
+                                    onClick = { onSetLiveTranslateEnabled(!preferences.liveTranslateEnabled) },
+                                    label = {
+                                        Text(
+                                            if (preferences.liveTranslateEnabled) "✓ 联网实时翻中文" else "仅显示原文字幕",
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                    },
+                                )
+                                TextButton(onClick = onOpenSpeechModelsSettings) {
+                                    Text("切换模型")
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Text("场景预设", style = MaterialTheme.typography.titleSmall)
                 Row(
                     modifier = Modifier
@@ -346,11 +484,30 @@ fun AudioToolScreen(
                 ) {
                     Icon(Icons.Outlined.Mic, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("开始录音", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = if (activeInstalledModel != null && preferences.liveSubtitlesEnabled) {
+                            "开始实时同传录音"
+                        } else {
+                            "开始录音"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                    )
                 }
             }
 
             RecordingPhase.RECORDING, RecordingPhase.PAUSED -> {
+                if (recState.liveSubtitlesActive) {
+                    LiveSubtitleFeed(
+                        subtitles = recState.subtitles,
+                        partialTranscript = recState.partialTranscript,
+                        modelTitle = recState.activeAsrModelTitle,
+                        translateEnabled = recState.liveTranslateEnabled,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 200.dp, max = 340.dp),
+                    )
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -359,7 +516,7 @@ fun AudioToolScreen(
                     OutlinedTextField(
                         value = markNoteInput,
                         onValueChange = { markNoteInput = it },
-                        placeholder = { Text("重点备注（可选）") },
+                        placeholder = { Text("重点备注（留空自动引用最近字幕）") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
@@ -455,12 +612,16 @@ fun AudioToolScreen(
                         modifier = Modifier.padding(spacing.cardPadding),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        val subSummary = if (recState.subtitles.isNotEmpty()) {
+                            " · 已录得 ${recState.subtitles.size} 条实时字幕"
+                        } else {
+                            ""
+                        }
                         Text(
-                            text = "已保存 ${recState.savedChunkCount} 段录音",
+                            text = "已保存 ${recState.savedChunkCount} 段录音$subSummary",
                             style = MaterialTheme.typography.titleSmall,
                             color = extColors.brandWarm,
                         )
-                        // 走查 #8：多接口时直接允许在停止卡片里选源
                         if (providers.size >= 2) {
                             Row(
                                 modifier = Modifier
@@ -519,6 +680,114 @@ fun AudioToolScreen(
         }
 
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun LiveSubtitleFeed(
+    subtitles: List<LiveSubtitleLine>,
+    partialTranscript: String,
+    modelTitle: String?,
+    translateEnabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val extColors = LocalYorozuyaColors.current
+    val scrollState = rememberScrollState()
+
+    LaunchedEffect(subtitles.size, subtitles.lastOrNull()?.translatedText, partialTranscript) {
+        scrollState.animateScrollTo(scrollState.maxValue)
+    }
+
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.35f)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "实时双语字幕",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = extColors.brandWarm,
+                )
+                Text(
+                    text = buildString {
+                        if (!modelTitle.isNullOrBlank()) append(modelTitle)
+                        if (translateEnabled) append(" · 实时翻中文")
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            HorizontalDivider(color = extColors.hairline)
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (subtitles.isEmpty() && partialTranscript.isBlank()) {
+                    Text(
+                        text = "正在聆听，说话后将实时显示原文与中文译文...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                subtitles.forEach { line ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "[${TimeUtil.formatDurationMs(line.offsetMs)}] ${line.sourceText}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        when {
+                            line.translatedText.isNotBlank() -> {
+                                Text(
+                                    text = line.translatedText,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            line.status == SubtitleTranslateStatus.TRANSLATING -> {
+                                Text(
+                                    text = "翻译中...",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = extColors.brandWarm,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (partialTranscript.isNotBlank()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(8.dp),
+                        color = extColors.highlightSurface,
+                    ) {
+                        Text(
+                            text = "… $partialTranscript",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = extColors.brandWarm,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

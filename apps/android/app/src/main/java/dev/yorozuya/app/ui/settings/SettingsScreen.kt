@@ -47,6 +47,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +67,9 @@ import dev.yorozuya.app.core.ai.AiConnectionTestResult
 import dev.yorozuya.app.core.data.db.RequestLogEntity
 import dev.yorozuya.app.core.data.prefs.UiDensity
 import dev.yorozuya.app.core.data.prefs.UserPreferences
+import dev.yorozuya.app.core.speech.ModelInstallState
+import dev.yorozuya.app.core.speech.SpeechModelCatalog
+import dev.yorozuya.app.core.speech.SpeechModelManager
 import dev.yorozuya.app.core.update.AppUpdater
 import dev.yorozuya.app.core.update.ReleaseUpdateInfo
 import dev.yorozuya.app.core.model.PromptCategory
@@ -92,6 +96,10 @@ fun SettingsScreen(
     requestLogs: List<RequestLogEntity> = emptyList(),
     aiClient: AiClient,
     appUpdater: AppUpdater? = null,
+    speechModelManager: SpeechModelManager? = null,
+    onSetActiveAsrModel: (String) -> Unit = {},
+    onSetLiveSubtitlesEnabled: (Boolean) -> Unit = {},
+    onSetLiveTranslateEnabled: (Boolean) -> Unit = {},
     hasGithubToken: Boolean = false,
     getGithubToken: () -> String? = { null },
     onSaveUpdateConfig: (String, String?) -> Unit = { _, _ -> },
@@ -310,6 +318,216 @@ fun SettingsScreen(
                                 ""
                             }
                             Text(if (readyFile != null) "安装 ${info.tagName}" else "下载并更新 ${info.tagName}$sizeMb")
+                        }
+                    }
+                }
+            }
+        }
+
+        // 0.5 离线语音与实时字幕模型
+        if (speechModelManager != null) {
+            item {
+                val modelStates by speechModelManager.states.collectAsState()
+                SettingsCard(title = "离线语音与实时字幕") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 46.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("录音时开启实时字幕", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                text = "端侧本地识别日语/多语种，同时照常分片保存原声",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = preferences.liveSubtitlesEnabled,
+                            onCheckedChange = onSetLiveSubtitlesEnabled,
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 46.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("实时翻成中文字幕", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                text = "联网时调用默认接口秒翻，断网自动保留本地原文字幕",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = preferences.liveTranslateEnabled,
+                            onCheckedChange = onSetLiveTranslateEnabled,
+                        )
+                    }
+
+                    HorizontalDivider(color = extColors.hairline)
+
+                    val effectiveActiveId = preferences.activeAsrModelId.ifBlank {
+                        SpeechModelCatalog.selectableAsrModels
+                            .firstOrNull { modelStates[it.id] is ModelInstallState.Installed }
+                            ?.id
+                            .orEmpty()
+                    }
+
+                    SpeechModelCatalog.selectableAsrModels.forEach { spec ->
+                        val st = modelStates[spec.id] ?: ModelInstallState.NotInstalled
+                        val isActive = effectiveActiveId == spec.id && st is ModelInstallState.Installed
+
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isActive) extColors.highlightSurface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isActive) extColors.brandWarm.copy(alpha = 0.45f) else extColors.hairline,
+                            ),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Text(spec.title, style = MaterialTheme.typography.titleSmall)
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = extColors.brandWarm.copy(alpha = 0.16f),
+                                        ) {
+                                            Text(
+                                                text = spec.badge,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = extColors.brandWarm,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = when (st) {
+                                            is ModelInstallState.Installed -> SpeechModelManager.formatSize(st.sizeBytes)
+                                            else -> "约 ${SpeechModelManager.formatSize(spec.approxSizeBytes)}"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+
+                                Text(
+                                    text = spec.summary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+
+                                when (st) {
+                                    is ModelInstallState.NotInstalled -> {
+                                        OutlinedButton(
+                                            onClick = {
+                                                speechModelManager.downloadModel(spec.id) {
+                                                    if (effectiveActiveId.isBlank()) {
+                                                        onSetActiveAsrModel(spec.id)
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.defaultMinSize(minHeight = 38.dp),
+                                        ) {
+                                            Text("下载模型")
+                                        }
+                                    }
+
+                                    is ModelInstallState.Downloading -> {
+                                        LinearProgressIndicator(
+                                            progress = { st.progress },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = "下载中 ${(st.progress * 100).roundToInt()}% · ${SpeechModelManager.formatSize(st.downloadedBytes)} / ${SpeechModelManager.formatSize(st.totalBytes)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = extColors.brandWarm,
+                                            )
+                                            TextButton(onClick = { speechModelManager.cancelDownload(spec.id) }) {
+                                                Text("取消")
+                                            }
+                                        }
+                                    }
+
+                                    is ModelInstallState.Extracting -> {
+                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                        Text(
+                                            text = "正在解压模型文件，请稍候...",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = extColors.brandWarm,
+                                        )
+                                    }
+
+                                    is ModelInstallState.Installed -> {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            if (isActive) {
+                                                Text(
+                                                    text = "✓ 当前使用中",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = extColors.success,
+                                                )
+                                            } else {
+                                                OutlinedButton(
+                                                    onClick = { onSetActiveAsrModel(spec.id) },
+                                                    modifier = Modifier.defaultMinSize(minHeight = 36.dp),
+                                                ) {
+                                                    Text("切换使用")
+                                                }
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    speechModelManager.deleteModel(spec.id)
+                                                    if (isActive) onSetActiveAsrModel("")
+                                                },
+                                            ) {
+                                                Text("删除", color = MaterialTheme.colorScheme.error)
+                                            }
+                                        }
+                                    }
+
+                                    is ModelInstallState.Error -> {
+                                        Text(
+                                            text = st.message,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                        OutlinedButton(
+                                            onClick = { speechModelManager.downloadModel(spec.id) },
+                                            modifier = Modifier.defaultMinSize(minHeight = 36.dp),
+                                        ) {
+                                            Text("重试下载")
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

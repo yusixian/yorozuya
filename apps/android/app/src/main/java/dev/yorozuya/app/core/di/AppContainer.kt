@@ -13,6 +13,8 @@ import dev.yorozuya.app.core.data.repository.YorozuyaRepository
 import dev.yorozuya.app.core.security.KeystoreSecretStore
 import dev.yorozuya.app.core.security.SecretStore
 import dev.yorozuya.app.core.spec.SpecAssetLoader
+import dev.yorozuya.app.core.speech.LiveSubtitleTranslator
+import dev.yorozuya.app.core.speech.SpeechModelManager
 import dev.yorozuya.app.core.update.AppUpdater
 import dev.yorozuya.app.tools.vision.ImagePreprocessor
 import java.io.File
@@ -62,4 +64,19 @@ class AppContainer(context: Context) {
     }
 
     val appUpdater: AppUpdater by lazy { AppUpdater() }
+
+    val speechModelsDir: File by lazy {
+        File(appContext.filesDir, "speech_models").apply { mkdirs() }
+    }
+
+    val speechModelManager: SpeechModelManager by lazy {
+        SpeechModelManager(speechModelsDir)
+    }
+
+    val liveSubtitleTranslator: LiveSubtitleTranslator by lazy {
+        LiveSubtitleTranslator(
+            repository = repository,
+            aiClient = aiClient,
+        )
+    }
 }

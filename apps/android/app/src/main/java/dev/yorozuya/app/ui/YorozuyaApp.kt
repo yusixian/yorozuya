@@ -238,6 +238,17 @@ fun YorozuyaApp(
                         presets = presets,
                         providers = providers,
                         isTabletop = posture.isTabletop,
+                        preferences = prefs,
+                        speechModelManager = container.speechModelManager,
+                        onSetLiveSubtitlesEnabled = {
+                            scope.launch { container.userPreferences.setLiveSubtitlesEnabled(it) }
+                        },
+                        onSetLiveTranslateEnabled = {
+                            scope.launch { container.userPreferences.setLiveTranslateEnabled(it) }
+                        },
+                        onOpenSpeechModelsSettings = {
+                            activeSection = ActiveSection.SETTINGS
+                        },
                         onFinishSaveOnly = { recordId ->
                             selectedRecordId = recordId
                             activeSection = ActiveSection.RECORDS
@@ -268,6 +279,16 @@ fun YorozuyaApp(
                         requestLogs = requestLogs,
                         aiClient = container.aiClient,
                         appUpdater = container.appUpdater,
+                        speechModelManager = container.speechModelManager,
+                        onSetActiveAsrModel = { id ->
+                            scope.launch { container.userPreferences.setActiveAsrModelId(id) }
+                        },
+                        onSetLiveSubtitlesEnabled = { enabled ->
+                            scope.launch { container.userPreferences.setLiveSubtitlesEnabled(enabled) }
+                        },
+                        onSetLiveTranslateEnabled = { enabled ->
+                            scope.launch { container.userPreferences.setLiveTranslateEnabled(enabled) }
+                        },
                         hasGithubToken = container.secretStore.hasSecret(AppUpdater.GITHUB_TOKEN_SECRET_REF),
                         getGithubToken = { container.secretStore.getSecret(AppUpdater.GITHUB_TOKEN_SECRET_REF) },
                         onSaveUpdateConfig = { repo, token ->

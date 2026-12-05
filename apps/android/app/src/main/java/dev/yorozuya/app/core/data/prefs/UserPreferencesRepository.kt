@@ -21,6 +21,9 @@ data class UserPreferences(
     val fontScale: Float = 1.0f,
     val highResSmallText: Boolean = false,
     val updateRepoSlug: String = "",
+    val activeAsrModelId: String = "",
+    val liveSubtitlesEnabled: Boolean = true,
+    val liveTranslateEnabled: Boolean = true,
 )
 
 private val Context.yorozuyaPrefsDataStore by preferencesDataStore(name = "yorozuya_user_prefs")
@@ -37,6 +40,9 @@ class UserPreferencesRepository(
             fontScale = (prefs[KEY_FONT_SCALE] ?: 1.0f).coerceIn(0.9f, 1.3f),
             highResSmallText = prefs[KEY_HIGH_RES_SMALL_TEXT] ?: false,
             updateRepoSlug = prefs[KEY_UPDATE_REPO_SLUG].orEmpty(),
+            activeAsrModelId = prefs[KEY_ACTIVE_ASR_MODEL_ID].orEmpty(),
+            liveSubtitlesEnabled = prefs[KEY_LIVE_SUBTITLES_ENABLED] ?: true,
+            liveTranslateEnabled = prefs[KEY_LIVE_TRANSLATE_ENABLED] ?: true,
         )
     }
 
@@ -60,11 +66,26 @@ class UserPreferencesRepository(
         context.yorozuyaPrefsDataStore.edit { it[KEY_UPDATE_REPO_SLUG] = slug.trim() }
     }
 
+    suspend fun setActiveAsrModelId(modelId: String) {
+        context.yorozuyaPrefsDataStore.edit { it[KEY_ACTIVE_ASR_MODEL_ID] = modelId.trim() }
+    }
+
+    suspend fun setLiveSubtitlesEnabled(enabled: Boolean) {
+        context.yorozuyaPrefsDataStore.edit { it[KEY_LIVE_SUBTITLES_ENABLED] = enabled }
+    }
+
+    suspend fun setLiveTranslateEnabled(enabled: Boolean) {
+        context.yorozuyaPrefsDataStore.edit { it[KEY_LIVE_TRANSLATE_ENABLED] = enabled }
+    }
+
     private companion object {
         val KEY_DARK_THEME = booleanPreferencesKey("dark_theme")
         val KEY_DENSITY = stringPreferencesKey("ui_density")
         val KEY_FONT_SCALE = floatPreferencesKey("font_scale")
         val KEY_HIGH_RES_SMALL_TEXT = booleanPreferencesKey("high_res_small_text")
         val KEY_UPDATE_REPO_SLUG = stringPreferencesKey("update_repo_slug")
+        val KEY_ACTIVE_ASR_MODEL_ID = stringPreferencesKey("active_asr_model_id")
+        val KEY_LIVE_SUBTITLES_ENABLED = booleanPreferencesKey("live_subtitles_enabled")
+        val KEY_LIVE_TRANSLATE_ENABLED = booleanPreferencesKey("live_translate_enabled")
     }
 }
