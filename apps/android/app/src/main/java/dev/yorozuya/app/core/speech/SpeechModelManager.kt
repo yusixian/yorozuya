@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -55,6 +57,7 @@ class SpeechModelManager(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val vadInstallMutex = Mutex()
 
     private val _states = MutableStateFlow<Map<String, ModelInstallState>>(emptyMap())
     val states: StateFlow<Map<String, ModelInstallState>> = _states.asStateFlow()
@@ -105,9 +108,13 @@ class SpeechModelManager(
 
         val job = scope.launch {
             try {
-                // 需要 VAD 的模型自动先拉取 212KB 的 silero_vad.int8.onnx
-                if (spec.requiresVad && !isInstalled(SpeechModelCatalog.SILERO_VAD_ID)) {
-                    installSingleSpec(SpeechModelCatalog.sileroVad, reportProgressToId = null)
+                // 需要 VAD 的模型串行拉取共享的 212KB silero_vad.int8.onnx，避免并发下载多个模型时竞争同一临时文件
+                if (spec.requiresVad) {
+                    vadInstallMutex.withLock {
+                        if (!isInstalled(SpeechModelCatalog.SILERO_VAD_ID)) {
+                            installSingleSpec(SpeechModelCatalog.sileroVad, reportProgressToId = null)
+                        }
+                    }
                 }
                 installSingleSpec(spec, reportProgressToId = spec.id)
                 onInstalled?.invoke()

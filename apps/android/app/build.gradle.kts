@@ -36,6 +36,14 @@ val gitSha: String = providers.exec {
     commandLine("git", "rev-parse", "--short", "HEAD")
 }.standardOutput.asText.map { it.trim().ifEmpty { "dev" } }.orElse("dev").get()
 
+val gitRepoSlug: String = providers.exec {
+    commandLine("git", "remote", "get-url", "origin")
+    isIgnoreExitValue = true
+}.standardOutput.asText.map { raw ->
+    val trimmed = raw.trim().removeSuffix(".git")
+    Regex("github\\.com[:/]([^/]+/[^/]+)$").find(trimmed)?.groupValues?.get(1).orEmpty()
+}.orElse("").get()
+
 android {
     namespace = "dev.yorozuya.app"
     compileSdk = 35
@@ -44,9 +52,10 @@ android {
         applicationId = "dev.yorozuya.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.1.6"
+        versionCode = 8
+        versionName = "0.1.7"
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
+        buildConfigField("String", "REPO_SLUG", "\"$gitRepoSlug\"")
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
