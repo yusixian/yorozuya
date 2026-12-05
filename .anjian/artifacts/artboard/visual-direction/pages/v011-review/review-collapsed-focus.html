@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    width: 680px;
+    height: 960px;
+    overflow: hidden;
+    background: #141210;
+    color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .device { height: 100%; display: flex; flex-direction: column; }
+  .sys-status {
+    height: 36px; padding: 0 20px;
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+    font-size: 12px; font-weight: 600; color: #D7CFC3; background: #141210;
+  }
+  .sys-handle { display: flex; gap: 4px; opacity: .55; }
+  .sys-handle i { width: 4px; height: 4px; border-radius: 50%; background: #D7CFC3; display: block; }
+  .sys-right { display: flex; justify-content: flex-end; gap: 7px; font-size: 11px; color: #C9C0B3; }
+
+  .top-bar {
+    height: 52px; padding: 0 16px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    border-top: 1px solid rgba(244,239,230,.07);
+    border-bottom: 1px solid rgba(244,239,230,.08);
+    background: #161311;
+  }
+  .tb-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .expand-btn {
+    height: 36px; padding: 0 11px; border-radius: 10px;
+    background: #231F1B; border: 1px solid rgba(217,167,115,.35);
+    color: #D9A773; font-size: 12px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
+  }
+  .tb-title { font-size: 16px; font-weight: 700; }
+  .tb-meta { font-size: 11px; color: #9C9387; }
+  .tb-actions { display: flex; align-items: center; gap: 6px; }
+  .mini-btn {
+    height: 34px; padding: 0 12px; border-radius: 9px;
+    background: #EFE9DE; color: #161412; font-size: 12px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .mini-icon {
+    width: 34px; height: 34px; border-radius: 9px;
+    background: #221E1A; border: 1px solid rgba(244,239,230,.1);
+    color: #D7CFC3; display: flex; align-items: center; justify-content: center; font-size: 14px;
+  }
+
+  /* 全宽沉浸阅读 + 顶部紧凑原图预览 */
+  .body {
+    flex: 1; padding: 18px 24px; display: flex; flex-direction: column; gap: 14px; overflow: hidden;
+  }
+  .img-banner {
+    display: flex; align-items: center; gap: 14px;
+    padding: 10px 12px; border-radius: 12px;
+    background: #1C1916; border: 1px solid rgba(244,239,230,.08);
+  }
+  .thumb {
+    width: 74px; height: 74px; border-radius: 9px; background: #EAE5DC;
+    display: flex; align-items: center; justify-content: center;
+    color: #444; font-size: 11px; text-align: center; flex-shrink: 0;
+  }
+  .quote {
+    border-left: 3px solid #D9A773;
+    background: #1D1915;
+    padding: 11px 14px; border-radius: 0 10px 10px 0;
+    font-size: 13px; line-height: 1.6; color: #D7CFC3;
+  }
+  .key-card {
+    background: #231D17; border: 1px solid rgba(217,167,115,.45);
+    border-radius: 14px; padding: 16px 18px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .key-h { font-size: 15px; font-weight: 700; color: #D9A773; }
+  .key-li { font-size: 13.5px; line-height: 1.6; color: #F4EFE6; }
+  .section-h { font-size: 14.5px; font-weight: 700; color: #F4EFE6; margin-top: 2px; }
+  .section-p { font-size: 13px; line-height: 1.65; color: #CFC6B9; }
+  .followup-bar {
+    margin-top: auto;
+    height: 46px; border-radius: 12px; background: #1F1C18;
+    border: 1px solid rgba(244,239,230,.12);
+    padding: 0 6px 0 14px; display: flex; align-items: center; justify-content: space-between;
+    font-size: 13px; color: #9C9387;
+  }
+  .send-pill {
+    height: 34px; padding: 0 14px; border-radius: 9px; background: #EFE9DE; color: #161412;
+    font-size: 12.5px; font-weight: 600; display: flex; align-items: center;
+  }
+
+  .bottom-nav {
+    height: 60px; background: #191613;
+    border-top: 1px solid rgba(244,239,230,.09);
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    padding: 6px 24px 2px;
+  }
+  .nav-item {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    color: #8E857A; font-size: 11px; font-weight: 500;
+  }
+  .nav-item.active { color: #D9A773; font-weight: 700; }
+  .nav-pill { padding: 3px 16px; border-radius: 12px; font-size: 16px; line-height: 1.1; }
+  .nav-item.active .nav-pill { background: rgba(217,167,115,.16); }
+  .nav-dot-rec { color: #E25B40; }
+
+  .gesture { height: 20px; background: #191613; display: flex; align-items: center; justify-content: center; }
+  .gesture i { width: 120px; height: 4px; border-radius: 2px; background: rgba(244,239,230,.32); }
+</style>
+</head>
+<body>
+<div class="device">
+  <div class="sys-status">
+    <div>00:40</div>
+    <div class="sys-handle"><i></i><i></i><i></i></div>
+    <div class="sys-right"><span>5G</span><span>52%</span></div>
+  </div>
+
+  <div class="top-bar">
+    <div class="tb-left">
+      <span class="expand-btn">◧ 列表 (2)</span>
+      <div>
+        <div class="tb-title">租房/合同避坑（1 张）</div>
+        <div class="tb-meta">1 张图 · gemini-flash</div>
+      </div>
+    </div>
+    <div class="tb-actions">
+      <span class="mini-btn">↻ 重跑</span>
+      <span class="mini-icon">⋯</span>
+      <span class="mini-icon">⤴</span>
+    </div>
+  </div>
+
+  <div class="body">
+    <div class="img-banner">
+      <div class="thumb">招租图面<br/>302号室</div>
+      <div style="flex:1">
+        <div style="font-size:13px;font-weight:600">原始图片 · 1 张</div>
+        <div style="font-size:12px;color:#9C9387;margin-top:3px">点击放大查看小字细节；横屏旋转自动切换左右对照</div>
+      </div>
+      <span style="font-size:12px;color:#D9A773;font-weight:600">查看大图 →</span>
+    </div>
+
+    <div class="quote">
+      前置提示：这是一份房源招租宣传单（募集図面），并非正式《賃貸借契約書》，部分退租与违约条款需在正式报价单中核实。
+    </div>
+
+    <div class="key-card">
+      <div class="key-h">核心结论与行动项</div>
+      <div class="key-li">• <b>保证公司费率翻倍风险（最需警惕）</b>：外籍方案初回 100% + 每月 2%，比另两家贵一倍，两年多花约 12 万日元。</div>
+      <div class="key-li">• <b>7.7 万日元清扫费支付时机不明</b>：室内清扫 55,440 + 空调 22,000，需确认签约预付还是退租扣除。</div>
+      <div class="key-li">• <b>签约前必问</b>：仲介手数料是否半月、解约予告期限、短期解约违约金。</div>
+    </div>
+
+    <div class="section-h">费用与条款拆解</div>
+    <div class="section-p">
+      • 初期费用：敷金 1 个月（118,000 日元） / 礼金 0 / 钥匙更换 22,000 日元<br/>
+      • 每月固定：房租 118,000 + 管理费 12,000 + 24小时安心服务 1,100 日元
+    </div>
+
+    <div class="followup-bar">
+      <span>继续追问细节（如：能协商换普通保证公司吗？）</span>
+      <span class="send-pill">发送</span>
+    </div>
+  </div>
+
+  <div class="bottom-nav">
+    <div class="nav-item active"><div class="nav-pill">◫</div><span>记录</span></div>
+    <div class="nav-item"><div class="nav-pill">📷</div><span>拍照</span></div>
+    <div class="nav-item"><div class="nav-pill nav-dot-rec">🎙</div><span>录音</span></div>
+    <div class="nav-item"><div class="nav-pill">⚙</div><span>设置</span></div>
+  </div>
+  <div class="gesture"><i></i></div>
+</div>
+</body>
+</html>

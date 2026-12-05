@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    width: 680px;
+    height: 960px;
+    overflow: hidden;
+    background: #141210;
+    color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .device { height: 100%; display: flex; flex-direction: column; }
+  .sys-status {
+    height: 36px; padding: 0 20px;
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+    font-size: 12px; font-weight: 600; color: #D7CFC3; background: #141210;
+  }
+  .sys-handle { display: flex; gap: 4px; opacity: .55; }
+  .sys-handle i { width: 4px; height: 4px; border-radius: 50%; background: #D7CFC3; display: block; }
+  .sys-right { display: flex; justify-content: flex-end; gap: 7px; font-size: 11px; color: #C9C0B3; }
+
+  .main {
+    flex: 1; display: grid; grid-template-columns: 248px 1fr; min-height: 0;
+    border-top: 1px solid rgba(244,239,230,.07);
+  }
+
+  /* 可收起的暖炭侧栏 */
+  .sidebar {
+    background: #181512;
+    border-right: 1px solid rgba(244,239,230,.08);
+    padding: 12px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .sb-head { display: flex; align-items: center; justify-content: space-between; }
+  .sb-title { font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
+  .sb-sub { font-size: 11px; color: #88B397; margin-top: 1px; }
+  .collapse-btn {
+    width: 36px; height: 36px; border-radius: 10px;
+    background: #231F1B; border: 1px solid rgba(244,239,230,.1);
+    color: #D9A773; display: flex; align-items: center; justify-content: center;
+    font-size: 15px;
+  }
+  .search {
+    height: 38px; border-radius: 10px; background: #1F1C18;
+    border: 1px solid rgba(244,239,230,.1);
+    display: flex; align-items: center; padding: 0 10px; gap: 6px;
+    font-size: 12.5px; color: #9C9387;
+  }
+  /* 暖色选中态，彻底告别冷紫灰 */
+  .seg-filter {
+    display: flex; gap: 4px; background: #141210; padding: 3px; border-radius: 10px;
+    border: 1px solid rgba(244,239,230,.07);
+  }
+  .sf-item {
+    flex: 1; height: 28px; border-radius: 7px; font-size: 11.5px;
+    display: flex; align-items: center; justify-content: center; color: #9C9387;
+  }
+  .sf-item.active {
+    background: #2C241D; color: #F4EFE6; font-weight: 600;
+    border: 1px solid rgba(217,167,115,.35);
+  }
+  .rec-item {
+    border-radius: 11px; padding: 10px 11px;
+    background: #262019; border: 1px solid rgba(217,167,115,.55);
+  }
+  .rec-item.idle {
+    background: #1F1C18; border-color: rgba(244,239,230,.07);
+  }
+  .r-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .r-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .r-badge { font-size: 10.5px; color: #88B397; flex-shrink: 0; }
+  .r-meta { font-size: 11px; color: #9C9387; margin-top: 3px; }
+
+  /* 右侧内容区 */
+  .content { display: flex; flex-direction: column; min-height: 0; background: #141210; }
+  .top-bar {
+    height: 50px; padding: 0 14px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    border-bottom: 1px solid rgba(244,239,230,.07);
+  }
+  .tb-title { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tb-meta { font-size: 11px; color: #9C9387; }
+  .tb-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .mini-btn {
+    height: 34px; padding: 0 11px; border-radius: 9px;
+    background: #221E1A; border: 1px solid rgba(244,239,230,.12);
+    color: #F4EFE6; font-size: 12px; font-weight: 500;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .mini-btn.pri { background: #EFE9DE; color: #161412; border-color: #EFE9DE; font-weight: 600; }
+  .mini-icon {
+    width: 34px; height: 34px; border-radius: 9px;
+    background: #221E1A; border: 1px solid rgba(244,239,230,.1);
+    color: #D7CFC3; display: flex; align-items: center; justify-content: center; font-size: 14px;
+  }
+
+  .body {
+    flex: 1; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; overflow: hidden;
+  }
+  .thumb-row { display: flex; align-items: center; gap: 10px; }
+  .thumb {
+    width: 64px; height: 64px; border-radius: 10px; background: #EAE5DC;
+    display: flex; align-items: center; justify-content: center;
+    color: #444; font-size: 10.5px; text-align: center; flex-shrink: 0;
+  }
+  .quote {
+    border-left: 3px solid #D9A773;
+    background: #1D1915;
+    padding: 9px 12px; border-radius: 0 10px 10px 0;
+    font-size: 12.5px; line-height: 1.55; color: #CFC6B9;
+  }
+  .key-card {
+    background: #231D17; border: 1px solid rgba(217,167,115,.42);
+    border-radius: 12px; padding: 13px 14px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .key-h { font-size: 14px; font-weight: 700; color: #D9A773; }
+  .key-li { font-size: 12.5px; line-height: 1.55; color: #F4EFE6; }
+  .key-li b { color: #FFF8EE; }
+  .hr { height: 1px; background: rgba(244,239,230,.08); }
+  .followup-bar {
+    margin-top: auto;
+    height: 44px; border-radius: 12px; background: #1F1C18;
+    border: 1px solid rgba(244,239,230,.12);
+    padding: 0 6px 0 12px; display: flex; align-items: center; justify-content: space-between;
+    font-size: 12.5px; color: #9C9387;
+  }
+  .send-pill {
+    height: 32px; padding: 0 12px; border-radius: 9px; background: #EFE9DE; color: #161412;
+    font-size: 12px; font-weight: 600; display: flex; align-items: center;
+  }
+
+  /* 真正的底部导航栏（清晰图标 + 选中暖色指示 + 快捷动作） */
+  .bottom-nav {
+    height: 60px; background: #191613;
+    border-top: 1px solid rgba(244,239,230,.09);
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    padding: 6px 24px 2px;
+  }
+  .nav-item {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    color: #8E857A; font-size: 11px; font-weight: 500; position: relative;
+  }
+  .nav-item.active { color: #D9A773; font-weight: 700; }
+  .nav-pill {
+    padding: 3px 16px; border-radius: 12px; font-size: 16px; line-height: 1.1;
+  }
+  .nav-item.active .nav-pill { background: rgba(217,167,115,.16); }
+  .nav-dot-rec { color: #E25B40; }
+
+  .gesture { height: 20px; background: #191613; display: flex; align-items: center; justify-content: center; }
+  .gesture i { width: 120px; height: 4px; border-radius: 2px; background: rgba(244,239,230,.32); }
+</style>
+</head>
+<body>
+<div class="device">
+  <div class="sys-status">
+    <div>00:40</div>
+    <div class="sys-handle"><i></i><i></i><i></i></div>
+    <div class="sys-right"><span>5G</span><span>52%</span></div>
+  </div>
+
+  <div class="main">
+    <div class="sidebar">
+      <div class="sb-head">
+        <div>
+          <div class="sb-title">万事屋</div>
+          <div class="sb-sub">1 个接口就绪</div>
+        </div>
+        <div class="collapse-btn" title="收起侧栏">◧</div>
+      </div>
+
+      <div class="search">🔍 搜索记录...</div>
+
+      <div class="seg-filter">
+        <span class="sf-item active">全部</span>
+        <span class="sf-item">图文</span>
+        <span class="sf-item">录音</span>
+      </div>
+
+      <div class="rec-item">
+        <div class="r-top"><span class="r-name">租房/合同避坑（1 张）</span><span class="r-badge">已完成</span></div>
+        <div class="r-meta">图文 · 1 张</div>
+      </div>
+      <div class="rec-item idle">
+        <div class="r-top"><span class="r-name">内科诊所复诊医嘱</span><span class="r-badge" style="color:#D9A773">待解读</span></div>
+        <div class="r-meta">录音 · 2 段 · 1 重点</div>
+      </div>
+    </div>
+
+    <div class="content">
+      <div class="top-bar">
+        <div style="min-width:0">
+          <div class="tb-title">租房/合同避坑（1 张）</div>
+          <div class="tb-meta">1 张图 · gemini-flash</div>
+        </div>
+        <div class="tb-actions">
+          <span class="mini-btn pri">↻ 重跑</span>
+          <span class="mini-icon" title="切换接口/预设">⋯</span>
+          <span class="mini-icon" title="分享">⤴</span>
+        </div>
+      </div>
+
+      <div class="body">
+        <div class="thumb-row">
+          <div class="thumb">招租图面<br/>302号室</div>
+          <div style="font-size:12px;color:#9C9387;line-height:1.45">
+            点击原图可全屏缩放对照<br/>
+            <span style="color:#D9A773">收起左侧栏可获全宽阅读</span>
+          </div>
+        </div>
+
+        <div class="quote">
+          前置提示：这是一份房源招租宣传单（募集図面），并非正式《賃貸借契約書》，部分退租与违约条款需在正式报价单中核实。
+        </div>
+
+        <div class="key-card">
+          <div class="key-h">核心结论与行动项</div>
+          <div class="key-li">• <b>保证公司费率翻倍风险</b>：外籍方案初回 100% + 每月 2%，两年多花约 12 万日元。</div>
+          <div class="key-li">• <b>清扫费 55,440 日元</b>：需确认签约预付还是退租时从押金扣除。</div>
+          <div class="key-li">• <b>签约前必问</b>：仲介手数料是否半月、解约予告期限是 1 个月还是 2 个月。</div>
+        </div>
+
+        <div class="hr"></div>
+        <div style="font-size:13px;font-weight:600;color:#EAE4DA">费用与条款拆解</div>
+        <div style="font-size:12.5px;color:#CFC6B9;line-height:1.55">
+          • 初期费用：敷金 1 个月 / 礼金 0 / 钥匙更换 22,000 日元<br/>
+          • 固定月费：房租 118,000 + 管理费 12,000 日元
+        </div>
+
+        <div class="followup-bar">
+          <span>继续追问细节...</span>
+          <span class="send-pill">发送</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 真正的底部导航栏 -->
+  <div class="bottom-nav">
+    <div class="nav-item active"><div class="nav-pill">◫</div><span>记录</span></div>
+    <div class="nav-item"><div class="nav-pill">📷</div><span>拍照</span></div>
+    <div class="nav-item"><div class="nav-pill nav-dot-rec">🎙</div><span>录音</span></div>
+    <div class="nav-item"><div class="nav-pill">⚙</div><span>设置</span></div>
+  </div>
+  <div class="gesture"><i></i></div>
+</div>
+</body>
+</html>

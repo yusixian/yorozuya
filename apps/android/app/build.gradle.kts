@@ -16,6 +16,10 @@ val syncSpecPrompts = tasks.register<Copy>("syncSpecPrompts") {
     into(generatedSpecAssetsDir.map { it.dir("spec") })
 }
 
+val gitSha: String = providers.exec {
+    commandLine("git", "rev-parse", "--short", "HEAD")
+}.standardOutput.asText.map { it.trim().ifEmpty { "dev" } }.orElse("dev").get()
+
 android {
     namespace = "dev.yorozuya.app"
     compileSdk = 35
@@ -24,8 +28,9 @@ android {
         applicationId = "dev.yorozuya.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.1.2"
+        buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
 
         vectorDrawables {
             useSupportLibrary = true

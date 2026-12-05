@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    width: 680px;
+    height: 960px;
+    overflow: hidden;
+    background: #141210;
+    color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .device { height: 100%; display: flex; flex-direction: column; position: relative; }
+  .sys-status {
+    height: 36px; padding: 0 20px;
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+    font-size: 12px; font-weight: 600; color: #D7CFC3; background: #141210;
+  }
+  .sys-handle { display: flex; gap: 4px; opacity: .55; }
+  .sys-handle i { width: 4px; height: 4px; border-radius: 50%; background: #D7CFC3; display: block; }
+  .sys-right { display: flex; justify-content: flex-end; gap: 7px; font-size: 11px; color: #C9C0B3; }
+  .split {
+    flex: 1; display: grid; grid-template-columns: 276px 1fr; min-height: 0;
+    border-top: 1px solid rgba(244,239,230,.08);
+  }
+  .left {
+    border-right: 1px solid rgba(244,239,230,.09);
+    padding: 12px; display: flex; flex-direction: column; gap: 10px; position: relative;
+  }
+  .left-head { display: flex; align-items: center; justify-content: space-between; }
+  .brand { font-size: 18px; font-weight: 700; }
+  .sub { font-size: 11px; color: #88B397; }
+  .search {
+    height: 44px; border-radius: 12px; border: 1px solid rgba(244,239,230,.22);
+    display: flex; align-items: center; padding: 0 12px; gap: 8px; font-size: 13px; color: #9C9387;
+  }
+  .chips { display: flex; gap: 6px; }
+  /* 故意还原当前 M3 默认冷紫灰 Bug 态 */
+  .chip {
+    height: 34px; padding: 0 12px; border-radius: 8px; font-size: 12px;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid rgba(244,239,230,.22); color: #D7CFC3;
+  }
+  .chip.purple-bug { background: #4A4458; border-color: #4A4458; color: #E8DEF8; }
+  .rec-card {
+    border: 1px solid #D9A773; background: #27211B; border-radius: 12px; padding: 10px 12px;
+  }
+  .rec-title { font-size: 13px; font-weight: 600; display: flex; justify-content: space-between; }
+  .rec-meta { font-size: 11px; color: #9C9387; margin-top: 4px; }
+  .bottom-btns {
+    margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+  }
+  .btn-rec {
+    height: 48px; border-radius: 14px; background: #E25B40; color: #fff;
+    display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600;
+  }
+  .btn-cam {
+    height: 48px; border-radius: 14px; background: #EFE9DE; color: #161412;
+    display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600;
+  }
+  .right { display: flex; flex-direction: column; min-height: 0; }
+  .ugly-nav {
+    padding: 8px 12px; display: flex; gap: 8px;
+    border-bottom: 1px solid rgba(244,239,230,.08);
+    position: relative;
+  }
+  .detail { padding: 14px; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+  .d-head { display: flex; justify-content: space-between; align-items: flex-start; }
+  .d-title { font-size: 18px; font-weight: 700; }
+  .d-sub { font-size: 11px; color: #9C9387; margin-top: 2px; }
+  .thumb {
+    width: 82px; height: 82px; border-radius: 10px; background: #EAE5DC;
+    display: flex; align-items: center; justify-content: center; color: #555; font-size: 11px;
+  }
+  .fat-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .fat-pill {
+    height: 42px; padding: 0 18px; border-radius: 21px; font-size: 13px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .fat-pill.pri { background: #EFE9DE; color: #161412; }
+  .fat-pill.out { border: 1px solid rgba(244,239,230,.28); color: #F4EFE6; }
+  .raw-md { font-size: 13px; line-height: 1.55; color: #EAE4DA; }
+  .key-box {
+    border: 1px solid rgba(217,167,115,.4); background: #27211B; border-radius: 12px;
+    padding: 12px; font-size: 12.5px; line-height: 1.55;
+  }
+  .key-h { color: #D9A773; font-weight: 700; font-size: 14px; margin-bottom: 6px; }
+
+  /* 红色诊断标注 */
+  .callout {
+    position: absolute; background: rgba(224,82,99,.94); color: #fff;
+    font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 6px;
+    box-shadow: 0 4px 12px rgba(0,0,0,.45); z-index: 10; pointer-events: none;
+  }
+  .ring-bad { outline: 2px dashed #E05263; outline-offset: 2px; border-radius: 8px; }
+  .gesture { height: 22px; display: flex; align-items: center; justify-content: center; }
+  .gesture i { width: 120px; height: 4px; border-radius: 2px; background: rgba(244,239,230,.35); }
+</style>
+</head>
+<body>
+<div class="device">
+  <div class="sys-status">
+    <div>00:40</div>
+    <div class="sys-handle"><i></i><i></i><i></i></div>
+    <div class="sys-right"><span>5G</span><span>52%</span></div>
+  </div>
+
+  <div class="split">
+    <div class="left">
+      <div class="left-head">
+        <div>
+          <div class="brand">万事屋</div>
+          <div class="sub">已配 1 个接口</div>
+        </div>
+        <div style="font-size:18px;opacity:.85">⚙</div>
+      </div>
+      <div class="search">🔍 搜索记录...</div>
+      <div class="chips ring-bad">
+        <span class="chip purple-bug">全部</span>
+        <span class="chip">图文</span>
+        <span class="chip">录音</span>
+        <span class="chip">待处理</span>
+      </div>
+      <div class="rec-card">
+        <div class="rec-title"><span>租房/合同避坑（1 张）</span><span style="color:#88B397;font-size:11px">已完成</span></div>
+        <div class="rec-meta">图文 · 1 项</div>
+      </div>
+
+      <div class="callout" style="left:14px; top:380px; width:246px; line-height:1.45;">
+        ② 侧栏锁死 276dp 无法收起<br/>空荡荡吃掉 40% 阅读宽度
+      </div>
+
+      <div class="bottom-btns">
+        <div class="btn-rec">🎙 录音</div>
+        <div class="btn-cam">📷 拍照</div>
+      </div>
+    </div>
+
+    <div class="right">
+      <div class="ugly-nav ring-bad">
+        <span class="chip purple-bug">记录</span>
+        <span class="chip">图文</span>
+        <span class="chip">录音</span>
+        <span class="chip">设置</span>
+      </div>
+
+      <div class="detail">
+        <div class="d-head">
+          <div>
+            <div class="d-title">租房/合同避坑（1 张）</div>
+            <div class="d-sub">媒体 1 个 · 模型 mock/gemini-flash</div>
+          </div>
+          <div style="display:flex;gap:14px;font-size:16px"><span>⤴</span><span style="color:#E05263">🗑</span></div>
+        </div>
+
+        <div class="thumb">招租图面<br/>302号室</div>
+
+        <div class="fat-actions ring-bad">
+          <span class="fat-pill pri">↻ 重新解读</span>
+          <span class="fat-pill out">切源重跑</span>
+          <span class="fat-pill out">换场景预设</span>
+        </div>
+
+        <div class="raw-md ring-bad">
+          &gt; 前置提示：您上传的是一份房源招租宣传单（募集図面），并非正式合同，以下逐项拆解风险与核实清单。<br/>
+          ---
+        </div>
+
+        <div class="key-box">
+          <div class="key-h">核心结论与行动项</div>
+          • <b>保证公司费率翻倍风险</b>：外籍方案初回 100% + 每月 2%，两年多花约 12 万日元。<br/>
+          • <b>退租清扫费 55,440 日元</b>：需确认签约预付还是退租扣除。<br/>
+          • <b>签约前必问</b>：仲介手数料是否半月、解约予告期限是 1 个月还是 2 个月。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout" style="left:294px; top:86px;">① 像筛选框，完全看不出是导航栏 + 冷紫灰撞色</div>
+  <div class="callout" style="left:452px; top:298px;">③ 三个大药丸折两行，吃掉首屏空间</div>
+  <div class="callout" style="left:442px; top:436px;">④ 原始 > 与 --- 符号直接裸露</div>
+
+  <div class="gesture"><i></i></div>
+</div>
+</body>
+</html>

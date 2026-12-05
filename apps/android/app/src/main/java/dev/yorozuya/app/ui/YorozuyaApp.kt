@@ -1,7 +1,11 @@
 package dev.yorozuya.app.ui
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -29,12 +33,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.automirrored.outlined.MenuOpen
+import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.MicNone
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -44,8 +53,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -61,10 +75,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.yorozuya.app.R
 import dev.yorozuya.app.core.data.prefs.UserPreferences
 import dev.yorozuya.app.core.di.AppContainer
 import dev.yorozuya.app.core.model.CaptureRecord
@@ -75,7 +93,9 @@ import dev.yorozuya.app.core.theme.LocalYorozuyaSpacing
 import dev.yorozuya.app.core.theme.YorozuyaTheme
 import dev.yorozuya.app.core.work.PendingAnalysisScheduler
 import dev.yorozuya.app.tools.audio.AudioPlaybackBar
+import dev.yorozuya.app.tools.audio.AudioRecordingService
 import dev.yorozuya.app.tools.audio.AudioToolScreen
+import dev.yorozuya.app.tools.audio.RecordingPhase
 import dev.yorozuya.app.tools.vision.VisionToolScreen
 import dev.yorozuya.app.ui.adaptive.FoldableLayoutMode
 import dev.yorozuya.app.ui.adaptive.layoutModeForWidth
@@ -86,7 +106,7 @@ import kotlinx.coroutines.launch
 
 enum class ActiveSection(val label: String) {
     RECORDS("记录"),
-    VISION("图文"),
+    VISION("拍照"),
     AUDIO("录音"),
     SETTINGS("设置"),
 }
@@ -112,6 +132,7 @@ fun YorozuyaApp(
     val providers by container.repository.observeProviders().collectAsState(initial = emptyList())
     val presets by container.repository.observePromptPresets().collectAsState(initial = container.repository.getBuiltinPresets())
     val requestLogs by container.repository.observeRequestLogs().collectAsState(initial = emptyList())
+    val recState by AudioRecordingService.state.collectAsState()
     val posture = rememberFoldablePosture()
     val scope = rememberCoroutineScope()
 
@@ -119,6 +140,9 @@ fun YorozuyaApp(
     var selectedRecordId by rememberSaveable { mutableStateOf<String?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var recordFilter by rememberSaveable { mutableStateOf(RecordFilter.ALL) }
+    var sidebarExpanded by rememberSaveable { mutableStateOf(true) }
+
+    val isRecordingNow = recState.phase == RecordingPhase.RECORDING || recState.phase == RecordingPhase.PAUSED
 
     LaunchedEffect(incomingSharedImages) {
         if (incomingSharedImages.isNotEmpty()) {
@@ -268,189 +292,258 @@ fun YorozuyaApp(
                     )
                 }
 
-                val detailContent: @Composable (CaptureRecord, Boolean) -> Unit = { record, isExpanded ->
-                    RecordDetailPane(
-                        record = record,
-                        mediaRootDir = container.mediaRootDir,
-                        presets = presets,
-                        providers = providers,
-                        isExpanded = isExpanded,
-                        onRerunAnalysis = { rec, preset, provider ->
-                            val res = container.analysisOrchestrator.analyzeRecord(
-                                recordId = rec.id,
-                                preset = preset,
-                                providerOverride = provider,
-                            )
-                            if (res.isFailure) {
-                                PendingAnalysisScheduler.enqueueWhenConnected(context)
-                            }
-                            res.map { Unit }
-                        },
-                        onSendFollowUp = { rec, analysisId, question, provider ->
-                            container.analysisOrchestrator.sendFollowUp(
-                                recordId = rec.id,
-                                analysisId = analysisId,
-                                question = question,
-                                providerOverride = provider,
-                            ).map { Unit }
-                        },
-                        onDeleteRecord = { recId ->
-                            scope.launch {
-                                container.repository.softDeleteRecord(recId)
-                                if (selectedRecordId == recId) selectedRecordId = null
-                            }
-                        },
-                        audioPlaybackSlot = { rec ->
-                            AudioPlaybackBar(record = rec, mediaRootDir = container.mediaRootDir)
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-
-                when (layoutMode) {
-                    FoldableLayoutMode.COMPACT -> {
-                        CompactShell(
-                            activeSection = activeSection,
-                            selectedRecord = if (selectedRecordId != null) selectedRecord else null,
-                            records = filteredRecords,
-                            searchQuery = searchQuery,
-                            recordFilter = recordFilter,
-                            providerCount = providers.size,
-                            onSearchChange = { searchQuery = it },
-                            onFilterChange = { recordFilter = it },
-                            onSelectRecord = {
-                                selectedRecordId = it.id
-                                activeSection = ActiveSection.RECORDS
+                val detailContent: @Composable (CaptureRecord, Boolean, (@Composable () -> Unit)?) -> Unit =
+                    { record, isExpanded, leadingAction ->
+                        RecordDetailPane(
+                            record = record,
+                            mediaRootDir = container.mediaRootDir,
+                            presets = presets,
+                            providers = providers,
+                            isExpanded = isExpanded,
+                            onRerunAnalysis = { rec, preset, provider ->
+                                val res = container.analysisOrchestrator.analyzeRecord(
+                                    recordId = rec.id,
+                                    preset = preset,
+                                    providerOverride = provider,
+                                )
+                                if (res.isFailure) {
+                                    PendingAnalysisScheduler.enqueueWhenConnected(context)
+                                }
+                                res.map { Unit }
                             },
-                            onCloseDetail = { selectedRecordId = null },
-                            onOpenSection = {
-                                if (it != ActiveSection.RECORDS) selectedRecordId = null
-                                activeSection = it
+                            onSendFollowUp = { rec, analysisId, question, provider ->
+                                container.analysisOrchestrator.sendFollowUp(
+                                    recordId = rec.id,
+                                    analysisId = analysisId,
+                                    question = question,
+                                    providerOverride = provider,
+                                ).map { Unit }
                             },
-                            visionContent = visionContent,
-                            audioContent = audioContent,
-                            settingsContent = settingsContent,
-                            detailContent = { rec -> detailContent(rec, false) },
-                            isTabletop = posture.isTabletop,
+                            onDeleteRecord = { recId ->
+                                scope.launch {
+                                    container.repository.softDeleteRecord(recId)
+                                    if (selectedRecordId == recId) selectedRecordId = null
+                                }
+                            },
+                            leadingHeaderAction = leadingAction,
+                            audioPlaybackSlot = { rec ->
+                                AudioPlaybackBar(record = rec, mediaRootDir = container.mediaRootDir)
+                            },
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
 
-                    FoldableLayoutMode.MEDIUM -> {
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            RecordListPane(
-                                records = filteredRecords,
-                                selectedRecordId = selectedRecord?.id,
-                                searchQuery = searchQuery,
-                                recordFilter = recordFilter,
-                                providerCount = providers.size,
-                                showSettingsButton = true,
-                                isSettingsActive = activeSection == ActiveSection.SETTINGS,
-                                showFloatingActions = true,
-                                onSearchChange = { searchQuery = it },
-                                onFilterChange = { recordFilter = it },
-                                onSelectRecord = {
-                                    selectedRecordId = it.id
-                                    activeSection = ActiveSection.RECORDS
-                                },
-                                onOpenVision = { activeSection = ActiveSection.VISION },
-                                onOpenAudio = { activeSection = ActiveSection.AUDIO },
-                                onOpenSettings = {
-                                    activeSection = if (activeSection == ActiveSection.SETTINGS) {
-                                        ActiveSection.RECORDS
-                                    } else {
-                                        ActiveSection.SETTINGS
-                                    }
-                                },
-                                modifier = Modifier
-                                    .width(276.dp)
-                                    .fillMaxHeight(),
-                            )
-                            VerticalDivider(color = extColors.hairline)
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                            ) {
-                                MediumTopSectionBar(
+                when (layoutMode) {
+                    FoldableLayoutMode.COMPACT -> {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                CompactShellBody(
                                     activeSection = activeSection,
-                                    onSelect = { activeSection = it },
+                                    selectedRecord = if (selectedRecordId != null) selectedRecord else null,
+                                    records = filteredRecords,
+                                    searchQuery = searchQuery,
+                                    recordFilter = recordFilter,
+                                    providerCount = providers.size,
+                                    onSearchChange = { searchQuery = it },
+                                    onFilterChange = { recordFilter = it },
+                                    onSelectRecord = {
+                                        selectedRecordId = it.id
+                                        activeSection = ActiveSection.RECORDS
+                                    },
+                                    onCloseDetail = { selectedRecordId = null },
+                                    visionContent = visionContent,
+                                    audioContent = audioContent,
+                                    settingsContent = settingsContent,
+                                    detailContent = { rec -> detailContent(rec, false, null) },
                                 )
-                                HorizontalDivider(color = extColors.hairline)
-                                Box(modifier = Modifier.weight(1f)) {
+                            }
+                            HorizontalDivider(color = extColors.hairline)
+                            YorozuyaBottomNavBar(
+                                activeSection = activeSection,
+                                isRecordingNow = isRecordingNow,
+                                onSelect = {
+                                    if (it != ActiveSection.RECORDS) selectedRecordId = null
+                                    activeSection = it
+                                },
+                            )
+                        }
+                    }
+
+                    FoldableLayoutMode.MEDIUM -> {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Row(modifier = Modifier.weight(1f)) {
+                                AnimatedVisibility(
+                                    visible = sidebarExpanded,
+                                    enter = expandHorizontally(),
+                                    exit = shrinkHorizontally(),
+                                ) {
+                                    Row(modifier = Modifier.fillMaxHeight()) {
+                                        RecordListPane(
+                                            records = filteredRecords,
+                                            selectedRecordId = selectedRecord?.id,
+                                            searchQuery = searchQuery,
+                                            recordFilter = recordFilter,
+                                            providerCount = providers.size,
+                                            onSearchChange = { searchQuery = it },
+                                            onFilterChange = { recordFilter = it },
+                                            onSelectRecord = {
+                                                selectedRecordId = it.id
+                                                activeSection = ActiveSection.RECORDS
+                                            },
+                                            onCollapseSidebar = { sidebarExpanded = false },
+                                            modifier = Modifier
+                                                .width(252.dp)
+                                                .fillMaxHeight(),
+                                        )
+                                        VerticalDivider(color = extColors.hairline)
+                                    }
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                ) {
+                                    val expandSidebarButton: (@Composable () -> Unit)? = if (!sidebarExpanded) {
+                                        {
+                                            SidebarExpandButton(
+                                                count = filteredRecords.size,
+                                                onClick = { sidebarExpanded = true },
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    }
+
                                     RightWorkspaceContent(
                                         activeSection = activeSection,
                                         selectedRecord = selectedRecord,
                                         isTabletop = posture.isTabletop,
+                                        expandSidebarButton = expandSidebarButton,
                                         visionContent = visionContent,
                                         audioContent = audioContent,
                                         settingsContent = settingsContent,
-                                        detailContent = { rec -> detailContent(rec, false) },
+                                        detailContent = { rec -> detailContent(rec, false, expandSidebarButton) },
                                         onOpenVision = { activeSection = ActiveSection.VISION },
                                         onOpenAudio = { activeSection = ActiveSection.AUDIO },
-                                        onOpenSettings = { activeSection = ActiveSection.SETTINGS },
                                     )
                                 }
                             }
+                            HorizontalDivider(color = extColors.hairline)
+                            YorozuyaBottomNavBar(
+                                activeSection = activeSection,
+                                isRecordingNow = isRecordingNow,
+                                onSelect = { activeSection = it },
+                            )
                         }
                     }
 
                     FoldableLayoutMode.EXPANDED -> {
                         Row(modifier = Modifier.fillMaxSize()) {
+                            val railItemColors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = extColors.brandWarm,
+                                selectedTextColor = extColors.brandWarm,
+                                indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             NavigationRail(
-                                modifier = Modifier.width(64.dp),
+                                modifier = Modifier.width(68.dp),
                                 containerColor = MaterialTheme.colorScheme.surface,
                             ) {
                                 Spacer(Modifier.height(8.dp))
+                                IconButton(
+                                    onClick = { sidebarExpanded = !sidebarExpanded },
+                                    modifier = Modifier.defaultMinSize(48.dp, 48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (sidebarExpanded) Icons.AutoMirrored.Outlined.MenuOpen else Icons.Outlined.Menu,
+                                        contentDescription = if (sidebarExpanded) "收起列表" else "展开列表",
+                                        tint = extColors.brandWarm,
+                                    )
+                                }
+                                Spacer(Modifier.height(4.dp))
                                 NavigationRailItem(
                                     selected = activeSection == ActiveSection.RECORDS,
                                     onClick = { activeSection = ActiveSection.RECORDS },
-                                    icon = { Icon(Icons.Outlined.History, contentDescription = "记录") },
+                                    colors = railItemColors,
+                                    icon = {
+                                        Icon(
+                                            if (activeSection == ActiveSection.RECORDS) Icons.Rounded.Bookmarks else Icons.Outlined.Bookmarks,
+                                            contentDescription = "记录",
+                                        )
+                                    },
                                     label = { Text("记录", style = MaterialTheme.typography.labelSmall) },
                                 )
                                 NavigationRailItem(
                                     selected = activeSection == ActiveSection.VISION,
                                     onClick = { activeSection = ActiveSection.VISION },
-                                    icon = { Icon(Icons.Outlined.PhotoCamera, contentDescription = "图文") },
-                                    label = { Text("图文", style = MaterialTheme.typography.labelSmall) },
+                                    colors = railItemColors,
+                                    icon = {
+                                        Icon(
+                                            if (activeSection == ActiveSection.VISION) Icons.Rounded.PhotoCamera else Icons.Outlined.PhotoCamera,
+                                            contentDescription = "拍照",
+                                        )
+                                    },
+                                    label = { Text("拍照", style = MaterialTheme.typography.labelSmall) },
                                 )
                                 NavigationRailItem(
                                     selected = activeSection == ActiveSection.AUDIO,
                                     onClick = { activeSection = ActiveSection.AUDIO },
-                                    icon = { Icon(Icons.Outlined.GraphicEq, contentDescription = "录音") },
+                                    colors = railItemColors,
+                                    icon = {
+                                        Icon(
+                                            if (activeSection == ActiveSection.AUDIO) Icons.Rounded.Mic else Icons.Outlined.MicNone,
+                                            contentDescription = "录音",
+                                            tint = if (isRecordingNow) extColors.recording else Color.Unspecified,
+                                        )
+                                    },
                                     label = { Text("录音", style = MaterialTheme.typography.labelSmall) },
                                 )
                                 Spacer(Modifier.weight(1f))
                                 NavigationRailItem(
                                     selected = activeSection == ActiveSection.SETTINGS,
                                     onClick = { activeSection = ActiveSection.SETTINGS },
-                                    icon = { Icon(Icons.Outlined.Settings, contentDescription = "设置") },
+                                    colors = railItemColors,
+                                    icon = {
+                                        Icon(
+                                            if (activeSection == ActiveSection.SETTINGS) Icons.Rounded.Tune else Icons.Outlined.Tune,
+                                            contentDescription = "设置",
+                                        )
+                                    },
                                     label = { Text("设置", style = MaterialTheme.typography.labelSmall) },
                                 )
                                 Spacer(Modifier.height(8.dp))
                             }
                             VerticalDivider(color = extColors.hairline)
-                            RecordListPane(
-                                records = filteredRecords,
-                                selectedRecordId = selectedRecord?.id,
-                                searchQuery = searchQuery,
-                                recordFilter = recordFilter,
-                                providerCount = providers.size,
-                                showSettingsButton = false,
-                                showFloatingActions = false,
-                                onSearchChange = { searchQuery = it },
-                                onFilterChange = { recordFilter = it },
-                                onSelectRecord = {
-                                    selectedRecordId = it.id
-                                    activeSection = ActiveSection.RECORDS
-                                },
-                                onOpenVision = { activeSection = ActiveSection.VISION },
-                                onOpenAudio = { activeSection = ActiveSection.AUDIO },
-                                onOpenSettings = { activeSection = ActiveSection.SETTINGS },
-                                modifier = Modifier
-                                    .width(272.dp)
-                                    .fillMaxHeight(),
-                            )
-                            VerticalDivider(color = extColors.hairline)
+
+                            AnimatedVisibility(
+                                visible = sidebarExpanded,
+                                enter = expandHorizontally(),
+                                exit = shrinkHorizontally(),
+                            ) {
+                                Row(modifier = Modifier.fillMaxHeight()) {
+                                    RecordListPane(
+                                        records = filteredRecords,
+                                        selectedRecordId = selectedRecord?.id,
+                                        searchQuery = searchQuery,
+                                        recordFilter = recordFilter,
+                                        providerCount = providers.size,
+                                        onSearchChange = { searchQuery = it },
+                                        onFilterChange = { recordFilter = it },
+                                        onSelectRecord = {
+                                            selectedRecordId = it.id
+                                            activeSection = ActiveSection.RECORDS
+                                        },
+                                        onCollapseSidebar = { sidebarExpanded = false },
+                                        modifier = Modifier
+                                            .width(264.dp)
+                                            .fillMaxHeight(),
+                                    )
+                                    VerticalDivider(color = extColors.hairline)
+                                }
+                            }
+
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -460,13 +553,13 @@ fun YorozuyaApp(
                                     activeSection = activeSection,
                                     selectedRecord = selectedRecord,
                                     isTabletop = posture.isTabletop,
+                                    expandSidebarButton = null,
                                     visionContent = visionContent,
                                     audioContent = audioContent,
                                     settingsContent = settingsContent,
-                                    detailContent = { rec -> detailContent(rec, true) },
+                                    detailContent = { rec -> detailContent(rec, true, null) },
                                     onOpenVision = { activeSection = ActiveSection.VISION },
                                     onOpenAudio = { activeSection = ActiveSection.AUDIO },
-                                    onOpenSettings = { activeSection = ActiveSection.SETTINGS },
                                 )
                             }
                         }
@@ -478,7 +571,103 @@ fun YorozuyaApp(
 }
 
 @Composable
-private fun CompactShell(
+private fun YorozuyaBottomNavBar(
+    activeSection: ActiveSection,
+    isRecordingNow: Boolean,
+    onSelect: (ActiveSection) -> Unit,
+) {
+    val extColors = LocalYorozuyaColors.current
+    val itemColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = extColors.brandWarm,
+        selectedTextColor = extColors.brandWarm,
+        indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    NavigationBar(
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+    ) {
+        NavigationBarItem(
+            selected = activeSection == ActiveSection.RECORDS,
+            onClick = { onSelect(ActiveSection.RECORDS) },
+            colors = itemColors,
+            icon = {
+                Icon(
+                    if (activeSection == ActiveSection.RECORDS) Icons.Rounded.Bookmarks else Icons.Outlined.Bookmarks,
+                    contentDescription = "记录",
+                )
+            },
+            label = { Text("记录", style = MaterialTheme.typography.labelSmall) },
+        )
+        NavigationBarItem(
+            selected = activeSection == ActiveSection.VISION,
+            onClick = { onSelect(ActiveSection.VISION) },
+            colors = itemColors,
+            icon = {
+                Icon(
+                    if (activeSection == ActiveSection.VISION) Icons.Rounded.PhotoCamera else Icons.Outlined.PhotoCamera,
+                    contentDescription = "拍照",
+                )
+            },
+            label = { Text("拍照", style = MaterialTheme.typography.labelSmall) },
+        )
+        NavigationBarItem(
+            selected = activeSection == ActiveSection.AUDIO,
+            onClick = { onSelect(ActiveSection.AUDIO) },
+            colors = itemColors,
+            icon = {
+                Icon(
+                    if (activeSection == ActiveSection.AUDIO) Icons.Rounded.Mic else Icons.Outlined.MicNone,
+                    contentDescription = "录音",
+                    tint = if (isRecordingNow) extColors.recording else Color.Unspecified,
+                )
+            },
+            label = {
+                Text(
+                    text = if (isRecordingNow) "录音中" else "录音",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isRecordingNow) extColors.recording else Color.Unspecified,
+                )
+            },
+        )
+        NavigationBarItem(
+            selected = activeSection == ActiveSection.SETTINGS,
+            onClick = { onSelect(ActiveSection.SETTINGS) },
+            colors = itemColors,
+            icon = {
+                Icon(
+                    if (activeSection == ActiveSection.SETTINGS) Icons.Rounded.Tune else Icons.Outlined.Tune,
+                    contentDescription = "设置",
+                )
+            },
+            label = { Text("设置", style = MaterialTheme.typography.labelSmall) },
+        )
+    }
+}
+
+@Composable
+private fun SidebarExpandButton(
+    count: Int,
+    onClick: () -> Unit,
+) {
+    val extColors = LocalYorozuyaColors.current
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.4f)),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+        modifier = Modifier.defaultMinSize(minHeight = 36.dp),
+    ) {
+        Icon(Icons.Outlined.Menu, contentDescription = "展开列表", tint = extColors.brandWarm, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(4.dp))
+        Text("列表 ($count)", style = MaterialTheme.typography.labelMedium, color = extColors.brandWarm, maxLines = 1)
+    }
+}
+
+@Composable
+private fun CompactShellBody(
     activeSection: ActiveSection,
     selectedRecord: CaptureRecord?,
     records: List<CaptureRecord>,
@@ -489,38 +678,29 @@ private fun CompactShell(
     onFilterChange: (RecordFilter) -> Unit,
     onSelectRecord: (CaptureRecord) -> Unit,
     onCloseDetail: () -> Unit,
-    onOpenSection: (ActiveSection) -> Unit,
     visionContent: @Composable () -> Unit,
     audioContent: @Composable () -> Unit,
     settingsContent: @Composable () -> Unit,
     detailContent: @Composable (CaptureRecord) -> Unit,
-    isTabletop: Boolean,
 ) {
     when {
-        activeSection == ActiveSection.SETTINGS -> {
-            Column(modifier = Modifier.fillMaxSize()) {
-                CompactSubHeader(title = "设置", onBack = { onOpenSection(ActiveSection.RECORDS) })
-                settingsContent()
-            }
-        }
-        activeSection == ActiveSection.VISION -> {
-            Column(modifier = Modifier.fillMaxSize()) {
-                CompactSubHeader(title = "拍照 / 图文解读", onBack = { onOpenSection(ActiveSection.RECORDS) })
-                Box(modifier = Modifier.weight(1f)) { visionContent() }
-            }
-        }
-        activeSection == ActiveSection.AUDIO -> {
-            Column(modifier = Modifier.fillMaxSize()) {
-                CompactSubHeader(
-                    title = if (isTabletop) "长录音（半折桌面态）" else "长录音解读",
-                    onBack = { onOpenSection(ActiveSection.RECORDS) },
-                )
-                Box(modifier = Modifier.weight(1f)) { audioContent() }
-            }
-        }
+        activeSection == ActiveSection.SETTINGS -> settingsContent()
+        activeSection == ActiveSection.VISION -> visionContent()
+        activeSection == ActiveSection.AUDIO -> audioContent()
         selectedRecord != null -> {
             Column(modifier = Modifier.fillMaxSize()) {
-                CompactSubHeader(title = selectedRecord.title, onBack = onCloseDetail)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onCloseDetail, modifier = Modifier.defaultMinSize(48.dp, 48.dp)) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
+                    }
+                    Text("返回列表", style = MaterialTheme.typography.titleSmall)
+                }
                 Box(modifier = Modifier.weight(1f)) { detailContent(selectedRecord) }
             }
         }
@@ -531,68 +711,11 @@ private fun CompactShell(
                 searchQuery = searchQuery,
                 recordFilter = recordFilter,
                 providerCount = providerCount,
-                showSettingsButton = true,
-                showFloatingActions = true,
                 onSearchChange = onSearchChange,
                 onFilterChange = onFilterChange,
                 onSelectRecord = onSelectRecord,
-                onOpenVision = { onOpenSection(ActiveSection.VISION) },
-                onOpenAudio = { onOpenSection(ActiveSection.AUDIO) },
-                onOpenSettings = { onOpenSection(ActiveSection.SETTINGS) },
+                onCollapseSidebar = null,
                 modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
-}
-
-@Composable
-private fun CompactSubHeader(
-    title: String,
-    onBack: () -> Unit,
-) {
-    val extColors = LocalYorozuyaColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 52.dp)
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(
-            onClick = onBack,
-            modifier = Modifier.defaultMinSize(48.dp, 48.dp),
-        ) {
-            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
-        }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-    HorizontalDivider(color = extColors.hairline)
-}
-
-@Composable
-private fun MediumTopSectionBar(
-    activeSection: ActiveSection,
-    onSelect: (ActiveSection) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ActiveSection.entries.forEach { section ->
-            FilterChip(
-                selected = activeSection == section,
-                onClick = { onSelect(section) },
-                label = { Text(section.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
-                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
             )
         }
     }
@@ -605,206 +728,172 @@ private fun RecordListPane(
     searchQuery: String,
     recordFilter: RecordFilter,
     providerCount: Int,
-    showSettingsButton: Boolean,
-    isSettingsActive: Boolean = false,
-    showFloatingActions: Boolean,
     onSearchChange: (String) -> Unit,
     onFilterChange: (RecordFilter) -> Unit,
     onSelectRecord: (CaptureRecord) -> Unit,
-    onOpenVision: () -> Unit,
-    onOpenAudio: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onCollapseSidebar: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val spacing = LocalYorozuyaSpacing.current
     val extColors = LocalYorozuyaColors.current
 
-    Box(modifier = modifier) {
-        Column(
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = spacing.screenPadding),
+    ) {
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = spacing.screenPadding),
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 52.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 52.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Image(
+                    painter = painterResource(id = R.drawable.otter_avatar),
+                    contentDescription = "万事屋小海獭",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp)),
+                )
                 Column {
                     Text(
                         text = "万事屋",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
-                        text = if (providerCount > 0) "已配 $providerCount 个接口" else "未配置接口",
+                        text = if (providerCount > 0) "$providerCount 个接口" else "未配接口",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (providerCount > 0) extColors.success else extColors.brandWarm,
                     )
                 }
-                if (showSettingsButton) {
-                    IconButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier.defaultMinSize(48.dp, 48.dp),
-                    ) {
-                        Icon(
-                            Icons.Outlined.Settings,
-                            contentDescription = "设置",
-                            tint = if (isSettingsActive) extColors.brandWarm else MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
             }
-
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchChange,
-                placeholder = { Text("搜索记录...", style = MaterialTheme.typography.bodySmall) },
-                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp),
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                RecordFilter.entries.forEach { f ->
-                    FilterChip(
-                        selected = recordFilter == f,
-                        onClick = { onFilterChange(f) },
-                        label = { Text(f.label, style = MaterialTheme.typography.labelMedium) },
-                        modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+            if (onCollapseSidebar != null) {
+                IconButton(
+                    onClick = onCollapseSidebar,
+                    modifier = Modifier.defaultMinSize(44.dp, 44.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.MenuOpen,
+                        contentDescription = "收起侧栏",
+                        tint = extColors.brandWarm,
                     )
-                }
-            }
-
-            if (records.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(16.dp),
-                    ) {
-                        Text("还没有记录", style = MaterialTheme.typography.titleMedium, color = extColors.brandWarm)
-                        Text(
-                            text = "点下方开始录音或拍照，离线也会先存好",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(spacing.itemGap),
-                ) {
-                    items(records, key = { it.id }) { rec ->
-                        val isSelected = rec.id == selectedRecordId
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSelectRecord(rec) },
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (isSelected) extColors.highlightSurface else MaterialTheme.colorScheme.surface,
-                            ),
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = if (isSelected) extColors.brandWarm else extColors.hairline,
-                            ),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(spacing.cardPadding),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = rec.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Text(
-                                        text = statusBadgeText(rec.status),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = statusBadgeColor(rec.status),
-                                    )
-                                }
-                                Text(
-                                    text = buildString {
-                                        append(if (rec.toolType == RecordToolType.AUDIO) "录音" else "图文")
-                                        append(" · ${rec.mediaItems.size} 项")
-                                        if (rec.marks.isNotEmpty()) append(" · ${rec.marks.size} 重点")
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                    item { Spacer(modifier = Modifier.height(84.dp)) }
                 }
             }
         }
 
-        if (showFloatingActions) {
-            Row(
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = onSearchChange,
+            placeholder = { Text("搜索...", style = MaterialTheme.typography.bodySmall) },
+            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            singleLine = true,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            RecordFilter.entries.forEach { f ->
+                FilterChip(
+                    selected = recordFilter == f,
+                    onClick = { onFilterChange(f) },
+                    label = { Text(f.label, style = MaterialTheme.typography.labelMedium) },
+                    modifier = Modifier.defaultMinSize(minHeight = 36.dp),
+                )
+            }
+        }
+
+        if (records.isEmpty()) {
+            Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = spacing.screenPadding, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
             ) {
-                Button(
-                    onClick = onOpenAudio,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = extColors.recording,
-                        contentColor = Color.White,
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 50.dp),
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(16.dp),
                 ) {
-                    Icon(Icons.Outlined.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("录音", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                    Image(
+                        painter = painterResource(id = R.drawable.otter_avatar),
+                        contentDescription = "小海獭",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(16.dp)),
+                    )
+                    Text("暂无记录", style = MaterialTheme.typography.titleSmall, color = extColors.brandWarm)
                 }
-                Button(
-                    onClick = onOpenVision,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 50.dp),
-                ) {
-                    Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("拍照", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(spacing.itemGap),
+            ) {
+                items(records, key = { it.id }) { rec ->
+                    val isSelected = rec.id == selectedRecordId
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectRecord(rec) },
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isSelected) extColors.highlightSurface else MaterialTheme.colorScheme.surface,
+                        ),
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (isSelected) extColors.brandWarm else extColors.hairline,
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(spacing.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = rec.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = statusBadgeText(rec.status),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = statusBadgeColor(rec.status),
+                                )
+                            }
+                            Text(
+                                text = buildString {
+                                    append(if (rec.toolType == RecordToolType.AUDIO) "录音" else "图文")
+                                    append(" · ${rec.mediaItems.size} 项")
+                                    if (rec.marks.isNotEmpty()) append(" · ${rec.marks.size} 重点")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
+                item { Spacer(modifier = Modifier.height(16.dp)) }
             }
         }
     }
@@ -815,28 +904,48 @@ private fun RightWorkspaceContent(
     activeSection: ActiveSection,
     selectedRecord: CaptureRecord?,
     isTabletop: Boolean,
+    expandSidebarButton: (@Composable () -> Unit)?,
     visionContent: @Composable () -> Unit,
     audioContent: @Composable () -> Unit,
     settingsContent: @Composable () -> Unit,
     detailContent: @Composable (CaptureRecord) -> Unit,
     onOpenVision: () -> Unit,
     onOpenAudio: () -> Unit,
-    onOpenSettings: () -> Unit,
 ) {
     when (activeSection) {
-        ActiveSection.SETTINGS -> settingsContent()
-        ActiveSection.VISION -> visionContent()
-        ActiveSection.AUDIO -> audioContent()
+        ActiveSection.SETTINGS -> Column(modifier = Modifier.fillMaxSize()) {
+            if (expandSidebarButton != null) {
+                Box(modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { expandSidebarButton() }
+            }
+            Box(modifier = Modifier.weight(1f)) { settingsContent() }
+        }
+        ActiveSection.VISION -> Column(modifier = Modifier.fillMaxSize()) {
+            if (expandSidebarButton != null) {
+                Box(modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { expandSidebarButton() }
+            }
+            Box(modifier = Modifier.weight(1f)) { visionContent() }
+        }
+        ActiveSection.AUDIO -> Column(modifier = Modifier.fillMaxSize()) {
+            if (expandSidebarButton != null) {
+                Box(modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { expandSidebarButton() }
+            }
+            Box(modifier = Modifier.weight(1f)) { audioContent() }
+        }
         ActiveSection.RECORDS -> {
             if (selectedRecord != null) {
                 detailContent(selectedRecord)
             } else {
-                EmptyWorkspaceWelcome(
-                    isTabletop = isTabletop,
-                    onOpenVision = onOpenVision,
-                    onOpenAudio = onOpenAudio,
-                    onOpenSettings = onOpenSettings,
-                )
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (expandSidebarButton != null) {
+                        Box(modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { expandSidebarButton() }
+                    }
+                    EmptyWorkspaceWelcome(
+                        isTabletop = isTabletop,
+                        onOpenVision = onOpenVision,
+                        onOpenAudio = onOpenAudio,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }
@@ -847,11 +956,11 @@ private fun EmptyWorkspaceWelcome(
     isTabletop: Boolean,
     onOpenVision: () -> Unit,
     onOpenAudio: () -> Unit,
-    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val extColors = LocalYorozuyaColors.current
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .padding(24.dp),
         contentAlignment = Alignment.Center,
@@ -860,15 +969,18 @@ private fun EmptyWorkspaceWelcome(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Image(
+                painter = painterResource(id = R.drawable.otter_avatar),
+                contentDescription = "万事屋小海獭",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(RoundedCornerShape(18.dp)),
+            )
             Text(
                 text = if (isTabletop) "半折桌面模式" else "今天想查什么？",
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground,
-            )
-            Text(
-                text = "拍照看账单/药袋/合同/菜单，或随时开启后台长录音。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
@@ -879,7 +991,7 @@ private fun EmptyWorkspaceWelcome(
                     ),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
-                    Icon(Icons.Outlined.Mic, contentDescription = null)
+                    Icon(Icons.Rounded.Mic, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
                     Text("开始录音")
                 }
@@ -887,21 +999,9 @@ private fun EmptyWorkspaceWelcome(
                     onClick = onOpenVision,
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
-                    Icon(Icons.Outlined.PhotoCamera, contentDescription = null)
+                    Icon(Icons.Rounded.PhotoCamera, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
                     Text("拍照解读")
-                }
-                Button(
-                    onClick = onOpenSettings,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                ) {
-                    Icon(Icons.Outlined.Settings, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("设置")
                 }
             }
         }
@@ -914,7 +1014,7 @@ private fun statusBadgeText(status: RecordStatus): String = when (status) {
     RecordStatus.PROCESSING -> "解读中"
     RecordStatus.READY -> "已完成"
     RecordStatus.PARTIAL_ERROR -> "部分失败"
-    RecordStatus.ERROR -> "失败可重试"
+    RecordStatus.ERROR -> "可重试"
 }
 
 @Composable
