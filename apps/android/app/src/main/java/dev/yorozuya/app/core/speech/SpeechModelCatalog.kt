@@ -35,7 +35,7 @@ data class SpeechModelSpec(
  */
 object SpeechModelCatalog {
     const val SILERO_VAD_ID = "silero-vad-int8"
-    const val SENSE_VOICE_ID = "sensevoice-small-int8"
+    const val SENSE_VOICE_ID = "sensevoice-small-int8-official"
     const val MOONSHINE_JA_TINY_ID = "moonshine-tiny-ja"
     const val STREAMING_ZIPFORMER_MULTI_ID = "streaming-zipformer-multi"
 
@@ -58,11 +58,11 @@ object SpeechModelCatalog {
             id = SENSE_VOICE_ID,
             title = "SenseVoice 多语种听写",
             badge = "推荐",
-            summary = "中 / 日 / 英混说自动识别并加标点，适合医院、区役所对话",
+            summary = "阿里官方多语种版（日 / 中 / 英 + 标点），适合医院、区役所对话",
             kind = SpeechModelKind.ASR_SENSE_VOICE,
-            downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09.tar.bz2",
+            downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2",
             archiveFormat = ArchiveFormat.TAR_BZ2,
-            approxSizeBytes = 165_783_878L,
+            approxSizeBytes = 163_002_883L,
             requiresVad = true,
         ),
         SpeechModelSpec(

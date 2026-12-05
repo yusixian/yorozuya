@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -130,7 +131,9 @@ fun SettingsScreen(
     var showNewProviderDialog by remember { mutableStateOf(false) }
     var editingPreset by remember { mutableStateOf<PromptPreset?>(null) }
     var inspectingLog by remember { mutableStateOf<RequestLogEntity?>(null) }
+    var showLogsDialog by remember { mutableStateOf(false) }
     var onlyFailedLogs by remember { mutableStateOf(false) }
+    val failedCount = remember(requestLogs) { requestLogs.count { !it.success } }
     var testResultMap by remember { mutableStateOf<Map<String, AiConnectionTestResult>>(emptyMap()) }
     var testingProviderId by remember { mutableStateOf<String?>(null) }
 
@@ -879,111 +882,7 @@ fun SettingsScreen(
             }
         }
 
-        // 4. 请求日志（脱敏）
-        item {
-            val failedCount = requestLogs.count { !it.success }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = if (failedCount > 0) "请求日志（${requestLogs.size} · 失败 $failedCount）" else "请求日志（${requestLogs.size}）",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                if (requestLogs.isNotEmpty()) {
-                    TextButton(
-                        onClick = onClearRequestLogs,
-                        modifier = Modifier.defaultMinSize(minHeight = 44.dp),
-                    ) {
-                        Text("清空", color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = !onlyFailedLogs,
-                    onClick = { onlyFailedLogs = false },
-                    label = { Text("全部 (${requestLogs.size})") },
-                )
-                FilterChip(
-                    selected = onlyFailedLogs,
-                    onClick = { onlyFailedLogs = true },
-                    label = { Text("失败 ($failedCount)") },
-                )
-            }
-        }
-
-        if (displayedLogs.isEmpty()) {
-            item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, extColors.hairline),
-                ) {
-                    Text(
-                        text = if (onlyFailedLogs) "没有失败记录" else "暂无请求记录",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(spacing.cardPadding),
-                    )
-                }
-            }
-        } else {
-            items(displayedLogs.take(50), key = { it.id }) { log ->
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { inspectingLog = log },
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = if (log.success) extColors.hairline else MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
-                    ),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(spacing.cardPadding),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "${if (log.success) "✓" else "✗"} ${log.operation} · ${log.providerName}",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = if (log.success) extColors.success else MaterialTheme.colorScheme.error,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = "${log.httpStatus ?: "NET"} · ${log.latencyMs}ms",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Text(
-                            text = "${log.model.orEmpty()} · ${TimeUtil.formatLocalTime(log.createdAt)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = log.responseSummary,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
-
-        // 5. 关于与 GitHub 仓库入口
+        // 4. 关于与诊断入口
         item {
             SettingsCard(title = "关于") {
                 Row(
@@ -999,6 +898,35 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+
+                HorizontalDivider(color = extColors.hairline)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showLogsDialog = true }
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("请求日志与诊断", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            text = if (failedCount > 0) {
+                                "共 ${requestLogs.size} 条 · 失败 $failedCount 条（已脱敏）"
+                            } else {
+                                "共 ${requestLogs.size} 条请求记录（已脱敏）"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (failedCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = "查看",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = extColors.brandWarm,
+                    )
                 }
 
                 HorizontalDivider(color = extColors.hairline)
@@ -1085,6 +1013,110 @@ fun SettingsScreen(
         }
 
         item { Spacer(modifier = Modifier.height(72.dp)) }
+    }
+
+    if (showLogsDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogsDialog = false },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("请求日志（${requestLogs.size}）")
+                    if (requestLogs.isNotEmpty()) {
+                        TextButton(onClick = onClearRequestLogs) {
+                            Text("清空", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !onlyFailedLogs,
+                            onClick = { onlyFailedLogs = false },
+                            label = { Text("全部 (${requestLogs.size})") },
+                        )
+                        FilterChip(
+                            selected = onlyFailedLogs,
+                            onClick = { onlyFailedLogs = true },
+                            label = { Text("失败 ($failedCount)") },
+                        )
+                    }
+                    if (displayedLogs.isEmpty()) {
+                        Text(
+                            text = if (onlyFailedLogs) "没有失败记录" else "暂无请求记录",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            displayedLogs.take(40).forEach { log ->
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { inspectingLog = log },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (log.success) extColors.hairline else MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
+                                    ),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                text = "${if (log.success) "✓" else "✗"} ${log.operation}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (log.success) extColors.success else MaterialTheme.colorScheme.error,
+                                            )
+                                            Text(
+                                                text = "${log.httpStatus ?: "NET"} · ${log.latencyMs}ms",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Text(
+                                            text = "${log.providerName} · ${TimeUtil.formatLocalTime(log.createdAt)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Text(
+                                            text = log.responseSummary,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLogsDialog = false }) { Text("关闭") }
+            },
+        )
     }
 
     inspectingLog?.let { log ->

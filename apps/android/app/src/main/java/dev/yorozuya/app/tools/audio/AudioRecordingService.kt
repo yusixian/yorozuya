@@ -109,10 +109,10 @@ class AudioRecordingService : Service() {
     private var recorder: MediaRecorder? = null
     private var currentChunkFile: File? = null
 
-    // AudioRecord + PcmAacChunkWriter + sherpa-onnx 实时字幕双路管线
+    // AudioRecord + PcmAudioChunkWriter + sherpa-onnx 实时字幕双路管线
     private var usingLivePcmMode: Boolean = false
     private var audioRecord: AudioRecord? = null
-    private var pcmChunkWriter: PcmAacChunkWriter? = null
+    private var pcmChunkWriter: PcmAudioChunkWriter? = null
     private var liveAsrSession: LiveAsrSession? = null
     private var pcmCaptureJob: Job? = null
     private var asrWorkerJob: Job? = null
@@ -326,20 +326,20 @@ class AudioRecordingService : Service() {
             return "AudioRecord 状态异常"
         }
 
-        val chunkFile = createChunkFile(recordId, currentChunkIndex)
+        val recordDir = File(container.mediaRootDir, "records/$recordId").apply { mkdirs() }
         val writer = runCatching {
-            PcmAacChunkWriter(chunkFile, sampleRate = PCM_SAMPLE_RATE_HZ, bitRate = 48_000)
+            PcmAacChunkWriter.createBestEffort(recordDir, currentChunkIndex, sampleRate = PCM_SAMPLE_RATE_HZ)
         }.getOrElse {
             ar.release()
             session.release()
-            return it.message ?: "AAC 编码器初始化失败"
+            return it.message ?: "音频写入器初始化失败"
         }
 
         val channel = Channel<Pair<FloatArray, Long>>(capacity = 64)
         liveAsrSession = session
         audioRecord = ar
         pcmChunkWriter = writer
-        currentChunkFile = chunkFile
+        currentChunkFile = writer.outputFile
         asrChannel = channel
 
         asrWorkerJob = serviceScope.launch(Dispatchers.Default) {
@@ -352,7 +352,7 @@ class AudioRecordingService : Service() {
         pcmCaptureJob = serviceScope.launch(Dispatchers.IO) {
             val shortBuf = ShortArray(PCM_FRAME_SAMPLES)
             while (isActive) {
-                val read = ar.read(shortBuf, 0, shortBuf.size)
+                val read = runCatching { ar.read(shortBuf, 0, shortBuf.size) }.getOrDefault(-1)
                 if (read <= 0) {
                     if (read < 0) break
                     continue
@@ -373,7 +373,7 @@ class AudioRecordingService : Service() {
                 latestPcmAmplitude = normalizeAmplitude(peak)
 
                 pcmWriterMutex.withLock {
-                    pcmChunkWriter?.writePcm(shortBuf, read)
+                    runCatching { pcmChunkWriter?.writePcm(shortBuf, read) }
                 }
                 channel.trySend(floats to _state.value.elapsedMs)
             }
@@ -483,9 +483,12 @@ class AudioRecordingService : Service() {
         val transcriptForChunk = buildChunkTranscript(currentChunkStartOffsetMs, chunkEndOffsetMs)
 
         if (usingLivePcmMode) {
-            val (finishedFile, finishedIdx, finishedDuration) = pcmWriterMutex.withLock {
+            val container = (application as YorozuyaApplication).container
+            val recordDir = File(container.mediaRootDir, "records/$recordId").apply { mkdirs() }
+            val (finishedFile, finishedMime, finishedIdx, finishedDuration) = pcmWriterMutex.withLock {
                 val oldWriter = pcmChunkWriter
                 val file = oldWriter?.outputFile
+                val mime = oldWriter?.mimeType ?: "audio/mp4"
                 val idx = currentChunkIndex
                 val dur = currentChunkElapsedMs
                 oldWriter?.finishAndClose()
@@ -493,15 +496,15 @@ class AudioRecordingService : Service() {
                 currentChunkIndex += 1
                 currentChunkElapsedMs = 0L
                 currentChunkStartOffsetMs = chunkEndOffsetMs
-                val nextFile = createChunkFile(recordId, currentChunkIndex)
-                currentChunkFile = nextFile
-                pcmChunkWriter = runCatching {
-                    PcmAacChunkWriter(nextFile, sampleRate = PCM_SAMPLE_RATE_HZ, bitRate = 48_000)
+                val nextWriter = runCatching {
+                    PcmAacChunkWriter.createBestEffort(recordDir, currentChunkIndex, sampleRate = PCM_SAMPLE_RATE_HZ)
                 }.getOrNull()
-                Triple(file, idx, dur)
+                currentChunkFile = nextWriter?.outputFile
+                pcmChunkWriter = nextWriter
+                Quad(file, mime, idx, dur)
             }
             if (finishedFile != null && finishedFile.exists() && finishedFile.length() > 0L) {
-                persistChunk(recordId, finishedFile, finishedIdx, finishedDuration, transcriptForChunk)
+                persistChunk(recordId, finishedFile, finishedMime, finishedIdx, finishedDuration, transcriptForChunk)
             }
             return
         }
@@ -515,7 +518,7 @@ class AudioRecordingService : Service() {
         }
 
         if (finishedFile != null && finishedFile.exists() && finishedFile.length() > 0L) {
-            persistChunk(recordId, finishedFile, finishedIdx, finishedDuration, transcriptForChunk)
+            persistChunk(recordId, finishedFile, "audio/mp4", finishedIdx, finishedDuration, transcriptForChunk)
         }
 
         recorderMutex.withLock {
@@ -619,8 +622,9 @@ class AudioRecordingService : Service() {
             }
 
             val chunkTranscript = buildChunkTranscript(currentChunkStartOffsetMs, Long.MAX_VALUE)
+            val chunkMime = if (lastFile?.name?.endsWith(".wav", ignoreCase = true) == true) "audio/wav" else "audio/mp4"
             if (lastFile != null && lastFile.exists() && lastFile.length() > 0L) {
-                persistChunk(recordId, lastFile, lastIdx, lastDur, chunkTranscript)
+                persistChunk(recordId, lastFile, chunkMime, lastIdx, lastDur, chunkTranscript)
             }
             val totalSaved = _state.value.savedChunkCount
             if (totalSaved == 0) {
@@ -665,6 +669,7 @@ class AudioRecordingService : Service() {
     private suspend fun persistChunk(
         recordId: String,
         file: File,
+        mimeType: String,
         index: Int,
         durationMs: Long,
         chunkTranscript: String?,
@@ -674,7 +679,7 @@ class AudioRecordingService : Service() {
         val item = MediaItem(
             id = UuidV7.generate(),
             kind = MediaKind.AUDIO_CHUNK,
-            mimeType = "audio/mp4",
+            mimeType = mimeType,
             relativePath = "records/$recordId/${file.name}",
             sizeBytes = file.length(),
             sha256 = HashUtil.sha256Hex(file),

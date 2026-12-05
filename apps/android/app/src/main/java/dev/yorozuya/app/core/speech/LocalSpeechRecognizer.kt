@@ -35,10 +35,12 @@ interface LiveAsrCallbacks {
 object LocalSpeechRecognizerFactory {
     private const val SAMPLE_RATE = 16_000
     private val SENSE_VOICE_TAG_REGEX = Regex("<\\|[^|>]+\\|>")
+    private val CJK_INNER_SPACE_REGEX = Regex("(?<=[\\u3040-\\u30FF\\u4E00-\\u9FFF0-9])\\s+(?=[\\u3040-\\u30FF\\u4E00-\\u9FFF0-9])")
 
     fun cleanTranscript(raw: String): String {
         return raw.replace(SENSE_VOICE_TAG_REGEX, "")
             .replace(Regex("\\s+"), " ")
+            .replace(CJK_INNER_SPACE_REGEX, "")
             .trim()
     }
 
@@ -47,11 +49,12 @@ object LocalSpeechRecognizerFactory {
         modelDir: File,
         vadModelPath: String?,
         callbacks: LiveAsrCallbacks,
+        languageHint: String = "ja",
     ): LiveAsrSession {
         return when (spec.kind) {
             SpeechModelKind.ASR_STREAMING_ZIPFORMER -> createStreamingZipformerSession(modelDir, callbacks)
-            SpeechModelKind.ASR_SENSE_VOICE -> createVadOfflineSession(spec, modelDir, vadModelPath, callbacks)
-            SpeechModelKind.ASR_MOONSHINE -> createVadOfflineSession(spec, modelDir, vadModelPath, callbacks)
+            SpeechModelKind.ASR_SENSE_VOICE -> createVadOfflineSession(spec, modelDir, vadModelPath, callbacks, languageHint)
+            SpeechModelKind.ASR_MOONSHINE -> createVadOfflineSession(spec, modelDir, vadModelPath, callbacks, languageHint)
             SpeechModelKind.VAD -> throw IllegalArgumentException("VAD 不能单独作为 ASR 会话")
         }
     }
@@ -101,20 +104,32 @@ object LocalSpeechRecognizerFactory {
         modelDir: File,
         vadModelPath: String?,
         callbacks: LiveAsrCallbacks,
+        languageHint: String,
     ): LiveAsrSession {
         val vadPath = vadModelPath ?: throw IllegalStateException("缺少 Silero VAD 模型，请重新下载该语音包")
+        val vadFile = File(vadPath)
+        if (!vadFile.exists() || vadFile.length() < 50_000L) {
+            throw IllegalStateException("Silero VAD 文件不完整，请删除并重新下载语音模型")
+        }
         val files = modelDir.walkTopDown().filter { it.isFile }.toList()
-        val tokens = files.firstOrNull { it.name == "tokens.txt" }?.absolutePath
+        val tokensFile = files.firstOrNull { it.name == "tokens.txt" }
             ?: throw IllegalStateException("模型缺少 tokens.txt")
+        if (tokensFile.length() < 100L) {
+            throw IllegalStateException("tokens.txt 文件损坏，请重新下载语音模型")
+        }
+        val tokens = tokensFile.absolutePath
 
         val modelConfig = when (spec.kind) {
             SpeechModelKind.ASR_SENSE_VOICE -> {
                 val model = findPreferredOnnx(files, listOf("model.int8.onnx", "model.onnx"))
                     ?: throw IllegalStateException("SenseVoice 模型文件缺失")
+                if (File(model).length() < 1_000_000L) {
+                    throw IllegalStateException("SenseVoice 模型文件不完整，请删除后重新下载")
+                }
                 OfflineModelConfig(
                     senseVoice = OfflineSenseVoiceModelConfig(
                         model = model,
-                        language = "",
+                        language = languageHint,
                         useInverseTextNormalization = true,
                     ),
                     tokens = tokens,
@@ -124,12 +139,12 @@ object LocalSpeechRecognizerFactory {
                 )
             }
             SpeechModelKind.ASR_MOONSHINE -> {
-                val preprocessor = findOnnx(files, "preprocess")
-                val encoder = findOnnx(files, "encode")
+                val preprocessor = findModelFile(files, "preprocess")
+                val encoder = findModelFile(files, "encode")
                     ?: throw IllegalStateException("Moonshine 缺少 encoder")
-                val uncached = findOnnx(files, "uncached_decode")
-                val cached = findOnnx(files, "cached_decode")
-                val merged = findOnnx(files, "decoder_model_merged") ?: findOnnx(files, "merged")
+                val uncached = findModelFile(files, "uncached_decode")
+                val cached = findModelFile(files, "cached_decode")
+                val merged = findModelFile(files, "decoder_model_merged") ?: findModelFile(files, "merged")
                 OfflineModelConfig(
                     moonshine = OfflineMoonshineModelConfig(
                         preprocessor = preprocessor.orEmpty(),
@@ -182,13 +197,16 @@ object LocalSpeechRecognizerFactory {
         return files.firstOrNull { it.name.endsWith(".onnx", ignoreCase = true) }?.absolutePath
     }
 
-    private fun findOnnx(files: List<File>, keyword: String): String? {
+    private fun findModelFile(files: List<File>, keyword: String): String? {
         val candidates = files.filter {
-            it.name.endsWith(".onnx", ignoreCase = true) && it.name.contains(keyword, ignoreCase = true)
+            (it.name.endsWith(".onnx", ignoreCase = true) || it.name.endsWith(".ort", ignoreCase = true)) &&
+                it.name.contains(keyword, ignoreCase = true)
         }
         return (candidates.firstOrNull { it.name.contains("int8", ignoreCase = true) }
             ?: candidates.firstOrNull())?.absolutePath
     }
+
+    private fun findOnnx(files: List<File>, keyword: String): String? = findModelFile(files, keyword)
 
     private class StreamingZipformerSession(
         private val recognizer: OnlineRecognizer,
