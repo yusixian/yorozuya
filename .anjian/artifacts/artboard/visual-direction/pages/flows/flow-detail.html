@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    width: 390px;
+    height: 844px;
+    overflow: hidden;
+    background: #141210;
+    color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "PingFang SC", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .screen {
+    height: 100%;
+    padding: 14px 18px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .status {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #8E857A;
+  }
+  .top { display: flex; align-items: center; justify-content: space-between; }
+  .back { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: #D1C9BD; }
+  .top-acts { display: flex; gap: 7px; }
+  .pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 6px 10px;
+    border-radius: 9px;
+    background: #1F1C18;
+    border: 1px solid rgba(244, 239, 230, 0.08);
+    color: #D7CFC3;
+  }
+  .head h1 { margin: 0; font-size: 17px; font-weight: 700; }
+  .meta { margin-top: 3px; font-size: 11px; color: #8E857A; }
+
+  .player {
+    background: #1E1B18;
+    border: 1px solid rgba(244, 239, 230, 0.07);
+    border-radius: 15px;
+    padding: 10px 13px;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+  }
+  .play {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: #EFE9DE;
+    color: #161412;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .track { flex: 1; }
+  .bar { height: 4px; border-radius: 99px; background: #332E28; overflow: hidden; }
+  .fill { width: 36%; height: 100%; background: #D9A773; }
+  .times { display: flex; justify-content: space-between; font-size: 10px; color: #8E857A; margin-top: 5px; }
+  .rate { font-size: 10.5px; font-weight: 600; color: #D1C9BD; background: #2A2621; padding: 4px 7px; border-radius: 7px; }
+
+  .memo {
+    background: #231E18;
+    border: 1px solid rgba(217, 167, 115, 0.28);
+    border-left: 3px solid #D9A773;
+    border-radius: 15px;
+    padding: 13px 14px;
+  }
+  .memo-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .memo-title { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: #D9A773; }
+  .memo-copy { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #A89F92; }
+  .memo-list { margin: 0; padding-left: 16px; font-size: 12.5px; line-height: 1.56; color: #F4EFE6; }
+  .memo-list li { margin-bottom: 4px; }
+  .warn-em { color: #E6C25A; font-weight: 650; }
+
+  .prose { padding: 2px; }
+  .prose-kicker { font-size: 11px; font-weight: 650; color: #88B397; margin-bottom: 5px; }
+  .prose p { margin: 0; font-size: 12.5px; line-height: 1.6; color: #CFC7BB; }
+
+  .transcript-row {
+    border-top: 1px solid rgba(244, 239, 230, 0.08);
+    border-bottom: 1px solid rgba(244, 239, 230, 0.08);
+    padding: 11px 2px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: #9E9589;
+  }
+
+  .followup { margin-top: auto; display: flex; flex-direction: column; gap: 9px; }
+  .qa {
+    background: #1D1A17;
+    border: 1px solid rgba(244, 239, 230, 0.07);
+    border-radius: 14px;
+    padding: 10px 13px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #D7CFC3;
+  }
+  .qa-q { font-size: 11px; font-weight: 650; color: #D9A773; margin-bottom: 3px; }
+  .ask-bar {
+    background: #1F1C18;
+    border: 1px solid rgba(244, 239, 230, 0.1);
+    border-radius: 15px;
+    padding: 7px 7px 7px 13px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: #857C71;
+  }
+  .send {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    background: #EFE9DE;
+    color: #161412;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+</style>
+</head>
+<body>
+  <div class="screen">
+    <div class="status">
+      <span>22:47</span>
+      <span>5G · 91%</span>
+    </div>
+
+    <div class="top">
+      <span class="back"><anjian-icon name="chevron-left" size="18"></anjian-icon>返回</span>
+      <div class="top-acts">
+        <span class="pill-btn"><anjian-icon name="refresh-cw" size="12"></anjian-icon>换 Prompt</span>
+        <span class="pill-btn"><anjian-icon name="share-2" size="12"></anjian-icon>分享</span>
+      </div>
+    </div>
+
+    <div class="head">
+      <h1>内科诊所 · 处方药服用医嘱</h1>
+      <div class="meta">录音 06:12 · 2 切片 · 含 2 个重点标记 · Gemini 2.5 Flash</div>
+    </div>
+
+    <div class="player">
+      <div class="play"><anjian-icon name="play" size="15"></anjian-icon></div>
+      <div class="track">
+        <div class="bar"><div class="fill"></div></div>
+        <div class="times"><span>02:18</span><span>06:12</span></div>
+      </div>
+      <span class="rate">1.25x</span>
+    </div>
+
+    <div class="memo">
+      <div class="memo-head">
+        <span class="memo-title"><anjian-icon name="bookmark" size="13"></anjian-icon>核心结论与行动项</span>
+        <span class="memo-copy"><anjian-icon name="copy" size="12"></anjian-icon>复制</span>
+      </div>
+      <ul class="memo-list">
+        <li><b>抗生素（クラリス）</b>：早晚饭后各 1 粒，<span class="warn-em">退烧后也需吃满 5 天</span>，不可擅自停药。</li>
+        <li><b>退烧药（カロナール）</b>：超 38℃ 再服，每次间隔至少 6 小时。</li>
+        <li><b>复诊节点</b>：<span class="warn-em">3 天后</span>若仍高烧或起疹，带本次处方单直接复诊。</li>
+      </ul>
+    </div>
+
+    <div class="prose">
+      <div class="prose-kicker">中文翻译 · 医生说明</div>
+      <p>「目前判断是急性咽喉炎伴低烧。我开了 5 天的抗生素和止咳化痰药，均在饭后服用；退烧止痛药只在发烧难受时吃就可以……」</p>
+    </div>
+
+    <div class="transcript-row">
+      <span>原文逐字稿（日语 · 点击时间点跳转播放）</span>
+      <anjian-icon name="chevron-down" size="15"></anjian-icon>
+    </div>
+
+    <div class="followup">
+      <div class="qa">
+        <div class="qa-q">追问：没吃晚饭可以直接吃抗生素吗？</div>
+        医生未强制要求饱腹，但该药较易刺激胃部，建议至少喝杯牛奶或吃两块饼干后再服。
+      </div>
+      <div class="ask-bar">
+        <span>继续问小海獭关于这段录音的细节…</span>
+        <div class="send"><anjian-icon name="arrow-up" size="15"></anjian-icon></div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

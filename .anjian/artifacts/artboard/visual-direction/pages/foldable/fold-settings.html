@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    width: 780px;
+    height: 920px;
+    overflow: hidden;
+    background: #141210;
+    color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "PingFang SC", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .statusbar {
+    height: 30px;
+    padding: 0 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #8E857A;
+    border-bottom: 1px solid rgba(244, 239, 230, 0.06);
+  }
+  .split {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 248px 1fr;
+    min-height: 0;
+  }
+
+  /* LEFT NAV */
+  .nav {
+    border-right: 1px solid rgba(244, 239, 230, 0.08);
+    padding: 16px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12.5px;
+    color: #A89F92;
+    margin-bottom: 10px;
+  }
+  .nav-h {
+    font-size: 18px;
+    font-weight: 700;
+    margin: 0 0 12px 6px;
+  }
+  .nav-item {
+    padding: 10px 12px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    color: #A89F92;
+  }
+  .nav-item.on {
+    background: #221E1A;
+    color: #F4EFE6;
+    font-weight: 650;
+  }
+  .nav-item.on anjian-icon { color: #D9A773; }
+  .nav-foot {
+    margin-top: auto;
+    padding: 12px;
+    border-radius: 14px;
+    background: #1C1916;
+    border: 1px solid rgba(244, 239, 230, 0.06);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .nav-foot img {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    object-fit: cover;
+  }
+
+  /* RIGHT CONTENT */
+  .main {
+    background: #171512;
+    padding: 18px 22px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .m-title {
+    font-size: 17px;
+    font-weight: 700;
+    margin: 0;
+  }
+  .m-sub {
+    font-size: 12px;
+    color: #8E857A;
+    margin-top: 3px;
+  }
+
+  .card {
+    background: #1E1B18;
+    border: 1px solid rgba(244, 239, 230, 0.07);
+    border-radius: 16px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .c-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .c-lbl { font-size: 13px; font-weight: 650; }
+  .c-val { font-size: 11.5px; color: #D9A773; font-weight: 600; }
+
+  .seg {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    background: #141210;
+    padding: 4px;
+    border-radius: 12px;
+  }
+  .seg span {
+    text-align: center;
+    padding: 8px 6px;
+    border-radius: 9px;
+    font-size: 12px;
+    color: #8E857A;
+  }
+  .seg span.on {
+    background: #EFE9DE;
+    color: #161412;
+    font-weight: 700;
+  }
+
+  /* Font scale slider mock */
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .track {
+    flex: 1;
+    height: 6px;
+    border-radius: 99px;
+    background: #2E2924;
+    position: relative;
+  }
+  .track-fill {
+    width: 34%;
+    height: 100%;
+    border-radius: 99px;
+    background: #EFE9DE;
+  }
+  .thumb {
+    position: absolute;
+    left: 34%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #EFE9DE;
+    border: 2px solid #141210;
+  }
+  .scale-ticks {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10.5px;
+    color: #7E756A;
+  }
+
+  .preview-box {
+    background: #141210;
+    border: 1px solid rgba(244, 239, 230, 0.06);
+    border-radius: 12px;
+    padding: 11px 13px;
+  }
+  .pv-t { font-size: 13px; font-weight: 600; }
+  .pv-d { font-size: 11.5px; color: #9C9387; margin-top: 3px; }
+
+  /* Semantic tokens audit card */
+  .sem-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+  }
+  .sem {
+    background: #141210;
+    border: 1px solid rgba(244, 239, 230, 0.06);
+    border-radius: 11px;
+    padding: 9px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .sem-dot { width: 16px; height: 16px; border-radius: 5px; }
+  .sem-n { font-size: 11px; font-weight: 650; }
+  .sem-c { font-size: 10px; color: #8E857A; font-family: ui-monospace, monospace; }
+
+  /* Row toggle */
+  .toggle-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-top: 8px;
+    border-top: 1px solid rgba(244, 239, 230, 0.06);
+  }
+  .switch {
+    width: 38px;
+    height: 22px;
+    border-radius: 99px;
+    background: #88B397;
+    padding: 3px;
+    display: flex;
+    justify-content: flex-end;
+  }
+  .switch i {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #141210;
+    display: block;
+  }
+</style>
+</head>
+<body>
+  <div class="shell">
+    <div class="statusbar">
+      <span>22:44 · 设置中心</span>
+      <span>折叠屏自适应双栏 · 5G · 91%</span>
+    </div>
+
+    <div class="split">
+      <div class="nav">
+        <span class="back"><anjian-icon name="chevron-left" size="16"></anjian-icon>返回万事屋</span>
+        <h1 class="nav-h">设置</h1>
+        <div class="nav-item on"><anjian-icon name="sliders-horizontal" size="16"></anjian-icon>显示、密度与外观</div>
+        <div class="nav-item"><anjian-icon name="key-round" size="16"></anjian-icon>BYOK 模型与密钥</div>
+        <div class="nav-item"><anjian-icon name="sparkles" size="16"></anjian-icon>场景 Prompt 预设</div>
+        <div class="nav-item"><anjian-icon name="shield-check" size="16"></anjian-icon>后台稳录与存储</div>
+
+        <div class="nav-foot">
+          <img src="../overview/otter-icon-dark.jpg" alt="otter" />
+          <div>
+            <div style="font-size:12px;font-weight:650">yorozuya</div>
+            <div style="font-size:10.5px;color:#8E857A">v0.1 · 本地隐私优先</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="main">
+        <div>
+          <h2 class="m-title">显示、信息密度与外观</h2>
+          <div class="m-sub">专为折叠屏（小米 18 Fold / iPhone Duo）高信息量阅读优化，可随时微调。</div>
+        </div>
+
+        <div class="card">
+          <div class="c-head">
+            <span class="c-lbl">界面信息密度</span>
+            <span class="c-val">高密（默认推荐）</span>
+          </div>
+          <div class="seg">
+            <span class="on">高密 Compact</span>
+            <span>适中 Cozy</span>
+            <span>宽松 Relaxed</span>
+          </div>
+          <div class="toggle-row">
+            <div>
+              <div style="font-size:12.5px;font-weight:600">展开屏自动启用 Master-Detail 双栏</div>
+              <div style="font-size:11px;color:#8E857A;margin-top:2px">宽度 ≥ 600dp 时左栏列表与工具箱、右栏常驻完整解读</div>
+            </div>
+            <div class="switch"><i></i></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="c-head">
+            <span class="c-lbl">全局字号缩放</span>
+            <span class="c-val">100%（紧凑清晰）</span>
+          </div>
+          <div class="slider-row">
+            <span style="font-size:11px;color:#8E857A">A</span>
+            <div class="track">
+              <div class="track-fill"></div>
+              <div class="thumb"></div>
+            </div>
+            <span style="font-size:16px;color:#EFE9DE;font-weight:600">A</span>
+          </div>
+          <div class="scale-ticks">
+            <span>90% 极密</span>
+            <span style="color:#EFE9DE;font-weight:600">100% 默认</span>
+            <span>115% 舒适</span>
+            <span>130% 大字</span>
+          </div>
+          <div class="preview-box">
+            <div class="pv-t">预览：渋谷区役所 · 住民税缴费通知（¥18,400）</div>
+            <div class="pv-d">抗生素早晚饭后各 1 粒，退烧后也需吃满 5 天，不可擅自停药。</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="c-head">
+            <span class="c-lbl">外观主题（已从首页右上角收至此）</span>
+            <span class="c-val">深夜咖啡</span>
+          </div>
+          <div class="seg">
+            <span class="on">深夜咖啡（默认）</span>
+            <span>生成和纸（浅色）</span>
+            <span>跟随系统</span>
+          </div>
+          <div class="sem-grid">
+            <div class="sem">
+              <span class="sem-dot" style="background:#EFE9DE"></span>
+              <span class="sem-n">主操作键</span>
+              <span class="sem-c">#EFE9DE</span>
+            </div>
+            <div class="sem">
+              <span class="sem-dot" style="background:#E25B40"></span>
+              <span class="sem-n">录音专属</span>
+              <span class="sem-c">#E25B40</span>
+            </div>
+            <div class="sem">
+              <span class="sem-dot" style="background:#E6C25A"></span>
+              <span class="sem-n">警告/截止</span>
+              <span class="sem-c">#E6C25A</span>
+            </div>
+            <div class="sem">
+              <span class="sem-dot" style="background:#E05263"></span>
+              <span class="sem-n">错误/删除</span>
+              <span class="sem-c">#E05263</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

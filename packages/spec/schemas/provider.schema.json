@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yorozuya.local/spec/schemas/provider.schema.json",
+  "title": "ProviderProfile",
+  "description": "BYOK AI provider profile configuration. Plaintext API keys MUST NEVER be stored in this schema; only an opaque secretRef pointing to OS-level secure storage (e.g. Android Keystore) is permitted.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "protocol",
+    "baseUrl",
+    "defaultModel",
+    "secretRef",
+    "capabilities",
+    "isDefault",
+    "createdAt",
+    "updatedAt"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "UUIDv7 unique identifier for this provider profile."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "description": "User-facing display name (e.g. 'Gemini Flash Personal')."
+    },
+    "protocol": {
+      "type": "string",
+      "enum": [
+        "gemini_native",
+        "openai_compatible"
+      ],
+      "description": "Wire protocol adapter used to invoke the provider."
+    },
+    "baseUrl": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https?://",
+      "description": "API base URL without trailing slash."
+    },
+    "defaultModel": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "description": "Default model identifier (e.g. 'gemini-2.5-flash' or 'gpt-4o-mini')."
+    },
+    "secretRef": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^ks:[a-z0-9._-]+$",
+      "description": "Opaque reference key into platform secure storage. Never store a raw API key here."
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "vision",
+        "audio",
+        "streaming"
+      ],
+      "properties": {
+        "vision": {
+          "type": "boolean",
+          "description": "Whether the selected model supports image inputs."
+        },
+        "audio": {
+          "type": "boolean",
+          "description": "Whether the selected model supports native audio inputs."
+        },
+        "streaming": {
+          "type": "boolean",
+          "description": "Whether SSE streaming output is enabled."
+        }
+      }
+    },
+    "extraHeaders": {
+      "type": "object",
+      "description": "Optional non-sensitive HTTP headers sent with requests.",
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 512
+      }
+    },
+    "isDefault": {
+      "type": "boolean",
+      "description": "Whether this profile is selected by default for new tasks."
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

@@ -1,0 +1,552 @@
+<doc>
+  <h1 id="J8vdbVce">yorozuya（万事屋）— 个人日本生活多模态百宝箱设计方案</h1>
+  <alert id="KkCgBRUZ" type="note">
+    <p><b>核心定位</b>：一款专为日本日常生活打造的个人专属随身工具箱（BYOK 优先、本地先行、允许自由扩展各种实用或奇奇怪怪的小工具）。Phase 1 先在 Android 端打通两大高频应急能力：<b>后台长时稳录与深度解读</b>、<b>拍照/多图复杂文档解读</b>，跑顺后再向多端与云同步演进。</p>
+  </alert>
+  <h2 id="3DwgS79N">1. 产品定位与小海獭 OC 视觉方向</h2>
+  <p id="uyJQjPax"><b>yorozuya（万事屋）</b>不把自己锁死在「单一翻译软件」，而是以「公共底座 + 可插拔生活工具」的思路长期演进：顶部保留 1 秒可达的应急入口，下方是可自由生长的万事屋工具抽屉。</p>
+  <h3 id="Jn6ShAsZ">1.1 吉祥物 OC：随身小口袋海獭</h3>
+  <p id="IZgq5Gbo">海獭天生自带腋下随身小口袋，最爱把收集来的小石子和宝物全塞在身边——与「允许臃肿、什么奇怪小工具都能往里塞的万事屋」概念 100% 契合。</p>
+  <table id="FHT6IGRy">
+    <tr>
+      <th>
+        <p>场景状态</p>
+      </th>
+      <th>
+        <p>小海獭视觉表现</p>
+      </th>
+      <th>
+        <p>情绪价值</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>录音进行中</p>
+      </td>
+      <td>
+        <p>浮在水面/书桌边，单手轻扶小耳麦认真倾听，旁边飘出柔和声波</p>
+      </td>
+      <td>
+        <p>专注、可靠、不制造紧张感</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>拍照/文档解读</p>
+      </td>
+      <td>
+        <p>从随身小口袋掏出圆框放大镜，凑近纸条划重点</p>
+      </td>
+      <td>
+        <p>清晰、麻利、有条理</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>空状态 / 首页待机</p>
+      </td>
+      <td>
+        <p>抱着小工具包悠闲漂浮或打盹</p>
+      </td>
+      <td>
+        <p>轻盈、日常、温暖陪伴</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>断网 / 异常兜底</p>
+      </td>
+      <td>
+        <p>把音频小磁带稳稳塞回口袋里（提示「已安全存好，有网再继续」）</p>
+      </td>
+      <td>
+        <p>安抚焦虑，强调本地防丢</p>
+      </td>
+    </tr>
+  </table>
+  <h3 id="wW0hGPAT">1.2 深浅双主题色彩系统（默认深色）</h3>
+  <p id="ckYrHwfP">整体气质追求<b>轻盈、日常、温暖、平易近人</b>。深色模式避开冷硬纯黑与刺眼荧光色，采用「深夜暖灯书桌」基调；浅色模式采用「日间和纸手账」基调。</p>
+  <table id="Xslkn1t4">
+    <tr>
+      <th>
+        <p>语义 Token</p>
+      </th>
+      <th>
+        <p>深色模式（默认 · 暖炭墨）</p>
+      </th>
+      <th>
+        <p>浅色模式（日间 · 奶油和纸）</p>
+      </th>
+      <th>
+        <p>用途说明</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p><code>bg.canvas</code></p>
+      </td>
+      <td>
+        <p><code>#161513</code></p>
+      </td>
+      <td>
+        <p><code>#FAF7F2</code></p>
+      </td>
+      <td>
+        <p>主页面背景，柔和护眼</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>bg.surface</code></p>
+      </td>
+      <td>
+        <p><code>#22201D</code></p>
+      </td>
+      <td>
+        <p><code>#FFFFFF</code></p>
+      </td>
+      <td>
+        <p>工具卡片、历史记录卡片</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>bg.highlight</code></p>
+      </td>
+      <td>
+        <p><code>#2C261F</code></p>
+      </td>
+      <td>
+        <p><code>#FFF4E6</code></p>
+      </td>
+      <td>
+        <p>置顶「核心结论/待办」便利贴底色</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>text.primary</code></p>
+      </td>
+      <td>
+        <p><code>#F2EDE4</code></p>
+      </td>
+      <td>
+        <p><code>#2C2824</code></p>
+      </td>
+      <td>
+        <p>正文与标题（暖象牙白 / 墨茶灰）</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>accent.warm</code></p>
+      </td>
+      <td>
+        <p><code>#EB9B60</code></p>
+      </td>
+      <td>
+        <p><code>#D6793B</code></p>
+      </td>
+      <td>
+        <p>主强调（柿子橘）：录音、重点标记</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>accent.sage</code></p>
+      </td>
+      <td>
+        <p><code>#88B397</code></p>
+      </td>
+      <td>
+        <p><code>#4D8B66</code></p>
+      </td>
+      <td>
+        <p>完成状态、已落盘安全提示（抹茶绿）</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>accent.alert</code></p>
+      </td>
+      <td>
+        <p><code>#DF6B63</code></p>
+      </td>
+      <td>
+        <p><code>#C94A43</code></p>
+      </td>
+      <td>
+        <p>录音指示灯、账单截止日/风险警示</p>
+      </td>
+    </tr>
+  </table>
+  <h2 id="KroGZcSI">2. 整体架构与模块化工具箱</h2>
+  <p id="G3MiTbqH">仓库采用单一协议驱动的多端结构，Phase 1 仅落地 <code>packages/spec</code> 与 <code>apps/android</code>，不提前建空壳，但底层数据结构从第一天就为多端与同步留好接口。</p>
+  <mermaid id="GhpCNni8">flowchart TD
+  subgraph Spec[&quot;packages/spec (SSOT)&quot;]
+    P[&quot;presets/prompts.json&lt;br/&gt;场景 Prompt 预设&quot;]
+    S[&quot;schemas/*.schema.json&lt;br/&gt;数据结构契约&quot;]
+    F[&quot;fixtures/*.json&lt;br/&gt;跨端序列化测试夹具&quot;]
+  end
+
+  subgraph Android[&quot;apps/android (Phase 1 主力)&quot;]
+    Core[&quot;Core 底座&lt;br/&gt;BYOK 引擎 · Room DB · Keystore · 分享接管&quot;]
+    T1[&quot;tool-audio&lt;br/&gt;后台稳录 + 分片解读&quot;]
+    T2[&quot;tool-vision&lt;br/&gt;多图拍照 + 文档解读&quot;]
+    TN[&quot;未来工具插件&lt;br/&gt;片假名速抄卡 · 汇率 · 垃圾分类 · 问诊卡&quot;]
+    Core --&gt; T1
+    Core --&gt; T2
+    Core -.-&gt; TN
+  end
+
+  subgraph Future[&quot;Phase 2+ 扩展&quot;]
+    Apple[&quot;apps/apple (SwiftUI)&quot;]
+    API[&quot;apps/api (Workers + D1 + R2)&quot;]
+    Web[&quot;apps/web (临时分享页 + 大屏回看)&quot;]
+  end
+
+  Spec --&gt; Android
+  Spec -.-&gt; Apple
+  Spec -.-&gt; API
+  Android -.-&gt; API
+  API -.-&gt; Web</mermaid>
+  <table id="ab18xUbU">
+    <tr>
+      <th>
+        <p>模块 / 目录</p>
+      </th>
+      <th>
+        <p>阶段</p>
+      </th>
+      <th>
+        <p>职责与边界</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p><code>packages/spec</code></p>
+      </td>
+      <td>
+        <p>Phase 1</p>
+      </td>
+      <td>
+        <p>唯一事实来源。纯 JSON 预设在构建期打包进客户端资源；JSON Schema 与 Fixtures 驱动各端反序列化单测。</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>apps/android</code></p>
+      </td>
+      <td>
+        <p>Phase 1</p>
+      </td>
+      <td>
+        <p>Kotlin + Jetpack Compose 原生端。验证录音切片、拍照多图、BYOK 延迟、Prompt 效果与日常顺手度。</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>apps/api</code></p>
+      </td>
+      <td>
+        <p>Phase 2</p>
+      </td>
+      <td>
+        <p>Cloudflare Workers + D1 + R2。负责多端同步、音频/原图托管、生成带过期时间的临时分享链接。</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>apps/web</code></p>
+      </td>
+      <td>
+        <p>Phase 2</p>
+      </td>
+      <td>
+        <p>发给朋友救急的临时只读分享页（听原声 + 看转写），以及电脑大屏历史回看入口。</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>apps/apple</code></p>
+      </td>
+      <td>
+        <p>Phase 3</p>
+      </td>
+      <td>
+        <p>原生 SwiftUI 端，对照已验证的 spec 落地 <code>AVAudioSession</code> 稳录、Action Button、Share Extension 与 Keychain。</p>
+      </td>
+    </tr>
+  </table>
+  <h2 id="jHjomOll">3. BYOK 模型调用链路与防丢设计</h2>
+  <p id="yyo662zs">密钥仅保存在设备本地安全存储（Android Keystore AES-GCM），纯本地直连无需后端即可独立运行。</p>
+  <h3 id="tDrgC7Pj">3.1 音频链路：原生多模态优先 + 两段式兼容</h3>
+  <table id="M_LoXTLO">
+    <tr>
+      <th>
+        <p>维度</p>
+      </th>
+      <th>
+        <p>方案 A：原生音频直出（推荐默认）</p>
+      </th>
+      <th>
+        <p>方案 B：两段式（STT + Chat LLM）</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>适用协议</p>
+      </td>
+      <td>
+        <p>Gemini 原生协议（<code>generateContent</code>）</p>
+      </td>
+      <td>
+        <p>OpenAI 兼容协议（<code>/audio/transcriptions</code> + <code>/chat/completions</code>）</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>核心优势</p>
+      </td>
+      <td>
+        <p>保留语气、停顿、口音与多人对话语境；只需 1 个 Key 一次请求出完整解读；音频 token 成本极低</p>
+      </td>
+      <td>
+        <p>兼容几乎所有第三方中转站与文本模型组合（如 Groq Whisper + DeepSeek / Claude）</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>绕坑策略</p>
+      </td>
+      <td>
+        <p>采用 32kbps M4A 切片，单片 5 分钟约 1.2MB，直接 Base64 inline 发送，绕开中转站不支持 Files API 的问题</p>
+      </td>
+      <td>
+        <p>单片 M4A 直接复用 Whisper API（原生支持 m4a），无需格式转换</p>
+      </td>
+    </tr>
+  </table>
+  <h3 id="JIqx5sMy">3.2 长录音切片防丢与断点续传流程</h3>
+  <p id="e2l10zAm">统一采用 <b>AAC / M4A（16kHz, Mono, 32kbps）</b> 录制，每 3~5 分钟自动无缝切片落盘。短录音（仅 1 片）直接一步出结果；长录音分段处理后汇总，彻底避免单次大文件超时或断电丢失。</p>
+  <mermaid id="QChpuRAN">sequenceDiagram
+  participant U as 用户
+  participant Svc as 前台录音服务
+  participant DB as 本地 Room + 文件
+  participant AI as BYOK 模型端点
+
+  U-&gt;&gt;Svc: 一键开始录音（支持息屏/后台）
+  loop 每 3~5 分钟自动切片
+    Svc-&gt;&gt;DB: 无缝落盘 chunk_N.m4a (status=SAVED)
+    Note over DB: 即使断电/强杀，已落盘切片零丢失
+  end
+  U-&gt;&gt;Svc: 停止录音
+  loop 逐片处理（支持断网后 WorkManager 自动重试）
+    DB-&gt;&gt;AI: 发送 chunk_N (Base64 inline / STT)
+    AI--&gt;&gt;DB: 返回分段转写与要点 (status=DONE)
+  end
+  opt 多切片长录音
+    DB-&gt;&gt;AI: 拼接各片结果请求全局汇总（流式 SSE）
+    AI--&gt;&gt;U: 优先流式展示「核心结论/待办」→ 翻译 → 逐字稿
+  end</mermaid>
+  <h3 id="BLDG3yEg">3.3 拍照与多图文档解读链路</h3>
+  <ul id="VUOZt8CW">
+    <li><b>端侧预处理</b>：自动读取 EXIF 修正旋转角度，压缩至长边 ≤ 2048px（细密合同/小字模式可选 2560px）、JPEG 85%，单张控制在 300~800KB。</li>
+    <li><b>多图打包单次请求</b>：支持连拍 2~5 张（如多页租房合同、药品正反面说明）合并发送，由模型统一输出一份完整解读。</li>
+    <li><b>流式 Markdown 约定</b>：不强制整段严格 JSON（防中转站报错且不利于流式阅读），而是约定固定分节顺序，将最救命的 <code>## 核心结论与行动项</code> 放在最顶部 2 秒内先渲染。</li>
+  </ul>
+  <h2 id="40PhkkYC">4. Phase 1（Android MVP）范围与技术选型</h2>
+  <ul id="5rNzvYOA" type="check">
+    <li checked="false">极速首页：顶部双应急大按钮（录音 / 拍照多图）+ 万事屋工具抽屉 + 历史记录流与搜索</li>
+    <li checked="false">后台稳录模块：<code>FOREGROUND_SERVICE_MICROPHONE</code> 通知栏控制、自动切片落盘、Media3 ExoPlayer 无缝倍速回放</li>
+    <li checked="false">拍照与系统分享接管：连拍多图、相册选图、接收 Android Share Intent（从微信/相册/文件直接发来解读）</li>
+    <li checked="false">场景化 Prompt 预设：内置公文账单、医嘱药品、合同条款、菜单点菜、通用录音，支持自定义编辑与「换 Prompt 重跑」</li>
+    <li checked="false">轻量追问（Follow-up）：基于当前记录继续追问细节</li>
+    <li checked="false">BYOK 配置中心：多 Provider Profile（Gemini 原生 + OpenAI 兼容）、Keystore 加密存 Key、一键测速/连通性检查</li>
+  </ul>
+  <details id="tFaqU7db" summary="Phase 2+ 明确延后项（防止 MVP 范围膨胀）" open="false">
+    <ul>
+      <li>Cloudflare D1/R2 多端同步与带过期时间的临时网页分享链接（Phase 1 救急先用系统分享直接把 m4a 与文本发给朋友）</li>
+      <li>音频波形可视化与逐字卡拉 OK 同步高亮</li>
+      <li>更多日本生活小工具插件（片假名/住址大字展示卡、含税免税换算、垃圾分类日历、医院问诊卡）</li>
+    </ul>
+  </details>
+  <table id="AxtmSmAJ">
+    <tr>
+      <th>
+        <p>层级</p>
+      </th>
+      <th>
+        <p>选型</p>
+      </th>
+      <th>
+        <p>选型理由</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>UI 与主题</p>
+      </td>
+      <td>
+        <p>Jetpack Compose + Material 3</p>
+      </td>
+      <td>
+        <p>原生流畅，易于定制深浅暖色 Token 与小海獭动效</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>本地存储</p>
+      </td>
+      <td>
+        <p>Room + Flow</p>
+      </td>
+      <td>
+        <p>响应式历史列表与分片状态机最稳</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>密钥安全</p>
+      </td>
+      <td>
+        <p>DataStore + Android Keystore (AES-GCM)</p>
+      </td>
+      <td>
+        <p>避开已废弃的 <code>EncryptedSharedPreferences</code>，更干净可控</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>网络与流式</p>
+      </td>
+      <td>
+        <p>OkHttp 4 + <code>okhttp-sse</code> + <code>kotlinx.serialization</code></p>
+      </td>
+      <td>
+        <p>手写 150 行轻量适配器，完美兼容各类 BYOK 中转站与自定义 Header</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>音视频与后台</p>
+      </td>
+      <td>
+        <p><code>MediaRecorder</code> + Media3 ExoPlayer + WorkManager</p>
+      </td>
+      <td>
+        <p>省电稳录、多切片无感拼接播放、断网自动补跑</p>
+      </td>
+    </tr>
+  </table>
+  <h2 id="_k6j169l">5. packages/spec 初版数据模型草案</h2>
+  <p id="Mb1RiR2u">所有主键统一使用 <b>UUIDv7</b>，并预留 <code>updatedAt</code>、<code>deletedAt</code> 与文件 <code>sha256</code>，为未来平滑接入 D1/R2 同步做好准备。</p>
+  <codeblock id="rgqJrHjl" lang="ts">// 1. BYOK Provider 配置（API Key 仅存 Keystore，按 id 关联，绝不入普通库或同步）
+interface ProviderProfile {
+  id: string; // UUIDv7
+  name: string;
+  protocol: &quot;gemini_native&quot; | &quot;openai_compatible&quot;;
+  baseUrl: string;
+  defaultModel: string;
+  capabilities: (&quot;audio&quot; | &quot;vision&quot; | &quot;text&quot; | &quot;stt&quot;)[];
+  extraHeaders?: Record&lt;string, string&gt;;
+}
+
+// 2. 场景化 Prompt 预设（打包在 packages/spec/presets/prompts.json）
+interface PromptPreset {
+  id: string;
+  name: string;
+  targetType: &quot;audio&quot; | &quot;image&quot; | &quot;both&quot;;
+  systemPrompt: string;
+  userPromptTemplate: string;
+  isBuiltin: boolean;
+  sortOrder: number;
+}
+
+// 3. 统一记录模型（音频切片 / 多图文档 / 多次解读 / 追问）
+interface CaptureRecord {
+  id: string; // UUIDv7
+  type: &quot;audio&quot; | &quot;image&quot;;
+  title: string;
+  sourceLanguage?: string; // auto / ja / en
+  targetLanguage: string;  // default &quot;zh-CN&quot;
+  status: &quot;recording&quot; | &quot;pending&quot; | &quot;processing&quot; | &quot;ready&quot; | &quot;partial_error&quot; | &quot;error&quot;;
+  mediaItems: Array&lt;{
+    id: string;
+    index: number;
+    mimeType: string;
+    localRelativePath: string;
+    sha256?: string;
+    durationMs?: number;
+    sizeBytes: number;
+    chunkStatus?: &quot;saved&quot; | &quot;processing&quot; | &quot;done&quot; | &quot;failed&quot;;
+    chunkTranscript?: string;
+  }&gt;;
+  analyses: Array&lt;{
+    id: string;
+    promptPresetId?: string;
+    promptSnapshot: string;
+    providerName: string;
+    modelName: string;
+    markdownContent: string;
+    createdAt: string;
+  }&gt;;
+  followUps: Array&lt;{
+    id: string;
+    role: &quot;user&quot; | &quot;assistant&quot;;
+    content: string;
+    createdAt: string;
+  }&gt;;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string | null;
+}</codeblock>
+  <h2 id="4dWTk3ru">6. 待拍板决策项（可直接划词评论）</h2>
+  <table id="GZByZCr_">
+    <tr>
+      <th>
+        <p>决策项</p>
+      </th>
+      <th>
+        <p>推荐默认</p>
+      </th>
+      <th>
+        <p>备选方案</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>Phase 1 首选音频链路</p>
+      </td>
+      <td>
+        <p>先打通 Gemini 原生音频直出，再补 OpenAI 两段式</p>
+      </td>
+      <td>
+        <p>两套同时在首版交付</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>长录音切片的 AI 触发时机</p>
+      </td>
+      <td>
+        <p>自动切片防丢 + 停止录音后批量并发/顺序请求 AI（状态机简单稳定）</p>
+      </td>
+      <td>
+        <p>边录边后台实时发每一片（反馈更快，但前后台切换状态略复杂）</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>本地 Android 联调环境</p>
+      </td>
+      <td>
+        <p>先初始化仓库骨架 + <code>packages/spec</code>，再在 Android Studio / 真机联调</p>
+      </td>
+      <td>
+        <p>先用命令行 Gradle 验证编译与单测</p>
+      </td>
+    </tr>
+  </table>
+</doc>
+

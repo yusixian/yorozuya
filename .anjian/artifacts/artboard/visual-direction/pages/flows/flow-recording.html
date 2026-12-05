@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    width: 390px;
+    height: 844px;
+    overflow: hidden;
+    background: radial-gradient(90% 42% at 50% 24%, #231B16 0%, #141210 72%);
+    color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "PingFang SC", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .screen {
+    height: 100%;
+    padding: 14px 20px 22px;
+    display: flex;
+    flex-direction: column;
+  }
+  .status {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #8E857A;
+    margin-bottom: 14px;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .cancel {
+    font-size: 12px;
+    color: #8E857A;
+    padding: 5px 10px;
+    border-radius: 9px;
+    background: rgba(244, 239, 230, 0.04);
+  }
+  .live-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: rgba(226, 91, 64, 0.14);
+    border: 1px solid rgba(226, 91, 64, 0.32);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #F0856F;
+  }
+  .pulse {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #E25B40;
+    box-shadow: 0 0 9px #E25B40;
+  }
+
+  .center {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+  .avatar-ring {
+    width: 86px;
+    height: 86px;
+    border-radius: 24px;
+    overflow: hidden;
+    border: 1.5px solid rgba(217, 167, 115, 0.45);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+    margin-bottom: 16px;
+  }
+  .avatar-ring img { width: 100%; height: 100%; object-fit: cover; transform: scale(1.16); }
+  .timer {
+    font-size: 44px;
+    font-weight: 300;
+    letter-spacing: 0.04em;
+    font-variant-numeric: tabular-nums;
+  }
+  .sub-hint {
+    margin-top: 5px;
+    font-size: 12px;
+    color: #968D81;
+  }
+  .wave {
+    display: flex;
+    align-items: center;
+    gap: 4.5px;
+    height: 36px;
+    margin: 20px 0 18px;
+  }
+  .bar { width: 3.5px; border-radius: 99px; background: #D9A773; }
+  .bar.dim { background: #3E3730; }
+
+  /* Mark button + live marks pills */
+  .mark-btn {
+    width: 100%;
+    background: #211D19;
+    border: 1px solid rgba(217, 167, 115, 0.34);
+    color: #EFE9DE;
+    border-radius: 14px;
+    padding: 11px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 10px;
+  }
+  .mark-btn anjian-icon { color: #D9A773; }
+  .marks-row {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 14px;
+    overflow: hidden;
+  }
+  .mk-chip {
+    font-size: 10.5px;
+    color: #D7CFC3;
+    background: #1B1916;
+    border: 1px solid rgba(244, 239, 230, 0.07);
+    padding: 5px 9px;
+    border-radius: 8px;
+    white-space: nowrap;
+  }
+  .mk-chip b { color: #D9A773; margin-right: 4px; }
+
+  .chunk-card {
+    background: #1E1B18;
+    border: 1px solid rgba(244, 239, 230, 0.07);
+    border-radius: 16px;
+    padding: 12px 14px;
+    margin-bottom: 12px;
+  }
+  .chunk-head {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    margin-bottom: 8px;
+  }
+  .chunk-title { display: flex; align-items: center; gap: 6px; color: #88B397; font-weight: 600; }
+  .chunks { display: flex; gap: 7px; }
+  .ck {
+    flex: 1;
+    background: #151311;
+    border: 1px solid rgba(244, 239, 230, 0.06);
+    border-radius: 10px;
+    padding: 8px 9px;
+    font-size: 10.5px;
+  }
+  .ck.active { border-color: rgba(217, 167, 115, 0.36); }
+  .ck-id { font-weight: 650; color: #E6DFD3; }
+  .ck-st { margin-top: 2px; color: #88B397; }
+  .ck.active .ck-st { color: #D9A773; }
+
+  .preset-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #1B1916;
+    border: 1px solid rgba(244, 239, 230, 0.06);
+    border-radius: 12px;
+    padding: 10px 13px;
+    margin-bottom: 14px;
+    font-size: 12px;
+  }
+  .preset-left { display: flex; align-items: center; gap: 7px; color: #D7CFC3; }
+  .preset-left anjian-icon { color: #D9A773; }
+
+  .sub-ctrls {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 9px;
+  }
+  .sub-btn {
+    background: #1F1C18;
+    border: 1px solid rgba(244, 239, 230, 0.08);
+    color: #D7CFC3;
+    border-radius: 13px;
+    padding: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .stop-btn {
+    background: #E25B40;
+    color: #FFF8F5;
+    border-radius: 15px;
+    padding: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 700;
+  }
+</style>
+</head>
+<body>
+  <div class="screen">
+    <div class="status">
+      <span>22:46</span>
+      <span>5G · 91%</span>
+    </div>
+
+    <div class="topbar">
+      <span class="cancel">取消</span>
+      <span class="live-badge"><span class="pulse"></span>息屏稳录保活中</span>
+    </div>
+
+    <div class="center">
+      <div class="avatar-ring"><img src="../overview/otter-icon-dark.jpg" alt="otter" /></div>
+      <div class="timer">07:42</div>
+      <div class="sub-hint">可随时锁屏，自动 5 分钟切片落盘</div>
+      <div class="wave">
+        <span class="bar dim" style="height:10px"></span>
+        <span class="bar" style="height:22px"></span>
+        <span class="bar" style="height:34px"></span>
+        <span class="bar" style="height:18px"></span>
+        <span class="bar" style="height:36px"></span>
+        <span class="bar" style="height:24px"></span>
+        <span class="bar" style="height:14px"></span>
+        <span class="bar" style="height:30px"></span>
+        <span class="bar" style="height:20px"></span>
+        <span class="bar dim" style="height:10px"></span>
+      </div>
+    </div>
+
+    <div class="mark-btn">
+      <anjian-icon name="flag" size="15"></anjian-icon>
+      <span>标个重点时间点（+07:42）</span>
+    </div>
+    <div class="marks-row">
+      <span class="mk-chip"><b>01:18</b>抗生素吃满5天</span>
+      <span class="mk-chip"><b>04:35</b>复诊费用说明</span>
+    </div>
+
+    <div class="chunk-card">
+      <div class="chunk-head">
+        <span class="chunk-title"><anjian-icon name="shield-check" size="14"></anjian-icon>防丢切片（M4A 32kbps）</span>
+        <span style="color:#8E857A">1.8 MB</span>
+      </div>
+      <div class="chunks">
+        <div class="ck"><div class="ck-id">Chunk 01</div><div class="ck-st">05:00 · 已落盘</div></div>
+        <div class="ck active"><div class="ck-id">Chunk 02</div><div class="ck-st">02:42 · 录制中</div></div>
+      </div>
+    </div>
+
+    <div class="preset-bar">
+      <span class="preset-left"><anjian-icon name="sparkles" size="15"></anjian-icon>结束后模板：<b>医嘱 / 药品说明</b></span>
+      <span style="color:#D9A773;font-weight:600">切换</span>
+    </div>
+
+    <div class="sub-ctrls">
+      <div class="sub-btn"><anjian-icon name="pause" size="15"></anjian-icon>暂停</div>
+      <div class="sub-btn"><anjian-icon name="save" size="15"></anjian-icon>仅保存录音</div>
+    </div>
+    <div class="stop-btn">
+      <anjian-icon name="square" size="15"></anjian-icon>
+      <span>结束并立即 AI 解读</span>
+    </div>
+  </div>
+</body>
+</html>

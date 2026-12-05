@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    width: 390px;
+    height: 844px;
+    overflow: hidden;
+    background: #141210;
+    color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "PingFang SC", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .screen {
+    height: 100%;
+    padding: 14px 18px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .status {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #8E857A;
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid rgba(217, 167, 115, 0.3);
+  }
+  .avatar img { width: 100%; height: 100%; object-fit: cover; transform: scale(1.18); }
+  .brand-name { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+  .stamp {
+    font-size: 10px;
+    font-weight: 700;
+    color: #D9A773;
+    border: 1px solid rgba(217, 167, 115, 0.36);
+    padding: 1px 5px;
+    border-radius: 5px;
+  }
+  .icon-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
+    background: rgba(244, 239, 230, 0.04);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #A89F92;
+  }
+
+  /* Compact 3x2 pocket tools */
+  .toolbox {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 7px;
+  }
+  .tb {
+    background: #1B1916;
+    border: 1px solid rgba(244, 239, 230, 0.06);
+    border-radius: 12px;
+    padding: 9px 8px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 11.5px;
+    color: #D1C9BD;
+    font-weight: 500;
+  }
+  .tb anjian-icon { color: #D9A773; flex-shrink: 0; }
+  .tb.add { border-style: dashed; background: transparent; color: #7E756A; }
+  .tb.add anjian-icon { color: #7E756A; }
+
+  /* Dense filter tabs */
+  .tabs {
+    display: flex;
+    gap: 6px;
+  }
+  .tab {
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    color: #8E857A;
+  }
+  .tab.on {
+    background: #25211D;
+    color: #F4EFE6;
+    font-weight: 650;
+  }
+
+  /* High-density borderless record list */
+  .list {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    overflow: hidden;
+  }
+  .row {
+    padding: 11px 0;
+    border-top: 1px solid rgba(244, 239, 230, 0.07);
+    display: flex;
+    gap: 11px;
+    align-items: flex-start;
+  }
+  .row:last-child { border-bottom: 1px solid rgba(244, 239, 230, 0.07); }
+  .row-ico {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: #1F1C18;
+    color: #A89F92;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+  .row-ico.warm { color: #D9A773; background: rgba(217, 167, 115, 0.12); }
+  .row-body { flex: 1; min-width: 0; }
+  .row-top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+  .row-title { font-size: 13.5px; font-weight: 600; color: #F4EFE6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row-time { font-size: 10.5px; color: #7A7167; flex-shrink: 0; }
+  .row-desc { font-size: 11.5px; color: #9C9387; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .warn-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 4px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #E6C25A;
+  }
+
+  /* Bottom thumb-zone floating emergency island (Ivory primary + Charcoal secondary) */
+  .island {
+    margin-top: auto;
+    background: #1D1A17;
+    border: 1px solid rgba(244, 239, 230, 0.09);
+    border-radius: 24px;
+    padding: 7px;
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    gap: 7px;
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+  }
+  .i-btn {
+    border-radius: 17px;
+    padding: 14px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .i-rec {
+    background: #EFE9DE;
+    color: #161412;
+  }
+  .rec-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #E25B40;
+  }
+  .i-cam {
+    background: #27231E;
+    color: #F4EFE6;
+  }
+</style>
+</head>
+<body>
+  <div class="screen">
+    <div class="status">
+      <span>22:46</span>
+      <span>外屏高密 · 5G · 91%</span>
+    </div>
+
+    <div class="top">
+      <div class="brand">
+        <div class="avatar"><img src="../overview/otter-icon-dark.jpg" alt="otter" /></div>
+        <span class="brand-name">yorozuya</span>
+        <span class="stamp">万事屋</span>
+      </div>
+      <div style="display:flex;gap:7px">
+        <div class="icon-btn"><anjian-icon name="search" size="16"></anjian-icon></div>
+        <div class="icon-btn"><anjian-icon name="settings" size="16"></anjian-icon></div>
+      </div>
+    </div>
+
+    <div class="toolbox">
+      <div class="tb"><anjian-icon name="file-text" size="14"></anjian-icon>公文账单</div>
+      <div class="tb"><anjian-icon name="pill" size="14"></anjian-icon>医嘱药品</div>
+      <div class="tb"><anjian-icon name="utensils" size="14"></anjian-icon>菜单点菜</div>
+      <div class="tb"><anjian-icon name="wallet" size="14"></anjian-icon>含税换算</div>
+      <div class="tb"><anjian-icon name="bookmark" size="14"></anjian-icon>片假名卡</div>
+      <div class="tb add"><anjian-icon name="plus" size="14"></anjian-icon>新工具</div>
+    </div>
+
+    <div class="tabs">
+      <span class="tab on">全部 12</span>
+      <span class="tab">录音 5</span>
+      <span class="tab">文档 7</span>
+      <span class="tab">待办 2</span>
+    </div>
+
+    <div class="list">
+      <div class="row">
+        <div class="row-ico warm"><anjian-icon name="scan-text" size="15"></anjian-icon></div>
+        <div class="row-body">
+          <div class="row-top">
+            <span class="row-title">渋谷区役所 · 住民税缴费通知</span>
+            <span class="row-time">16:40</span>
+          </div>
+          <div class="row-desc">¥18,400 · 带条码去便利店或 PayPay 缴清</div>
+          <div class="warn-tag"><anjian-icon name="clock" size="11"></anjian-icon>12月31日截止</div>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="row-ico"><anjian-icon name="audio-lines" size="15"></anjian-icon></div>
+        <div class="row-body">
+          <div class="row-top">
+            <span class="row-title">内科诊所 · 处方药服用医嘱</span>
+            <span class="row-time">昨天</span>
+          </div>
+          <div class="row-desc">06:12 · 2切片 · 抗生素退烧后也需吃满 5 天</div>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="row-ico warm"><anjian-icon name="file-text" size="15"></anjian-icon></div>
+        <div class="row-body">
+          <div class="row-top">
+            <span class="row-title">租房契约更新确认书</span>
+            <span class="row-time">12/02</span>
+          </div>
+          <div class="row-desc">更新料 1 个月房租，1 月中旬前寄回回执信封</div>
+          <div class="warn-tag"><anjian-icon name="clock" size="11"></anjian-icon>1月15日截止</div>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="row-ico"><anjian-icon name="audio-lines" size="15"></anjian-icon></div>
+        <div class="row-body">
+          <div class="row-top">
+            <span class="row-title">SoftBank 客服回电录音</span>
+            <span class="row-time">11/28</span>
+          </div>
+          <div class="row-desc">09:44 · 光回线移机免违约金，下周二上门</div>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="row-ico"><anjian-icon name="scan-text" size="15"></anjian-icon></div>
+        <div class="row-body">
+          <div class="row-top">
+            <span class="row-title">药妆店眼药水与胃药成分</span>
+            <span class="row-time">11/24</span>
+          </div>
+          <div class="row-desc">无防腐剂隐形眼镜可用，每日最多 6 次</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="island">
+      <div class="i-btn i-rec">
+        <span class="rec-dot"></span>
+        <span>一键录音</span>
+      </div>
+      <div class="i-btn i-cam">
+        <anjian-icon name="camera" size="17"></anjian-icon>
+        <span>拍照解读</span>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

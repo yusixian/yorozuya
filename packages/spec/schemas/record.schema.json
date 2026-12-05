@@ -1,0 +1,288 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yorozuya.local/spec/schemas/record.schema.json",
+  "title": "CaptureRecord",
+  "description": "Local-first multimodal capture record storing media references, AI analyses, and follow-up dialogue.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "toolType",
+    "title",
+    "promptPresetId",
+    "tags",
+    "mediaItems",
+    "analyses",
+    "followUps",
+    "createdAt",
+    "updatedAt",
+    "deletedAt"
+  ],
+  "$defs": {
+    "uuidV7": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "mediaItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "mimeType",
+        "relativePath",
+        "sizeBytes",
+        "sha256",
+        "capturedAt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuidV7"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "audio_chunk",
+            "image"
+          ]
+        },
+        "mimeType": {
+          "type": "string",
+          "pattern": "^(audio|image)/[a-z0-9.+-]+$"
+        },
+        "relativePath": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^/].*$",
+          "description": "Relative path inside the app-private media directory."
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Lowercase hex SHA-256 checksum of the media file."
+        },
+        "durationMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "chunkIndex": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "width": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "height": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "capturedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "analysisResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "providerProfileId",
+        "model",
+        "promptPresetId",
+        "promptSnapshot",
+        "status",
+        "markdown",
+        "errorMessage",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuidV7"
+        },
+        "providerProfileId": {
+          "$ref": "#/$defs/uuidV7"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "promptPresetId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "promptSnapshot": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "streaming",
+            "completed",
+            "failed"
+          ]
+        },
+        "markdown": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "usage": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "inputTokens": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "outputTokens": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "latencyMs": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "followUpMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "analysisId",
+        "role",
+        "content",
+        "createdAt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuidV7"
+        },
+        "analysisId": {
+          "$ref": "#/$defs/uuidV7"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "user",
+            "assistant"
+          ]
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  },
+  "properties": {
+    "id": {
+      "$ref": "#/$defs/uuidV7"
+    },
+    "toolType": {
+      "type": "string",
+      "enum": [
+        "audio",
+        "vision",
+        "mixed"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "promptPresetId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 32
+      },
+      "uniqueItems": true
+    },
+    "mediaItems": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/mediaItem"
+      }
+    },
+    "analyses": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/analysisResult"
+      }
+    },
+    "followUps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/followUpMessage"
+      }
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "deletedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    }
+  }
+}

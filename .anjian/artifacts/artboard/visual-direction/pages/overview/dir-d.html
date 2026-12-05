@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    width: 390px;
+    height: 844px;
+    overflow: hidden;
+    background: #F6F2EA;
+    color: #1F1C19;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "PingFang SC", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .screen {
+    height: 100%;
+    padding: 16px 20px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .status {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+    color: #6B6359;
+    padding: 0 2px;
+  }
+  .top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .brand-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .stamp {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    border: 1.5px solid #D95338;
+    color: #D95338;
+    font-size: 13px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .brand {
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #1F1C19;
+  }
+  .top-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 999px;
+    background: #FFFFFF;
+    border: 1px solid #E6DEC9;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #544D44;
+  }
+
+  /* Airy editorial hero with watercolor otter */
+  .paper-hero {
+    background: #FFFFFF;
+    border: 1px solid #E9E2D4;
+    border-radius: 26px;
+    padding: 16px 18px 18px;
+    box-shadow: 0 10px 28px rgba(72, 58, 40, 0.06);
+  }
+  .hero-top {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .otter-art {
+    width: 82px;
+    height: 82px;
+    border-radius: 20px;
+    overflow: hidden;
+    flex-shrink: 0;
+    background: #FAF7F2;
+  }
+  .otter-art img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform: scale(1.1);
+  }
+  .hero-kicker {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #D95338;
+    text-transform: uppercase;
+  }
+  .hero-title {
+    font-size: 16.5px;
+    font-weight: 700;
+    margin-top: 4px;
+    line-height: 1.3;
+  }
+  .hero-sub {
+    font-size: 12px;
+    color: #776E63;
+    margin-top: 4px;
+  }
+
+  /* Tactile hardware-like buttons */
+  .tactile-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 16px;
+  }
+  .key-btn {
+    border-radius: 18px;
+    padding: 13px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 13.5px;
+    font-weight: 650;
+  }
+  .key-rec {
+    background: #1F1C19;
+    color: #FAF7F2;
+    box-shadow: 0 6px 16px rgba(31, 28, 25, 0.18);
+  }
+  .rec-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #E25B40;
+  }
+  .key-cam {
+    background: #F6F2EA;
+    color: #1F1C19;
+    border: 1px solid #E3DACB;
+  }
+
+  /* Stationery tools row */
+  .label-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #82786C;
+    letter-spacing: 0.04em;
+    padding: 0 2px;
+  }
+  .tools {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 9px;
+  }
+  .tool-card {
+    background: #FFFFFF;
+    border: 1px solid #EAE2D5;
+    border-radius: 16px;
+    padding: 12px 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #3C3630;
+    box-shadow: 0 3px 10px rgba(72, 58, 40, 0.03);
+  }
+  .tool-card anjian-icon {
+    color: #5E554B;
+  }
+  .tool-card.accent anjian-icon {
+    color: #D95338;
+  }
+
+  /* Clean paper slips */
+  .slips {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1;
+  }
+  .slip {
+    background: #FFFFFF;
+    border: 1px solid #EAE2D5;
+    border-radius: 18px;
+    padding: 14px 16px;
+    box-shadow: 0 4px 12px rgba(72, 58, 40, 0.03);
+  }
+  .slip-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .slip-title {
+    font-size: 14.5px;
+    font-weight: 650;
+    color: #1F1C19;
+  }
+  .slip-date {
+    font-size: 11px;
+    color: #8C8276;
+  }
+  .slip-desc {
+    font-size: 12px;
+    line-height: 1.5;
+    color: #6B6257;
+    margin-top: 5px;
+  }
+  .stamp-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #D95338;
+    background: #FCEEEB;
+    padding: 3px 9px;
+    border-radius: 8px;
+  }
+  .foot {
+    margin-top: auto;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 10.5px;
+    color: #82786C;
+    padding: 0 2px;
+  }
+  .swatches { display: flex; gap: 5px; }
+  .sw { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(31,28,25,0.16); }
+</style>
+</head>
+<body>
+  <div class="screen">
+    <div class="status">
+      <span>10:30</span>
+      <span>5G · 96%</span>
+    </div>
+
+    <div class="top">
+      <div class="brand-wrap">
+        <div class="stamp">万</div>
+        <span class="brand">yorozuya</span>
+      </div>
+      <div style="display:flex;gap:8px">
+        <div class="top-btn"><anjian-icon name="moon" size="16"></anjian-icon></div>
+        <div class="top-btn"><anjian-icon name="settings" size="16"></anjian-icon></div>
+      </div>
+    </div>
+
+    <div class="paper-hero">
+      <div class="hero-top">
+        <div class="otter-art">
+          <img src="otter-mascot-light.jpg" alt="watercolor otter" />
+        </div>
+        <div>
+          <div class="hero-kicker">POCKET READY</div>
+          <div class="hero-title">今天出门也要顺顺利利</div>
+          <div class="hero-sub">纯本地 BYOK · 随时录音或拍公文</div>
+        </div>
+      </div>
+
+      <div class="tactile-row">
+        <div class="key-btn key-rec">
+          <span class="rec-dot"></span>
+          <span>一键录音</span>
+        </div>
+        <div class="key-btn key-cam">
+          <anjian-icon name="camera" size="16"></anjian-icon>
+          <span>拍照解读</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="label-row">
+      <span>随身文具格</span>
+      <span>自定义</span>
+    </div>
+    <div class="tools">
+      <div class="tool-card accent"><anjian-icon name="file-text" size="18"></anjian-icon><span>公文账单</span></div>
+      <div class="tool-card"><anjian-icon name="pill" size="18"></anjian-icon><span>医嘱药品</span></div>
+      <div class="tool-card"><anjian-icon name="utensils" size="18"></anjian-icon><span>菜单翻译</span></div>
+      <div class="tool-card" style="border-style:dashed;background:transparent"><anjian-icon name="plus" size="18"></anjian-icon><span>新工具</span></div>
+    </div>
+
+    <div class="label-row">
+      <span>近期纸条</span>
+      <span>全部</span>
+    </div>
+    <div class="slips">
+      <div class="slip">
+        <div class="slip-head">
+          <span class="slip-title">渋谷区役所 · 住民税缴费通知</span>
+          <span class="slip-date">今天 16:40</span>
+        </div>
+        <div class="slip-desc">共需缴纳 ¥18,400，带条码到便利店直接缴纳即可，无需回执。</div>
+        <div class="stamp-badge"><anjian-icon name="clock" size="12"></anjian-icon>12月31日截止</div>
+      </div>
+
+      <div class="slip">
+        <div class="slip-head">
+          <span class="slip-title">内科诊所 · 处方药服用医嘱</span>
+          <span class="slip-date">昨天</span>
+        </div>
+        <div class="slip-desc">录音 06:12 · 2切片。已提取 3 种药物饭后剂量及抗生素 5 天疗程提醒。</div>
+      </div>
+    </div>
+
+    <div class="foot">
+      <span>深色对应：暖墨黑 #171513 + 朱印红</span>
+      <div class="swatches">
+        <span class="sw" style="background:#F6F2EA"></span>
+        <span class="sw" style="background:#FFFFFF"></span>
+        <span class="sw" style="background:#1F1C19"></span>
+        <span class="sw" style="background:#D95338"></span>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

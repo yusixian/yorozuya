@@ -1,0 +1,127 @@
+[
+  {
+    "id": "0196a1b2-3c4d-7000-8a11-000000000001",
+    "toolType": "vision",
+    "title": "令和8年度 住民税第1期纳付书",
+    "promptPresetId": "official-doc-bill",
+    "tags": [
+      "役所",
+      "税金",
+      "待缴费"
+    ],
+    "mediaItems": [
+      {
+        "id": "0196a1b2-3c4d-7001-8a11-000000000002",
+        "kind": "image",
+        "mimeType": "image/jpeg",
+        "relativePath": "records/0196a1b2-3c4d-7000-8a11-000000000001/img_001.jpg",
+        "sizeBytes": 412890,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "durationMs": null,
+        "chunkIndex": null,
+        "width": 1440,
+        "height": 1920,
+        "capturedAt": "2026-06-12T03:15:00Z"
+      }
+    ],
+    "analyses": [
+      {
+        "id": "0196a1b2-3c4d-7002-8a11-000000000003",
+        "providerProfileId": "0196a000-0000-7000-8000-000000000001",
+        "model": "gemini-2.5-flash",
+        "promptPresetId": "official-doc-bill",
+        "promptSnapshot": "请帮我解读这份日本公文或账单，重点标出截止日期、金额和需要我做什么。",
+        "status": "completed",
+        "markdown": "## 核心结论与行动项\n- **这是什么**：某区役所寄出的令和8年度（2026年度）普通征收住民税第1期纳付通知书。\n- **是否需要立刻处理**：【必须处理】\n- **截止日期与金额**：2026年6月30日（令和8年6月30日），第1期金额 42,500 日元。\n- **下一步清单**：\n  - [ ] 携带纳付书到便利店现金缴费，或使用支持 eL-QR 的支付 App 扫码缴纳。\n  - [ ] 缴费后保留领收证（領収証書）至少 1 年备查。",
+        "errorMessage": null,
+        "usage": {
+          "inputTokens": 1280,
+          "outputTokens": 240,
+          "latencyMs": 3120
+        },
+        "createdAt": "2026-06-12T03:15:08Z",
+        "updatedAt": "2026-06-12T03:15:11Z"
+      }
+    ],
+    "followUps": [
+      {
+        "id": "0196a1b2-3c4d-7003-8a11-000000000004",
+        "analysisId": "0196a1b2-3c4d-7002-8a11-000000000003",
+        "role": "user",
+        "content": "这张单子可以用信用卡在线付吗？",
+        "createdAt": "2026-06-12T03:16:00Z"
+      },
+      {
+        "id": "0196a1b2-3c4d-7004-8a11-000000000005",
+        "analysisId": "0196a1b2-3c4d-7002-8a11-000000000003",
+        "role": "assistant",
+        "content": "如果单据左下角印有 **eL-QR** 二维码，可通过「地方税お支払サイト」使用信用卡缴费，但通常会收取少量系统结算手续费；若免手续费优先，建议直接使用便利店现金或免手续费的银行 Pay-easy。",
+        "createdAt": "2026-06-12T03:16:04Z"
+      }
+    ],
+    "createdAt": "2026-06-12T03:15:00Z",
+    "updatedAt": "2026-06-12T03:16:04Z",
+    "deletedAt": null
+  },
+  {
+    "id": "0196a2c4-5e6f-7000-8b22-000000000010",
+    "toolType": "audio",
+    "title": "内科诊所复诊医嘱与药局说明",
+    "promptPresetId": "medical-rx-guide",
+    "tags": [
+      "医院",
+      "处方药"
+    ],
+    "mediaItems": [
+      {
+        "id": "0196a2c4-5e6f-7001-8b22-000000000011",
+        "kind": "audio_chunk",
+        "mimeType": "audio/mp4",
+        "relativePath": "records/0196a2c4-5e6f-7000-8b22-000000000010/chunk_000.m4a",
+        "sizeBytes": 1843200,
+        "sha256": "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3",
+        "durationMs": 180000,
+        "chunkIndex": 0,
+        "width": null,
+        "height": null,
+        "capturedAt": "2026-06-15T06:20:00Z"
+      },
+      {
+        "id": "0196a2c4-5e6f-7002-8b22-000000000012",
+        "kind": "audio_chunk",
+        "mimeType": "audio/mp4",
+        "relativePath": "records/0196a2c4-5e6f-7000-8b22-000000000010/chunk_001.m4a",
+        "sizeBytes": 921600,
+        "sha256": "b3a8e0e1f9ab1bfe3a36f231f676f78bb30a519d2b21e6c530c0eee8ebb4a5d0",
+        "durationMs": 92000,
+        "chunkIndex": 1,
+        "width": null,
+        "height": null,
+        "capturedAt": "2026-06-15T06:23:00Z"
+      }
+    ],
+    "analyses": [
+      {
+        "id": "0196a2c4-5e6f-7003-8b22-000000000013",
+        "providerProfileId": "0196a000-0000-7000-8000-000000000001",
+        "model": "gemini-2.5-flash",
+        "promptPresetId": "medical-rx-guide",
+        "promptSnapshot": "请帮我整理这份日本医嘱或药品说明，把怎么吃药、注意事项和复诊要求列清楚。",
+        "status": "completed",
+        "markdown": "## 核心结论与行动项\n- **核心判断/就诊目的**：考虑急性上呼吸道感染（急性上気道炎），先以对症止咳化痰与退热为主。\n- **用药与生活行动项**：\n  - [ ] 化痰药（カルボシステイン）每日 3 次，早中晚饭后各 1 粒，连续 5 天。\n  - [ ] 退热镇痛药（カロナール）仅在体温超过 38.0℃ 或明显咽痛时顿服，两次间隔至少 4-6 小时。\n  - [ ] 若 3 天后仍持续高烧或呼吸困难，携带 **お薬手帳** 复诊。",
+        "errorMessage": null,
+        "usage": {
+          "inputTokens": 4520,
+          "outputTokens": 310,
+          "latencyMs": 5410
+        },
+        "createdAt": "2026-06-15T06:26:10Z",
+        "updatedAt": "2026-06-15T06:26:15Z"
+      }
+    ],
+    "followUps": [],
+    "createdAt": "2026-06-15T06:20:00Z",
+    "updatedAt": "2026-06-15T06:26:15Z",
+    "deletedAt": null
+  }
+]

@@ -1,0 +1,41 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+*.iml
+
+# Anjian local runtime state
+.anjian/.state/
+.anjian/artifacts/.state/
+
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+local.properties
+*.jks
+*.keystore
+*.p12
+*.pem
+google-services.json
+
+# Gradle & Android
+.gradle/
+**/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.log
+
+# Node / Misc
+node_modules/
+dist/
+coverage/

@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    width: 390px;
+    height: 844px;
+    overflow: hidden;
+    background: #141210;
+    color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "PingFang SC", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .screen {
+    height: 100%;
+    padding: 14px 18px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .status { display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 600; color: #8E857A; }
+  .top { display: flex; align-items: center; justify-content: space-between; }
+  .back { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: #D1C9BD; }
+  .add-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #161412;
+    background: #EFE9DE;
+    padding: 6px 11px;
+    border-radius: 9px;
+  }
+  h1 { margin: 0; font-size: 19px; font-weight: 700; }
+
+  .sec { font-size: 10.5px; font-weight: 650; letter-spacing: 0.06em; color: #7E756A; text-transform: uppercase; }
+
+  .card {
+    background: #1E1B18;
+    border: 1px solid rgba(244, 239, 230, 0.07);
+    border-radius: 16px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12.5px;
+  }
+  .row-l { display: flex; align-items: center; gap: 8px; color: #E6DFD3; font-weight: 500; }
+  .row-l anjian-icon { color: #D9A773; }
+  .row-r { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: #968D81; }
+  .row-r.ok { color: #88B397; }
+  .divider { height: 1px; background: rgba(244, 239, 230, 0.06); }
+
+  .seg {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    background: #141210;
+    padding: 3px;
+    border-radius: 10px;
+  }
+  .seg span {
+    text-align: center;
+    font-size: 11px;
+    padding: 6px 4px;
+    border-radius: 8px;
+    color: #8E857A;
+  }
+  .seg span.on {
+    background: #EFE9DE;
+    color: #161412;
+    font-weight: 700;
+  }
+
+  .prov-head { display: flex; justify-content: space-between; align-items: center; }
+  .prov-name { font-size: 13.5px; font-weight: 650; }
+  .badge { font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 999px; background: rgba(136,179,151,0.14); color: #88B397; }
+  .prov-meta { font-size: 11px; color: #8E857A; font-family: ui-monospace, monospace; }
+</style>
+</head>
+<body>
+  <div class="screen">
+    <div class="status">
+      <span>22:48</span>
+      <span>5G · 91%</span>
+    </div>
+
+    <div class="top">
+      <span class="back"><anjian-icon name="chevron-left" size="18"></anjian-icon>返回</span>
+      <span class="add-btn"><anjian-icon name="plus" size="13"></anjian-icon>添加模型</span>
+    </div>
+
+    <h1>万事屋设置中心</h1>
+
+    <div class="sec">BYOK 模型与 Keystore 加密</div>
+    <div class="card">
+      <div>
+        <div class="prov-head">
+          <span class="prov-name">Gemini Native（主力直连）</span>
+          <span class="badge">已连通 · 340ms</span>
+        </div>
+        <div class="prov-meta">gemini-2.5-flash · Keystore AES-GCM 已加密</div>
+      </div>
+      <div class="divider"></div>
+      <div class="row">
+        <span class="row-l"><anjian-icon name="key-round" size="15"></anjian-icon>管理全部 Provider（2）</span>
+        <span class="row-r">OpenAI 备用<anjian-icon name="chevron-right" size="14"></anjian-icon></span>
+      </div>
+    </div>
+
+    <div class="sec">显示、信息密度与外观</div>
+    <div class="card">
+      <div class="row">
+        <span class="row-l"><anjian-icon name="sliders-horizontal" size="15"></anjian-icon>界面信息密度</span>
+        <span class="row-r">高密默认</span>
+      </div>
+      <div class="seg">
+        <span class="on">高密 Compact</span>
+        <span>适中 Cozy</span>
+        <span>宽松 Relaxed</span>
+      </div>
+      <div class="divider"></div>
+      <div class="row">
+        <span class="row-l"><anjian-icon name="type" size="15"></anjian-icon>全局字号缩放</span>
+        <span class="row-r">100%<anjian-icon name="chevron-right" size="14"></anjian-icon></span>
+      </div>
+      <div class="divider"></div>
+      <div class="row">
+        <span class="row-l"><anjian-icon name="moon" size="15"></anjian-icon>外观主题</span>
+      </div>
+      <div class="seg">
+        <span class="on">深夜咖啡</span>
+        <span>生成和纸</span>
+        <span>跟随系统</span>
+      </div>
+    </div>
+
+    <div class="sec">工具箱、稳录保活与存储</div>
+    <div class="card">
+      <div class="row">
+        <span class="row-l"><anjian-icon name="sparkles" size="15"></anjian-icon>场景 Prompt 预设管理</span>
+        <span class="row-r">6 个模板<anjian-icon name="chevron-right" size="14"></anjian-icon></span>
+      </div>
+      <div class="divider"></div>
+      <div class="row">
+        <span class="row-l"><anjian-icon name="shield-check" size="15"></anjian-icon>后台稳录保活自检</span>
+        <span class="row-r ok">电池优化已豁免<anjian-icon name="chevron-right" size="14"></anjian-icon></span>
+      </div>
+      <div class="divider"></div>
+      <div class="row">
+        <span class="row-l"><anjian-icon name="hard-drive" size="15"></anjian-icon>本地音频与原图缓存</span>
+        <span class="row-r">38.4 MB<anjian-icon name="chevron-right" size="14"></anjian-icon></span>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

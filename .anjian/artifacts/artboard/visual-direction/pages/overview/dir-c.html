@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    width: 390px;
+    height: 844px;
+    overflow: hidden;
+    background: #131815;
+    color: #F0F2EC;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "PingFang SC", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .screen {
+    height: 100%;
+    padding: 16px 20px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .status {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+    color: #84968B;
+    padding: 0 2px;
+  }
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .h-left {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .brand {
+    font-size: 21px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #F0F2EC;
+  }
+  .tag-jp {
+    font-size: 11px;
+    color: #8EC3A3;
+    letter-spacing: 0.06em;
+  }
+  .h-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 12px;
+    background: #1C231F;
+    border: 1px solid rgba(142, 195, 163, 0.14);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #A6B8AD;
+  }
+
+  /* Bento grid for the "endless toolbox" concept */
+  .bento {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 132px 104px;
+    gap: 11px;
+  }
+  .tile {
+    border-radius: 22px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    position: relative;
+    overflow: hidden;
+  }
+  .tile-audio {
+    background: linear-gradient(155deg, #27322B 0%, #1C241F 100%);
+    border: 1px solid rgba(142, 195, 163, 0.25);
+  }
+  .tile-vision {
+    background: linear-gradient(155deg, #2E241E 0%, #221B17 100%);
+    border: 1px solid rgba(229, 149, 107, 0.28);
+  }
+  .tile-mascot {
+    grid-column: span 2;
+    background: #1B221E;
+    border: 1px solid rgba(240, 242, 236, 0.08);
+    flex-direction: row;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 16px;
+  }
+  .ico-circle {
+    width: 38px;
+    height: 38px;
+    border-radius: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .tile-audio .ico-circle { background: rgba(142, 195, 163, 0.18); color: #8EC3A3; }
+  .tile-vision .ico-circle { background: rgba(229, 149, 107, 0.18); color: #E5956B; }
+  .t-name {
+    font-size: 15.5px;
+    font-weight: 650;
+  }
+  .t-sub {
+    font-size: 11px;
+    color: #93A499;
+    margin-top: 3px;
+  }
+  .mascot-thumb {
+    width: 76px;
+    height: 76px;
+    border-radius: 18px;
+    overflow: hidden;
+    flex-shrink: 0;
+    background: #FAF7F2;
+  }
+  .mascot-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .m-copy {
+    flex: 1;
+  }
+  .m-title {
+    font-size: 13.5px;
+    font-weight: 650;
+    color: #F0F2EC;
+  }
+  .m-sub {
+    font-size: 11.5px;
+    color: #93A499;
+    margin-top: 4px;
+    line-height: 1.45;
+  }
+  .m-dots {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .mini-chip {
+    font-size: 10.5px;
+    padding: 3px 8px;
+    border-radius: 8px;
+    background: rgba(142, 195, 163, 0.12);
+    color: #A9D4BA;
+  }
+
+  /* Mini life-tools grid */
+  .sub-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 9px;
+  }
+  .sub-tile {
+    background: #1A211D;
+    border: 1px solid rgba(240, 242, 236, 0.06);
+    border-radius: 16px;
+    padding: 12px 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: #D9E2DC;
+    font-weight: 500;
+  }
+  .sub-tile anjian-icon {
+    color: #8EC3A3;
+    flex-shrink: 0;
+  }
+  .sub-tile.warm anjian-icon {
+    color: #E5956B;
+  }
+  .sub-tile.dashed {
+    border-style: dashed;
+    background: transparent;
+    color: #7E9085;
+  }
+  .sub-tile.dashed anjian-icon {
+    color: #7E9085;
+  }
+
+  /* Compact recent notebook */
+  .sec {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #7E9085;
+    letter-spacing: 0.04em;
+    margin-top: 2px;
+  }
+  .notebook {
+    background: #1A211D;
+    border: 1px solid rgba(240, 242, 236, 0.07);
+    border-radius: 20px;
+    padding: 6px 16px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-evenly;
+  }
+  .nb-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 0;
+  }
+  .nb-row + .nb-row {
+    border-top: 1px solid rgba(240, 242, 236, 0.06);
+  }
+  .nb-bar {
+    width: 3px;
+    height: 34px;
+    border-radius: 99px;
+    background: #8EC3A3;
+    flex-shrink: 0;
+  }
+  .nb-bar.orange { background: #E5956B; }
+  .nb-text { flex: 1; min-width: 0; }
+  .nb-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #F0F2EC;
+  }
+  .nb-meta {
+    font-size: 11.5px;
+    color: #8C9E93;
+    margin-top: 3px;
+  }
+  .foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 10.5px;
+    color: #76887D;
+  }
+  .swatches { display: flex; gap: 5px; }
+  .sw { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.16); }
+</style>
+</head>
+<body>
+  <div class="screen">
+    <div class="status">
+      <span>22:26</span>
+      <span>5G · 92%</span>
+    </div>
+
+    <div class="header">
+      <div class="h-left">
+        <span class="brand">yorozuya</span>
+        <span class="tag-jp">京都松墨</span>
+      </div>
+      <div style="display:flex;gap:8px">
+        <div class="h-btn"><anjian-icon name="search" size="16"></anjian-icon></div>
+        <div class="h-btn"><anjian-icon name="settings" size="16"></anjian-icon></div>
+      </div>
+    </div>
+
+    <div class="bento">
+      <div class="tile tile-audio">
+        <div class="ico-circle"><anjian-icon name="mic" size="20"></anjian-icon></div>
+        <div>
+          <div class="t-name">应急录音</div>
+          <div class="t-sub">息屏稳录 · 自动切片</div>
+        </div>
+      </div>
+
+      <div class="tile tile-vision">
+        <div class="ico-circle"><anjian-icon name="camera" size="20"></anjian-icon></div>
+        <div>
+          <div class="t-name">拍照解读</div>
+          <div class="t-sub">多页公文 · 划重点</div>
+        </div>
+      </div>
+
+      <div class="tile tile-mascot">
+        <div class="mascot-thumb">
+          <img src="otter-mascot-light.jpg" alt="otter pocket" />
+        </div>
+        <div class="m-copy">
+          <div class="m-title">小海獭的随身口袋</div>
+          <div class="m-sub">已有 2 个常用应急模块，随时往里塞新的日本生活小工具。</div>
+          <div class="m-dots">
+            <span class="mini-chip">BYOK 本地直连</span>
+            <span class="mini-chip">Gemini 2.5</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sub-grid">
+      <div class="sub-tile warm"><anjian-icon name="file-text" size="15"></anjian-icon>公文账单</div>
+      <div class="sub-tile"><anjian-icon name="pill" size="15"></anjian-icon>医嘱药品</div>
+      <div class="sub-tile"><anjian-icon name="utensils" size="15"></anjian-icon>菜单翻译</div>
+      <div class="sub-tile"><anjian-icon name="wallet" size="15"></anjian-icon>含税换算</div>
+      <div class="sub-tile warm"><anjian-icon name="bookmark" size="15"></anjian-icon>片假名卡</div>
+      <div class="sub-tile dashed"><anjian-icon name="plus" size="15"></anjian-icon>添小工具</div>
+    </div>
+
+    <div class="sec">
+      <span>手账记录</span>
+      <span>按时间</span>
+    </div>
+
+    <div class="notebook">
+      <div class="nb-row">
+        <span class="nb-bar orange"></span>
+        <div class="nb-text">
+          <div class="nb-title">渋谷区役所 · 住民税缴费通知</div>
+          <div class="nb-meta">¥18,400 · 12月31日截止 · 便利店扫码可缴</div>
+        </div>
+        <anjian-icon name="chevron-right" size="16" style="color:#6F8277"></anjian-icon>
+      </div>
+
+      <div class="nb-row">
+        <span class="nb-bar"></span>
+        <div class="nb-text">
+          <div class="nb-title">内科诊所 · 处方药服用医嘱</div>
+          <div class="nb-meta">录音 06:12 · 抗生素需服满 5 天不可停药</div>
+        </div>
+        <anjian-icon name="chevron-right" size="16" style="color:#6F8277"></anjian-icon>
+      </div>
+
+      <div class="nb-row">
+        <span class="nb-bar"></span>
+        <div class="nb-text">
+          <div class="nb-title">租房契约更新确认书</div>
+          <div class="nb-meta">3 页拍照 · 1 月中旬前寄回更新回执</div>
+        </div>
+        <anjian-icon name="chevron-right" size="16" style="color:#6F8277"></anjian-icon>
+      </div>
+    </div>
+
+    <div class="foot">
+      <span>浅色对应：宣纸米白 #F7F6F0 + 抹茶绿</span>
+      <div class="swatches">
+        <span class="sw" style="background:#131815"></span>
+        <span class="sw" style="background:#8EC3A3"></span>
+        <span class="sw" style="background:#E5956B"></span>
+        <span class="sw" style="background:#F7F6F0"></span>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

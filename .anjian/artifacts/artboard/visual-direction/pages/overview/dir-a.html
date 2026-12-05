@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    width: 390px;
+    height: 844px;
+    overflow: hidden;
+    background: #141210;
+    color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "PingFang SC", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .screen {
+    height: 100%;
+    padding: 16px 22px 24px;
+    display: flex;
+    flex-direction: column;
+  }
+  .status {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+    color: #9E9589;
+    letter-spacing: 0.02em;
+    margin-bottom: 18px;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 24px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .mascot-avatar {
+    width: 42px;
+    height: 42px;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid rgba(232, 155, 94, 0.25);
+    background: #1F1D1A;
+  }
+  .mascot-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform: scale(1.18);
+  }
+  .brand-name {
+    font-size: 19px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: #F4EFE6;
+  }
+  .brand-jp {
+    font-size: 11px;
+    color: #8C8378;
+    margin-top: 1px;
+    letter-spacing: 0.04em;
+  }
+  .ghost-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #A89F92;
+    background: rgba(255, 255, 255, 0.04);
+  }
+
+  /* Tactile dual primary actions */
+  .primary-row {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    gap: 12px;
+    margin-bottom: 26px;
+  }
+  .cta {
+    border-radius: 24px;
+    padding: 20px 18px 18px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 138px;
+    position: relative;
+    overflow: hidden;
+  }
+  .cta-rec {
+    background: linear-gradient(155deg, #E89B5E 0%, #CC7A3E 100%);
+    color: #1A130D;
+    box-shadow: 0 14px 32px rgba(232, 155, 94, 0.22);
+  }
+  .cta-cam {
+    background: #1F1C18;
+    color: #F4EFE6;
+    border: 1px solid rgba(244, 239, 230, 0.08);
+  }
+  .cta-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .cta-rec .cta-icon {
+    background: rgba(26, 19, 13, 0.14);
+    color: #1A130D;
+  }
+  .cta-cam .cta-icon {
+    background: rgba(244, 239, 230, 0.06);
+    color: #E89B5E;
+  }
+  .cta-title {
+    font-size: 16px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    margin-top: 22px;
+  }
+  .cta-sub {
+    font-size: 11.5px;
+    margin-top: 3px;
+    opacity: 0.72;
+  }
+
+  /* Quiet horizontal tool strip */
+  .section-label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    color: #7E756A;
+    margin-bottom: 12px;
+  }
+  .tool-strip {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 26px;
+  }
+  .tool-pill {
+    flex: 1;
+    background: #1B1916;
+    border: 1px solid rgba(244, 239, 230, 0.06);
+    border-radius: 16px;
+    padding: 12px 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+    color: #CFC7BB;
+    font-size: 11px;
+    font-weight: 500;
+  }
+  .tool-pill anjian-icon {
+    color: #D7A274;
+  }
+  .tool-pill.add {
+    border-style: dashed;
+    background: transparent;
+    color: #7E756A;
+  }
+  .tool-pill.add anjian-icon {
+    color: #7E756A;
+  }
+
+  /* Borderless editorial list */
+  .list {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+  }
+  .row {
+    padding: 15px 0;
+    border-top: 1px solid rgba(244, 239, 230, 0.07);
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+  }
+  .row:last-child {
+    border-bottom: 1px solid rgba(244, 239, 230, 0.07);
+  }
+  .row-ico {
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
+    background: #1F1C18;
+    color: #A89F92;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+  .row-ico.warm {
+    color: #E89B5E;
+    background: rgba(232, 155, 94, 0.1);
+  }
+  .row-main {
+    flex: 1;
+    min-width: 0;
+  }
+  .row-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .row-title {
+    font-size: 14.5px;
+    font-weight: 600;
+    color: #F4EFE6;
+  }
+  .row-time {
+    font-size: 11px;
+    color: #7A7167;
+    flex-shrink: 0;
+  }
+  .row-desc {
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: #9C9387;
+    margin-top: 4px;
+  }
+  .deadline {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 7px;
+    font-size: 11.5px;
+    color: #E89B5E;
+    font-weight: 500;
+  }
+  .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #E89B5E;
+  }
+
+  /* Quiet palette footer */
+  .theme-bar {
+    margin-top: auto;
+    padding-top: 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    color: #7A7167;
+  }
+  .swatches {
+    display: flex;
+    gap: 6px;
+  }
+  .sw {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.14);
+  }
+</style>
+</head>
+<body>
+  <div class="screen">
+    <div class="status">
+      <span>22:26</span>
+      <span>5G · 92%</span>
+    </div>
+
+    <div class="topbar">
+      <div class="brand">
+        <div class="mascot-avatar">
+          <img src="otter-icon-dark.jpg" alt="otter mascot" />
+        </div>
+        <div>
+          <div class="brand-name">yorozuya</div>
+          <div class="brand-jp">万事屋 · 深烘咖啡馆</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <div class="ghost-btn"><anjian-icon name="search" size="17"></anjian-icon></div>
+        <div class="ghost-btn"><anjian-icon name="settings" size="17"></anjian-icon></div>
+      </div>
+    </div>
+
+    <div class="primary-row">
+      <div class="cta cta-rec">
+        <div class="cta-icon"><anjian-icon name="mic" size="20"></anjian-icon></div>
+        <div>
+          <div class="cta-title">应急录音</div>
+          <div class="cta-sub">息屏稳录 · 自动切片</div>
+        </div>
+      </div>
+      <div class="cta cta-cam">
+        <div class="cta-icon"><anjian-icon name="camera" size="20"></anjian-icon></div>
+        <div>
+          <div class="cta-title">拍照解读</div>
+          <div class="cta-sub">多页公文 · 划重点</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-label">
+      <span>POCKET TOOLS</span>
+      <span>4 / ∞</span>
+    </div>
+    <div class="tool-strip">
+      <div class="tool-pill">
+        <anjian-icon name="file-text" size="18"></anjian-icon>
+        <span>公文账单</span>
+      </div>
+      <div class="tool-pill">
+        <anjian-icon name="pill" size="18"></anjian-icon>
+        <span>医嘱药品</span>
+      </div>
+      <div class="tool-pill">
+        <anjian-icon name="utensils" size="18"></anjian-icon>
+        <span>菜单点菜</span>
+      </div>
+      <div class="tool-pill add">
+        <anjian-icon name="plus" size="18"></anjian-icon>
+        <span>添新工具</span>
+      </div>
+    </div>
+
+    <div class="section-label">
+      <span>RECENT NOTES</span>
+      <span>全部记录</span>
+    </div>
+    <div class="list">
+      <div class="row">
+        <div class="row-ico warm"><anjian-icon name="scan-text" size="16"></anjian-icon></div>
+        <div class="row-main">
+          <div class="row-head">
+            <span class="row-title">渋谷区役所 · 住民税缴费通知</span>
+            <span class="row-time">16:40</span>
+          </div>
+          <div class="row-desc">共 ¥18,400，带条码到便利店直接缴纳，无需寄回回执。</div>
+          <div class="deadline"><span class="dot"></span>截止日 12月31日</div>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="row-ico"><anjian-icon name="audio-lines" size="16"></anjian-icon></div>
+        <div class="row-main">
+          <div class="row-head">
+            <span class="row-title">内科诊所 · 处方药服用医嘱</span>
+            <span class="row-time">昨天</span>
+          </div>
+          <div class="row-desc">06:12 · 2切片。已提取 3 种药物剂量及「退烧后仍需服满 5 天」提醒。</div>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="row-ico"><anjian-icon name="file-text" size="16"></anjian-icon></div>
+        <div class="row-main">
+          <div class="row-head">
+            <span class="row-title">租房契约更新确认书</span>
+            <span class="row-time">12/02</span>
+          </div>
+          <div class="row-desc">更新料 1 个月房租，需在 1 月中旬前勾选更新并寄回。</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="theme-bar">
+      <span>浅色对应：和纸奶白 #FBF8F3</span>
+      <div class="swatches">
+        <span class="sw" style="background:#141210"></span>
+        <span class="sw" style="background:#1F1C18"></span>
+        <span class="sw" style="background:#E89B5E"></span>
+        <span class="sw" style="background:#FBF8F3"></span>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

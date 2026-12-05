@@ -1,0 +1,219 @@
+{
+  "version": 1,
+  "title": "yorozuya（万事屋）最终完整原型（手机 + 折叠屏竖/横）",
+  "activePage": "foldable",
+  "pages": [
+    {
+      "id": "overview",
+      "name": "1. 视觉方向与原画"
+    },
+    {
+      "id": "flows",
+      "name": "2. 手机 / 外屏 5 屏最终版"
+    },
+    {
+      "id": "foldable",
+      "name": "3. 折叠屏竖持 & 横屏最终版"
+    }
+  ],
+  "boards": {
+    "dir-a": {
+      "file": "pages/overview/dir-a.html",
+      "page": "overview",
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "A · 深夜咖啡馆（暖炭墨 × 焦糖琥珀）"
+    },
+    "dir-b": {
+      "file": "pages/overview/dir-b.html",
+      "page": "overview",
+      "x": 470,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "B · 东京暮蓝（靛青夜色 × 暖街灯）"
+    },
+    "dir-c": {
+      "file": "pages/overview/dir-c.html",
+      "page": "overview",
+      "x": 940,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "C · 京都松墨（深松针绿 × 手账网格）"
+    },
+    "dir-d": {
+      "file": "pages/overview/dir-d.html",
+      "page": "overview",
+      "x": 1410,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "D · 生成色和纸（浅色奶油纸 × 朱印红）"
+    },
+    "art-dark": {
+      "type": "image",
+      "src": "pages/overview/otter-icon-dark.jpg",
+      "page": "overview",
+      "x": 0,
+      "y": 1084,
+      "w": 460,
+      "h": 460,
+      "title": "OC 原画 · 深色暖灯围巾海獭（图标）"
+    },
+    "art-light": {
+      "type": "image",
+      "src": "pages/overview/otter-mascot-light.jpg",
+      "page": "overview",
+      "x": 540,
+      "y": 1084,
+      "w": 460,
+      "h": 460,
+      "title": "OC 原画 · 浅色水彩随身口袋海獭（插画）"
+    },
+    "flow-home": {
+      "file": "pages/flows/flow-home.html",
+      "page": "flows",
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "1 · 手机首页（底部悬浮岛 · 高密列表）"
+    },
+    "flow-recording": {
+      "file": "pages/flows/flow-recording.html",
+      "page": "flows",
+      "x": 470,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "2 · 手机稳录态（标重点 + 仅保存）"
+    },
+    "flow-camera": {
+      "file": "pages/flows/flow-camera.html",
+      "page": "flows",
+      "x": 940,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "3 · 手机多图确认（加拍/相册 + 单行 Prompt）"
+    },
+    "flow-detail": {
+      "file": "pages/flows/flow-detail.html",
+      "page": "flows",
+      "x": 1410,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "4 · 手机解读详情（便利贴 + 统一分享）"
+    },
+    "flow-byok": {
+      "file": "pages/flows/flow-byok.html",
+      "page": "flows",
+      "x": 1880,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "5 · 手机设置中心（密度/字号/主题/BYOK）"
+    },
+    "fold-home": {
+      "file": "pages/foldable/fold-home.html",
+      "page": "foldable",
+      "x": 0,
+      "y": 0,
+      "w": 780,
+      "h": 920,
+      "title": "1 · 折叠屏竖持首页（Master-Detail 高密双栏）"
+    },
+    "fold-recording": {
+      "file": "pages/foldable/fold-recording.html",
+      "page": "foldable",
+      "x": 860,
+      "y": 0,
+      "w": 780,
+      "h": 920,
+      "title": "2 · 折叠屏竖持稳录态（左控右记 · 切片 + 重点）"
+    },
+    "fold-camera": {
+      "file": "pages/foldable/fold-camera.html",
+      "page": "foldable",
+      "x": 1720,
+      "y": 0,
+      "w": 780,
+      "h": 920,
+      "title": "3 · 折叠屏竖持多图确认（左大原图检验 + 右 Prompt）"
+    },
+    "fold-settings": {
+      "file": "pages/foldable/fold-settings.html",
+      "page": "foldable",
+      "x": 2580,
+      "y": 0,
+      "w": 780,
+      "h": 920,
+      "title": "4 · 折叠屏设置中心（密度/字号/外观/BYOK）"
+    },
+    "fold-landscape": {
+      "file": "pages/foldable/fold-landscape.html",
+      "page": "foldable",
+      "x": 0,
+      "y": 1160,
+      "w": 920,
+      "h": 780,
+      "title": "横屏 · 折叠屏旋转工作台（左工具 Rail + 中高密流 + 右全解读）"
+    }
+  },
+  "groups": {
+    "g1": {
+      "title": "视觉方向对比（已选 A + D 融合）",
+      "boards": ["dir-a", "dir-b", "dir-c", "dir-d"]
+    },
+    "g2": {
+      "title": "小海獭 OC 原画",
+      "boards": ["art-dark", "art-light"]
+    },
+    "f1": {
+      "title": "手机 / 折叠屏外屏最终版（390×844 · 无撞色新配色 + 全部 UX 改进）",
+      "boards": ["flow-home", "flow-recording", "flow-camera", "flow-detail", "flow-byok"]
+    },
+    "fold-g1": {
+      "title": "小米 18 Fold / iPhone Duo 展开竖持（780×920 · 高密双栏）",
+      "boards": ["fold-home", "fold-recording", "fold-camera", "fold-settings"]
+    },
+    "fold-g2": {
+      "title": "折叠屏旋转横屏（920×780 · 三栏极密工作台）",
+      "boards": ["fold-landscape"]
+    }
+  },
+  "notes": {
+    "intro": {
+      "page": "overview",
+      "kind": "title",
+      "x": 0,
+      "y": -320,
+      "size": 72,
+      "text": "yorozuya — 视觉方向与小海獭原画"
+    },
+    "flows-intro": {
+      "page": "flows",
+      "kind": "title",
+      "x": 0,
+      "y": -320,
+      "size": 72,
+      "text": "yorozuya — 手机 / 外屏最终版（390×844）"
+    },
+    "fold-intro": {
+      "page": "foldable",
+      "kind": "title",
+      "x": 0,
+      "y": -320,
+      "size": 72,
+      "text": "yorozuya — 折叠屏最终版（竖持双栏 + 横屏三栏）"
+    }
+  },
+  "focus": {
+    "target": "fold-g2",
+    "at": "2026-12-05T14:50:00Z"
+  }
+}

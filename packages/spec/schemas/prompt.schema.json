@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yorozuya.local/spec/schemas/prompt.schema.json",
+  "title": "PromptPreset",
+  "description": "Reusable prompt preset for Japanese life multimodal analysis scenarios.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "title",
+    "subtitle",
+    "category",
+    "supportedTools",
+    "iconKey",
+    "systemPrompt",
+    "userPromptTemplate",
+    "outputContract",
+    "sortOrder",
+    "isBuiltin",
+    "version"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{1,63}$",
+      "description": "Stable machine-readable preset slug."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "Concise Chinese title displayed in UI."
+    },
+    "subtitle": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "description": "One-line description of when to use this preset."
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "bureaucracy",
+        "medical",
+        "housing",
+        "dining",
+        "audio_general",
+        "freeform"
+      ]
+    },
+    "supportedTools": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "vision",
+          "audio"
+        ]
+      }
+    },
+    "iconKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "Logical icon key resolved by each client platform."
+    },
+    "systemPrompt": {
+      "type": "string",
+      "minLength": 10,
+      "description": "System-level instruction defining role, tone, safety boundaries, and Markdown output structure."
+    },
+    "userPromptTemplate": {
+      "type": "string",
+      "minLength": 4,
+      "description": "Default user instruction template. May contain {{userNote}} placeholder."
+    },
+    "outputContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "firstHeading"
+      ],
+      "properties": {
+        "format": {
+          "type": "string",
+          "const": "markdown"
+        },
+        "firstHeading": {
+          "type": "string",
+          "const": "## 核心结论与行动项"
+        }
+      }
+    },
+    "sortOrder": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "isBuiltin": {
+      "type": "boolean"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}
