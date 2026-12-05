@@ -1,5 +1,6 @@
 package dev.yorozuya.app.core.speech
 
+import dev.yorozuya.app.core.util.HashUtil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -99,7 +100,28 @@ class SpeechModelManager(
     fun resolveVadModelPath(): String? {
         val dir = modelDir(SpeechModelCatalog.SILERO_VAD_ID)
         if (!File(dir, READY_MARKER).exists()) return null
-        return dir.walkTopDown().firstOrNull { it.isFile && it.name.endsWith(".onnx") }?.absolutePath
+        val file = dir.walkTopDown().firstOrNull { it.isFile && it.name.endsWith(".onnx") } ?: return null
+        val expectedSha = SpeechModelCatalog.sileroVad.expectedSingleFileSha256
+        if (!expectedSha.isNullOrBlank()) {
+            val actualSha = runCatching { HashUtil.sha256Hex(file) }.getOrNull()
+            if (!expectedSha.equals(actualSha, ignoreCase = true)) {
+                // 检测到历史损坏/截断的 VAD 文件，立即清理等待自动重下
+                dir.deleteRecursively()
+                return null
+            }
+        }
+        return file.absolutePath
+    }
+
+    /**
+     * 确保 Silero VAD 模型存在且 SHA-256 完整；若缺失或损坏则自动串行重新下载修复。
+     */
+    suspend fun ensureVadInstalled(): String? = vadInstallMutex.withLock {
+        resolveVadModelPath()?.let { return@withLock it }
+        runCatching {
+            installSingleSpec(SpeechModelCatalog.sileroVad, reportProgressToId = null)
+        }
+        resolveVadModelPath()
     }
 
     fun downloadModel(modelId: String, onInstalled: (() -> Unit)? = null) {
@@ -198,6 +220,14 @@ class SpeechModelManager(
 
         when (spec.archiveFormat) {
             ArchiveFormat.SINGLE_FILE -> {
+                val expectedSha = spec.expectedSingleFileSha256
+                if (!expectedSha.isNullOrBlank()) {
+                    val actualSha = HashUtil.sha256Hex(partFile)
+                    if (!expectedSha.equals(actualSha, ignoreCase = true)) {
+                        partFile.delete()
+                        throw IllegalStateException("文件校验失败（SHA-256 不匹配），请重试下载")
+                    }
+                }
                 val outName = spec.singleFileName ?: "${spec.id}.onnx"
                 val dest = File(tempDir, outName)
                 partFile.copyTo(dest, overwrite = true)
