@@ -1,12 +1,21 @@
 package dev.yorozuya.app.ui
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -35,9 +44,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuOpen
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MicNone
 import androidx.compose.material.icons.outlined.PhotoCamera
@@ -68,9 +79,12 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -84,8 +98,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -409,6 +425,14 @@ fun YorozuyaApp(
                         }
                     }
                 }
+                val autoRenameRecord: suspend (String) -> Result<String> = { recId ->
+                    container.analysisOrchestrator.generateRecordTitle(recId)
+                }
+                val manualRenameRecord: (String, String) -> Unit = { recId, newTitle ->
+                    scope.launch {
+                        container.repository.updateRecordTitle(recId, newTitle)
+                    }
+                }
 
                 when (layoutMode) {
                     FoldableLayoutMode.COMPACT -> {
@@ -428,6 +452,8 @@ fun YorozuyaApp(
                                         activeSection = ActiveSection.RECORDS
                                     },
                                     onBatchDeleteRecords = batchDeleteRecords,
+                                    onAutoRenameRecord = autoRenameRecord,
+                                    onManualRenameRecord = manualRenameRecord,
                                     onCloseDetail = { selectedRecordId = null },
                                     visionContent = visionContent,
                                     audioContent = audioContent,
@@ -469,6 +495,8 @@ fun YorozuyaApp(
                                                 activeSection = ActiveSection.RECORDS
                                             },
                                             onBatchDeleteRecords = batchDeleteRecords,
+                                            onAutoRenameRecord = autoRenameRecord,
+                                            onManualRenameRecord = manualRenameRecord,
                                             onCollapseSidebar = { sidebarExpanded = false },
                                             modifier = Modifier
                                                 .width(252.dp)
@@ -615,6 +643,8 @@ fun YorozuyaApp(
                                             activeSection = ActiveSection.RECORDS
                                         },
                                         onBatchDeleteRecords = batchDeleteRecords,
+                                        onAutoRenameRecord = autoRenameRecord,
+                                        onManualRenameRecord = manualRenameRecord,
                                         onCollapseSidebar = { sidebarExpanded = false },
                                         modifier = Modifier
                                             .width(264.dp)
@@ -758,6 +788,8 @@ private fun CompactShellBody(
     onFilterChange: (RecordFilter) -> Unit,
     onSelectRecord: (CaptureRecord) -> Unit,
     onBatchDeleteRecords: (Set<String>) -> Unit,
+    onAutoRenameRecord: suspend (String) -> Result<String>,
+    onManualRenameRecord: (String, String) -> Unit,
     onCloseDetail: () -> Unit,
     visionContent: @Composable () -> Unit,
     audioContent: @Composable () -> Unit,
@@ -796,6 +828,8 @@ private fun CompactShellBody(
                 onFilterChange = onFilterChange,
                 onSelectRecord = onSelectRecord,
                 onBatchDeleteRecords = onBatchDeleteRecords,
+                onAutoRenameRecord = onAutoRenameRecord,
+                onManualRenameRecord = onManualRenameRecord,
                 onCollapseSidebar = null,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -815,15 +849,22 @@ private fun RecordListPane(
     onFilterChange: (RecordFilter) -> Unit,
     onSelectRecord: (CaptureRecord) -> Unit,
     onBatchDeleteRecords: (Set<String>) -> Unit = {},
+    onAutoRenameRecord: suspend (String) -> Result<String> = { Result.failure(UnsupportedOperationException()) },
+    onManualRenameRecord: (String, String) -> Unit = { _, _ -> },
     onCollapseSidebar: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val spacing = LocalYorozuyaSpacing.current
     val extColors = LocalYorozuyaColors.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
 
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmBatchDelete by remember { mutableStateOf(false) }
+    var renamingRecord by remember { mutableStateOf<CaptureRecord?>(null) }
+    var isAiRenaming by remember { mutableStateOf(false) }
+    var renameError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(records) {
         val validIds = records.map { it.id }.toSet()
@@ -903,7 +944,11 @@ private fun RecordListPane(
             }
         }
 
-        if (selectionMode) {
+        AnimatedVisibility(
+            visible = selectionMode,
+            enter = expandVertically(animationSpec = tween(180)) + fadeIn(animationSpec = tween(160)),
+            exit = shrinkVertically(animationSpec = tween(160)) + fadeOut(animationSpec = tween(120)),
+        ) {
             val allSelected = records.isNotEmpty() && selectedIds.size == records.size
             Surface(
                 modifier = Modifier
@@ -1021,77 +1066,153 @@ private fun RecordListPane(
                 items(records, key = { it.id }) { rec ->
                     val isChecked = rec.id in selectedIds
                     val isSelected = if (selectionMode) isChecked else rec.id == selectedRecordId
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .combinedClickable(
-                                onClick = {
-                                    if (selectionMode) {
-                                        selectedIds = if (isChecked) selectedIds - rec.id else selectedIds + rec.id
-                                    } else {
-                                        onSelectRecord(rec)
+                    val cardBg by animateColorAsState(
+                        targetValue = if (isSelected) extColors.highlightSurface else MaterialTheme.colorScheme.surface,
+                        animationSpec = tween(160),
+                        label = "recordCardBg",
+                    )
+                    val cardBorder by animateColorAsState(
+                        targetValue = if (isSelected) extColors.brandWarm else extColors.hairline,
+                        animationSpec = tween(160),
+                        label = "recordCardBorder",
+                    )
+                    val dismissState = rememberSwipeToDismissBoxState(
+                        confirmValueChange = { target ->
+                            when (target) {
+                                SwipeToDismissBoxValue.EndToStart -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onBatchDeleteRecords(setOf(rec.id))
+                                    true
+                                }
+                                SwipeToDismissBoxValue.StartToEnd -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    renameError = null
+                                    renamingRecord = rec
+                                    false
+                                }
+                                SwipeToDismissBoxValue.Settled -> false
+                            }
+                        },
+                    )
+
+                    SwipeToDismissBox(
+                        state = dismissState,
+                        modifier = Modifier.animateItem(),
+                        enableDismissFromStartToEnd = !selectionMode,
+                        enableDismissFromEndToStart = !selectionMode,
+                        backgroundContent = {
+                            val dir = dismissState.dismissDirection
+                            val isRightSwipe = dir == SwipeToDismissBoxValue.StartToEnd
+                            val isLeftSwipe = dir == SwipeToDismissBoxValue.EndToStart
+                            val bgColor by animateColorAsState(
+                                targetValue = when {
+                                    isLeftSwipe -> MaterialTheme.colorScheme.errorContainer
+                                    isRightSwipe -> extColors.highlightSurface
+                                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f)
+                                },
+                                animationSpec = tween(150),
+                                label = "swipeBg",
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(bgColor)
+                                    .padding(horizontal = 16.dp),
+                                contentAlignment = if (isLeftSwipe) Alignment.CenterEnd else Alignment.CenterStart,
+                            ) {
+                                if (isRightSwipe) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(Icons.Outlined.Edit, contentDescription = "重命名", tint = extColors.brandWarm, modifier = Modifier.size(18.dp))
+                                        Text("重命名", style = MaterialTheme.typography.labelMedium, color = extColors.brandWarm)
                                     }
-                                },
-                                onLongClick = {
-                                    selectionMode = true
-                                    selectedIds = selectedIds + rec.id
-                                },
-                            ),
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (isSelected) extColors.highlightSurface else MaterialTheme.colorScheme.surface,
-                        ),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (isSelected) extColors.brandWarm else extColors.hairline,
-                        ),
+                                } else if (isLeftSwipe) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text("删除", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+                                        Icon(Icons.Outlined.Delete, contentDescription = "删除", tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        },
                     ) {
-                        Row(
+                        Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(spacing.cardPadding),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            if (selectionMode) {
-                                Checkbox(
-                                    checked = isChecked,
-                                    onCheckedChange = { checked ->
-                                        selectedIds = if (checked) selectedIds + rec.id else selectedIds - rec.id
+                                .combinedClickable(
+                                    onClick = {
+                                        if (selectionMode) {
+                                            selectedIds = if (isChecked) selectedIds - rec.id else selectedIds + rec.id
+                                        } else {
+                                            onSelectRecord(rec)
+                                        }
                                     },
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        selectionMode = true
+                                        selectedIds = selectedIds + rec.id
+                                    },
+                                ),
+                            colors = CardDefaults.cardColors(containerColor = cardBg),
+                            border = BorderStroke(width = 1.dp, color = cardBorder),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(spacing.cardPadding),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                                AnimatedVisibility(
+                                    visible = selectionMode,
+                                    enter = expandHorizontally(animationSpec = tween(160)) + fadeIn(animationSpec = tween(140)),
+                                    exit = shrinkHorizontally(animationSpec = tween(140)) + fadeOut(animationSpec = tween(100)),
                                 ) {
-                                    Text(
-                                        text = rec.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Text(
-                                        text = statusBadgeText(rec.status),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = statusBadgeColor(rec.status),
+                                    Checkbox(
+                                        checked = isChecked,
+                                        onCheckedChange = { checked ->
+                                            selectedIds = if (checked) selectedIds + rec.id else selectedIds - rec.id
+                                        },
+                                        modifier = Modifier.size(24.dp),
                                     )
                                 }
-                                Text(
-                                    text = buildString {
-                                        append(if (rec.toolType == RecordToolType.AUDIO) "录音" else "图文")
-                                        append(" · ${rec.mediaItems.size} 项")
-                                        if (rec.marks.isNotEmpty()) append(" · ${rec.marks.size} 重点")
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = rec.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Text(
+                                            text = statusBadgeText(rec.status),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = statusBadgeColor(rec.status),
+                                        )
+                                    }
+                                    Text(
+                                        text = buildString {
+                                            append(if (rec.toolType == RecordToolType.AUDIO) "录音" else "图文")
+                                            append(" · ${rec.mediaItems.size} 项")
+                                            if (rec.marks.isNotEmpty()) append(" · ${rec.marks.size} 重点")
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1099,6 +1220,62 @@ private fun RecordListPane(
                 item { Spacer(modifier = Modifier.height(16.dp)) }
             }
         }
+    }
+
+    renamingRecord?.let { target ->
+        var draftTitle by remember(target.id, target.title) { mutableStateOf(target.title) }
+        AlertDialog(
+            onDismissRequest = { if (!isAiRenaming) renamingRecord = null },
+            title = { Text("重命名记录") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = draftTitle,
+                        onValueChange = { draftTitle = it },
+                        label = { Text("标题") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedButton(
+                        enabled = !isAiRenaming,
+                        onClick = {
+                            scope.launch {
+                                isAiRenaming = true
+                                renameError = null
+                                val res = onAutoRenameRecord(target.id)
+                                isAiRenaming = false
+                                res.fold(
+                                    onSuccess = { renamingRecord = null },
+                                    onFailure = { e -> renameError = e.message ?: "生成失败" },
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isAiRenaming) "AI 生成标题中..." else "AI 按内容自动重命名")
+                    }
+                    renameError?.let { err ->
+                        Text(err, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isAiRenaming && draftTitle.trim().isNotEmpty(),
+                    onClick = {
+                        onManualRenameRecord(target.id, draftTitle.trim())
+                        renamingRecord = null
+                    },
+                ) {
+                    Text("保存")
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !isAiRenaming, onClick = { renamingRecord = null }) { Text("取消") }
+            },
+        )
     }
 
     if (confirmBatchDelete) {
@@ -1143,39 +1320,48 @@ private fun RightWorkspaceContent(
     onOpenVision: () -> Unit,
     onOpenAudio: () -> Unit,
 ) {
-    when (activeSection) {
-        ActiveSection.SETTINGS -> Column(modifier = Modifier.fillMaxSize()) {
-            if (expandSidebarButton != null) {
-                Box(modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { expandSidebarButton() }
+    val contentKey = Pair(activeSection, if (activeSection == ActiveSection.RECORDS) selectedRecord?.id else null)
+    AnimatedContent(
+        targetState = contentKey,
+        transitionSpec = {
+            fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(130))
+        },
+        label = "workspaceContentTransition",
+    ) { (section, _) ->
+        when (section) {
+            ActiveSection.SETTINGS -> Column(modifier = Modifier.fillMaxSize()) {
+                if (expandSidebarButton != null) {
+                    Box(modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { expandSidebarButton() }
+                }
+                Box(modifier = Modifier.weight(1f)) { settingsContent() }
             }
-            Box(modifier = Modifier.weight(1f)) { settingsContent() }
-        }
-        ActiveSection.VISION -> Column(modifier = Modifier.fillMaxSize()) {
-            if (expandSidebarButton != null) {
-                Box(modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { expandSidebarButton() }
+            ActiveSection.VISION -> Column(modifier = Modifier.fillMaxSize()) {
+                if (expandSidebarButton != null) {
+                    Box(modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { expandSidebarButton() }
+                }
+                Box(modifier = Modifier.weight(1f)) { visionContent() }
             }
-            Box(modifier = Modifier.weight(1f)) { visionContent() }
-        }
-        ActiveSection.AUDIO -> Column(modifier = Modifier.fillMaxSize()) {
-            if (expandSidebarButton != null) {
-                Box(modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { expandSidebarButton() }
+            ActiveSection.AUDIO -> Column(modifier = Modifier.fillMaxSize()) {
+                if (expandSidebarButton != null) {
+                    Box(modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { expandSidebarButton() }
+                }
+                Box(modifier = Modifier.weight(1f)) { audioContent() }
             }
-            Box(modifier = Modifier.weight(1f)) { audioContent() }
-        }
-        ActiveSection.RECORDS -> {
-            if (selectedRecord != null) {
-                detailContent(selectedRecord)
-            } else {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    if (expandSidebarButton != null) {
-                        Box(modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { expandSidebarButton() }
+            ActiveSection.RECORDS -> {
+                if (selectedRecord != null) {
+                    detailContent(selectedRecord)
+                } else {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (expandSidebarButton != null) {
+                            Box(modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { expandSidebarButton() }
+                        }
+                        EmptyWorkspaceWelcome(
+                            isTabletop = isTabletop,
+                            onOpenVision = onOpenVision,
+                            onOpenAudio = onOpenAudio,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
-                    EmptyWorkspaceWelcome(
-                        isTabletop = isTabletop,
-                        onOpenVision = onOpenVision,
-                        onOpenAudio = onOpenAudio,
-                        modifier = Modifier.weight(1f),
-                    )
                 }
             }
         }

@@ -5,6 +5,17 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -19,8 +30,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -321,20 +334,43 @@ fun AudioToolScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = when (recState.phase) {
-                            RecordingPhase.IDLE -> "就绪"
-                            RecordingPhase.RECORDING -> if (recState.liveSubtitlesActive) "● 实时同传中" else "● 录音中"
-                            RecordingPhase.PAUSED -> "❚❚ 已暂停"
-                            RecordingPhase.STOPPED_AWAITING_ACTION -> "✓ 已保存"
-                        },
-                        style = MaterialTheme.typography.titleSmall,
-                        color = when (recState.phase) {
-                            RecordingPhase.RECORDING -> extColors.recording
-                            RecordingPhase.STOPPED_AWAITING_ACTION -> extColors.success
-                            else -> extColors.brandWarm
-                        },
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (recState.phase == RecordingPhase.RECORDING) {
+                            val pulseTransition = rememberInfiniteTransition(label = "recDot")
+                            val dotAlpha by pulseTransition.animateFloat(
+                                initialValue = 0.35f,
+                                targetValue = 1f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(850),
+                                    repeatMode = RepeatMode.Reverse,
+                                ),
+                                label = "recDotAlpha",
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(extColors.recording.copy(alpha = dotAlpha)),
+                            )
+                        }
+                        Text(
+                            text = when (recState.phase) {
+                                RecordingPhase.IDLE -> "就绪"
+                                RecordingPhase.RECORDING -> if (recState.liveSubtitlesActive) "实时同传中" else "录音中"
+                                RecordingPhase.PAUSED -> "❚❚ 已暂停"
+                                RecordingPhase.STOPPED_AWAITING_ACTION -> "✓ 已保存"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = when (recState.phase) {
+                                RecordingPhase.RECORDING -> extColors.recording
+                                RecordingPhase.STOPPED_AWAITING_ACTION -> extColors.success
+                                else -> extColors.brandWarm
+                            },
+                        )
+                    }
                     if (recState.savedChunkCount > 0) {
                         Text(
                             text = "已存 ${recState.savedChunkCount} 段",
@@ -772,7 +808,11 @@ private fun LiveSubtitleFeed(
                     }
                 }
 
-                if (partialTranscript.isNotBlank()) {
+                AnimatedVisibility(
+                    visible = partialTranscript.isNotBlank(),
+                    enter = fadeIn(animationSpec = tween(150)),
+                    exit = fadeOut(animationSpec = tween(120)),
+                ) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(8.dp),
@@ -794,7 +834,14 @@ private fun LiveSubtitleFeed(
 @Composable
 private fun AudioLevelMeter(level: Float) {
     val extColors = LocalYorozuyaColors.current
-    val clamped = level.coerceIn(0.05f, 1f)
+    val animatedLevel by animateFloatAsState(
+        targetValue = level.coerceIn(0.05f, 1f),
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "audioLevelMeter",
+    )
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -810,10 +857,10 @@ private fun AudioLevelMeter(level: Float) {
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(clamped)
+                    .fillMaxWidth(animatedLevel)
                     .height(6.dp)
                     .clip(RoundedCornerShape(3.dp))
-                    .background(if (clamped > 0.75f) extColors.recording else extColors.brandWarm),
+                    .background(if (animatedLevel > 0.75f) extColors.recording else extColors.brandWarm),
             )
         }
     }
