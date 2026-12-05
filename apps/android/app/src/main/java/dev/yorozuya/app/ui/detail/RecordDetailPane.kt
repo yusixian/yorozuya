@@ -1,7 +1,15 @@
 package dev.yorozuya.app.ui.detail
 
 import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -19,13 +27,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
@@ -56,7 +70,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -69,6 +85,7 @@ import dev.yorozuya.app.core.model.PromptPreset
 import dev.yorozuya.app.core.model.ProviderProfile
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.core.theme.LocalYorozuyaSpacing
+import dev.yorozuya.app.core.util.RecordSummaryExtractor
 import dev.yorozuya.app.core.util.TimeUtil
 import dev.yorozuya.app.ui.components.YorozuyaMarkdown
 import kotlinx.coroutines.launch
@@ -91,12 +108,19 @@ fun RecordDetailPane(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val spacing = LocalYorozuyaSpacing.current
     val extColors = LocalYorozuyaColors.current
     val scope = rememberCoroutineScope()
 
     val images = remember(record.mediaItems) {
         record.mediaItems.filter { it.kind == MediaKind.IMAGE }
+    }
+    val audioChunks = remember(record.mediaItems) {
+        record.mediaItems.filter { it.kind == MediaKind.AUDIO_CHUNK }
+    }
+    val transcripts = remember(audioChunks) {
+        audioChunks.mapNotNull { it.chunkTranscript?.takeIf { t -> t.isNotBlank() } }
     }
     val latestAnalysis = record.analyses.firstOrNull()
 
@@ -106,6 +130,8 @@ fun RecordDetailPane(
     var providerPickerOpen by remember { mutableStateOf(false) }
     var presetPickerOpen by remember { mutableStateOf(false) }
     var manualRenameOpen by remember { mutableStateOf(false) }
+    var transcriptExpanded by remember(record.id) { mutableStateOf(false) }
+    var copiedSticky by remember(record.id) { mutableStateOf(false) }
     var isRenaming by remember { mutableStateOf(false) }
     var followUpInput by remember { mutableStateOf("") }
     var actionFeedback by remember { mutableStateOf<String?>(null) }
@@ -156,9 +182,22 @@ fun RecordDetailPane(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    latestAnalysis?.let {
+                    val metaLine = remember(audioChunks, images, record.marks, latestAnalysis?.model) {
+                        buildList {
+                            if (audioChunks.isNotEmpty()) {
+                                val totalMs = audioChunks.sumOf { it.durationMs ?: 0L }
+                                add(if (totalMs > 0L) "录音 ${TimeUtil.formatDurationMs(totalMs)}" else "录音")
+                                add("${audioChunks.size} 切片")
+                            } else if (images.isNotEmpty()) {
+                                add("图文 ${images.size} 张")
+                            }
+                            if (record.marks.isNotEmpty()) add("含 ${record.marks.size} 个重点")
+                            latestAnalysis?.model?.takeIf { it.isNotBlank() && it != "-" }?.let { add(it) }
+                        }.joinToString(" · ")
+                    }
+                    if (metaLine.isNotBlank()) {
                         Text(
-                            text = it.model,
+                            text = metaLine,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -398,7 +437,140 @@ fun RecordDetailPane(
                         if (latestAnalysis.status == AnalysisStatus.STREAMING) {
                             Text("● 生成中...", style = MaterialTheme.typography.labelMedium, color = extColors.brandWarm)
                         }
-                        YorozuyaMarkdown(markdown = latestAnalysis.markdown.ifBlank { "等待输出..." })
+                        val split = remember(latestAnalysis.markdown) {
+                            RecordSummaryExtractor.splitCoreSummary(latestAnalysis.markdown)
+                        }
+                        if (split.coreTitle != null && !split.coreBody.isNullOrBlank()) {
+                            // 对齐 Anjian flow-detail 原型：核心结论与行动项暖色便利贴高亮卡
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .animateContentSize(),
+                                shape = RoundedCornerShape(14.dp),
+                                color = extColors.highlightSurface,
+                                border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.42f)),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(spacing.cardPadding),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.BookmarkBorder,
+                                                contentDescription = null,
+                                                tint = extColors.brandWarm,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Text(
+                                                text = split.coreTitle,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = extColors.brandWarm,
+                                            )
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                clipboard.setText(AnnotatedString(split.coreBody))
+                                                copiedSticky = true
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            modifier = Modifier.defaultMinSize(minHeight = 28.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.ContentCopy,
+                                                contentDescription = "复制核心结论",
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = if (copiedSticky) "已复制" else "复制",
+                                                style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        }
+                                    }
+                                    YorozuyaMarkdown(markdown = split.coreBody)
+                                }
+                            }
+                            if (split.restMarkdown.isNotBlank()) {
+                                YorozuyaMarkdown(markdown = split.restMarkdown)
+                            }
+                        } else {
+                            YorozuyaMarkdown(markdown = latestAnalysis.markdown.ifBlank { "等待输出..." })
+                        }
+                    }
+                }
+
+                // 对齐 Anjian flow-detail 原型：可折叠原文逐字稿抽屉（复用端侧实时双语字幕）
+                if (transcripts.isNotEmpty()) {
+                    val fullTranscript = remember(transcripts) { transcripts.joinToString("\n\n") }
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateContentSize(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, extColors.hairline),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { transcriptExpanded = !transcriptExpanded }
+                                    .padding(horizontal = spacing.cardPadding, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "原文逐字稿（${transcripts.size} 段实时字幕）",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Icon(
+                                    imageVector = if (transcriptExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                    contentDescription = if (transcriptExpanded) "收起逐字稿" else "展开逐字稿",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            AnimatedVisibility(
+                                visible = transcriptExpanded,
+                                enter = expandVertically(animationSpec = tween(180)) + fadeIn(animationSpec = tween(160)),
+                                exit = shrinkVertically(animationSpec = tween(150)) + fadeOut(animationSpec = tween(120)),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = spacing.cardPadding, end = spacing.cardPadding, bottom = spacing.cardPadding),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    HorizontalDivider(color = extColors.hairline)
+                                    Text(
+                                        text = fullTranscript,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                    ) {
+                                        TextButton(
+                                            onClick = { clipboard.setText(AnnotatedString(fullTranscript)) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        ) {
+                                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("复制逐字稿", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -437,11 +609,19 @@ fun RecordDetailPane(
                         OutlinedTextField(
                             value = followUpInput,
                             onValueChange = { followUpInput = it },
-                            placeholder = { Text("继续追问...") },
+                            placeholder = {
+                                Text(
+                                    text = if (audioChunks.isNotEmpty()) "继续问小海獭关于这段录音的细节..." else "继续问小海獭关于这份内容的细节...",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
                             singleLine = true,
+                            shape = RoundedCornerShape(24.dp),
                             modifier = Modifier.weight(1f),
                         )
-                        Button(
+                        IconButton(
                             enabled = !isRunning && followUpInput.isNotBlank(),
                             onClick = {
                                 val q = followUpInput.trim()
@@ -453,9 +633,26 @@ fun RecordDetailPane(
                                     isRunning = false
                                 }
                             },
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (!isRunning && followUpInput.isNotBlank()) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                ),
                         ) {
-                            Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "发送")
+                            Icon(
+                                imageVector = Icons.Outlined.ArrowUpward,
+                                contentDescription = "发送追问",
+                                tint = if (!isRunning && followUpInput.isNotBlank()) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
                         }
                     }
                 }
