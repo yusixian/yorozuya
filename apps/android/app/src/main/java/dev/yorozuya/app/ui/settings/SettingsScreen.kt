@@ -86,6 +86,7 @@ import dev.yorozuya.app.core.model.ProviderProtocol
 import dev.yorozuya.app.core.model.ToolKind
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.core.theme.LocalYorozuyaSpacing
+import dev.yorozuya.app.core.util.CrashDiagnostics
 import dev.yorozuya.app.core.util.TimeUtil
 import dev.yorozuya.app.core.util.UuidV7
 import kotlinx.coroutines.launch
@@ -132,6 +133,7 @@ fun SettingsScreen(
     var editingPreset by remember { mutableStateOf<PromptPreset?>(null) }
     var inspectingLog by remember { mutableStateOf<RequestLogEntity?>(null) }
     var showLogsDialog by remember { mutableStateOf(false) }
+    var crashReportText by remember { mutableStateOf<String?>(null) }
     var onlyFailedLogs by remember { mutableStateOf(false) }
     val failedCount = remember(requestLogs) { requestLogs.count { !it.success } }
     var testResultMap by remember { mutableStateOf<Map<String, AiConnectionTestResult>>(emptyMap()) }
@@ -934,6 +936,31 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clickable { crashReportText = CrashDiagnostics.buildReport(context) }
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("崩溃诊断报告", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            text = "查看最近闪退原因、系统退出码与音频步骤记录",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = "查看",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = extColors.brandWarm,
+                    )
+                }
+
+                HorizontalDivider(color = extColors.hairline)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
                         .clickable {
                             if (effectiveRepoSlug.isNotBlank()) {
                                 openExternalUrl("https://github.com/$effectiveRepoSlug")
@@ -1013,6 +1040,51 @@ fun SettingsScreen(
         }
 
         item { Spacer(modifier = Modifier.height(72.dp)) }
+    }
+
+    crashReportText?.let { report ->
+        AlertDialog(
+            onDismissRequest = { crashReportText = null },
+            title = { Text("崩溃诊断报告") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        text = report,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(report))
+                        crashReportText = null
+                    },
+                ) {
+                    Text("复制报告")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            CrashDiagnostics.clear(context)
+                            crashReportText = CrashDiagnostics.buildReport(context)
+                        },
+                    ) {
+                        Text("清空", color = MaterialTheme.colorScheme.error)
+                    }
+                    TextButton(onClick = { crashReportText = null }) {
+                        Text("关闭")
+                    }
+                }
+            },
+        )
     }
 
     if (showLogsDialog) {
