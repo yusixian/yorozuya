@@ -283,7 +283,11 @@ class AudioRecordingService : Service() {
     ): String? {
         val container = (application as YorozuyaApplication).container
         val modelDir = container.speechModelManager.modelDir(spec.id)
-        val vadPath = container.speechModelManager.resolveVadModelPath()
+        val vadPath = if (spec.requiresVad) {
+            container.speechModelManager.ensureVadInstalled()
+        } else {
+            null
+        }
         CrashDiagnostics.breadcrumb("live_init: model=${spec.id} kind=${spec.kind} vad=${vadPath != null}")
 
         val session = runCatching {
