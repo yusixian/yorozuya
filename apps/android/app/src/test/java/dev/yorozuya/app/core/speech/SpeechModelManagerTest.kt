@@ -20,6 +20,9 @@ class SpeechModelManagerTest {
     fun cleanTranscriptStripsSenseVoiceTags() {
         val raw = "<|ja|><|NEUTRAL|><|Speech|><|withitn|> 明日の10時に来てください。 "
         assertEquals("明日の10時に来てください。", LocalSpeechRecognizerFactory.cleanTranscript(raw))
+
+        val moonshineRaw = "う ち の 中 学 は 5 0 円 の パ ン を 買 う"
+        assertEquals("うちの中学は50円のパンを買う", LocalSpeechRecognizerFactory.cleanTranscript(moonshineRaw))
     }
 
     @Test

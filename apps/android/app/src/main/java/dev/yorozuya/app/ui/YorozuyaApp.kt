@@ -158,6 +158,16 @@ fun YorozuyaApp(
         }
     }
 
+    // 若上次进程异常退出导致记录停留在「录音中」，启动时自动恢复为待解读/错误状态
+    LaunchedEffect(records.size, recState.phase) {
+        if (recState.phase == RecordingPhase.IDLE) {
+            records.filter { it.status == RecordStatus.RECORDING }.forEach { stale ->
+                val targetStatus = if (stale.mediaItems.isNotEmpty()) RecordStatus.PENDING else RecordStatus.ERROR
+                container.repository.updateRecordStatus(stale.id, targetStatus)
+            }
+        }
+    }
+
     val filteredRecords = remember(records, searchQuery, recordFilter) {
         records.filter { rec ->
             val matchesFilter = when (recordFilter) {
