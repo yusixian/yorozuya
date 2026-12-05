@@ -63,9 +63,13 @@ class AnalysisOrchestrator(
             return@withContext Result.failure(IllegalStateException(msg))
         }
 
-        // 多切片音频或 OpenAI 两段式 STT：先逐片转写并缓存 chunkTranscript，再全局流式汇总
+        // 多切片音频、已有端侧实时字幕缓存、或 OpenAI 两段式 STT：直接复用缓存转写或逐片转写，再全局流式汇总
+        val hasCachedLiveTranscript = audioChunks.any {
+            it.chunkStatus == ChunkStatus.DONE && !it.chunkTranscript.isNullOrBlank()
+        }
         if (audioChunks.isNotEmpty() &&
             (audioChunks.size > 1 ||
+                hasCachedLiveTranscript ||
                 (provider.protocol == ProviderProtocol.OPENAI_COMPATIBLE &&
                     provider.audioMode == ProviderAudioMode.OPENAI_STT_TWO_STAGE))
         ) {

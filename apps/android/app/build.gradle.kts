@@ -1,3 +1,4 @@
+import java.net.URI
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -16,6 +17,21 @@ val syncSpecPrompts = tasks.register<Copy>("syncSpecPrompts") {
     into(generatedSpecAssetsDir.map { it.dir("spec") })
 }
 
+val sherpaOnnxAarFile = layout.projectDirectory.file("libs/sherpa-onnx-static-link-onnxruntime-2.0.3.aar").asFile
+val ensureSherpaOnnxAar = tasks.register("ensureSherpaOnnxAar") {
+    description = "Downloads prebuilt sherpa-onnx Android AAR into app/libs if missing."
+    outputs.file(sherpaOnnxAarFile)
+    doLast {
+        if (!sherpaOnnxAarFile.exists() || sherpaOnnxAarFile.length() == 0L) {
+            sherpaOnnxAarFile.parentFile.mkdirs()
+            val url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-static-link-onnxruntime-2.0.3.aar"
+            URI(url).toURL().openStream().use { input ->
+                sherpaOnnxAarFile.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+    }
+}
+
 val gitSha: String = providers.exec {
     commandLine("git", "rev-parse", "--short", "HEAD")
 }.standardOutput.asText.map { it.trim().ifEmpty { "dev" } }.orElse("dev").get()
@@ -28,9 +44,13 @@ android {
         applicationId = "dev.yorozuya.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.1.4"
+        versionCode = 6
+        versionName = "0.1.5"
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
+
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
 
         vectorDrawables {
             useSupportLibrary = true
@@ -75,7 +95,7 @@ kotlin {
 }
 
 tasks.named("preBuild") {
-    dependsOn(syncSpecPrompts)
+    dependsOn(syncSpecPrompts, ensureSherpaOnnxAar)
 }
 
 dependencies {
@@ -104,6 +124,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
     implementation(libs.okhttp.sse)
+    implementation(libs.commons.compress)
+    implementation(files("libs/sherpa-onnx-static-link-onnxruntime-2.0.3.aar"))
 
     debugImplementation(libs.androidx.ui.tooling)
 
