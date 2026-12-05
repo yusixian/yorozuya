@@ -150,3 +150,27 @@ data class CustomPromptPresetEntity(
     val sortOrder: Int,
     val version: Int,
 )
+
+/**
+ * 脱敏后的本地 AI 请求流水日志（严禁存储明文 API Key 与媒体原始 Base64）。
+ */
+@Entity(
+    tableName = "request_logs",
+    indices = [Index("createdAt")],
+)
+data class RequestLogEntity(
+    @PrimaryKey val id: String,
+    val providerName: String,
+    val protocol: String,
+    val operation: String,
+    val endpoint: String,
+    val model: String?,
+    val httpStatus: Int?,
+    val success: Boolean,
+    val latencyMs: Long,
+    val inputTokens: Int?,
+    val outputTokens: Int?,
+    val requestSummary: String,
+    val responseSummary: String,
+    val createdAt: String,
+)
