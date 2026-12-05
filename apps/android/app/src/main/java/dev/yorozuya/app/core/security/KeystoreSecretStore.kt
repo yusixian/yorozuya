@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.nio.charset.StandardCharsets
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -14,12 +15,14 @@ import javax.crypto.spec.GCMParameterSpec
 interface SecretStore {
     fun putSecret(secretRef: String, plaintext: String)
     fun getSecret(secretRef: String): String?
+    fun hasSecret(secretRef: String): Boolean
     fun deleteSecret(secretRef: String)
 }
 
 /**
- * 基于 Android Keystore (AES-256-GCM) 的 BYOK 密钥存储骨架。
+ * 基于 Android Keystore (AES-256-GCM) 的 BYOK 密钥存储。
  * 密文与 IV 以 Base64 存储在应用私有 SharedPreferences 中，明文密钥不落盘。
+ * 当系统恢复或密钥失效导致解密失败（如 AEADBadTagException / KeyStoreException）时优雅返回 null，不崩溃。
  */
 class KeystoreSecretStore(
     context: Context,
@@ -44,13 +47,21 @@ class KeystoreSecretStore(
         val parts = stored.split(PAYLOAD_DELIMITER)
         if (parts.size != 2) return null
 
-        val iv = Base64.decode(parts[0], Base64.NO_WRAP)
-        val ciphertext = Base64.decode(parts[1], Base64.NO_WRAP)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateMasterKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
-        val plaintextBytes = cipher.doFinal(ciphertext)
-        return String(plaintextBytes, StandardCharsets.UTF_8)
+        return try {
+            val iv = Base64.decode(parts[0], Base64.NO_WRAP)
+            val ciphertext = Base64.decode(parts[1], Base64.NO_WRAP)
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateMasterKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
+            val plaintextBytes = cipher.doFinal(ciphertext)
+            String(plaintextBytes, StandardCharsets.UTF_8)
+        } catch (_: GeneralSecurityException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        }
     }
+
+    override fun hasSecret(secretRef: String): Boolean = !prefs.getString(secretRef, null).isNullOrBlank()
 
     override fun deleteSecret(secretRef: String) {
         prefs.edit().remove(secretRef).apply()

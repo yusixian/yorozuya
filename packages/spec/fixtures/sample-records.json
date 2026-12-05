@@ -3,6 +3,7 @@
     "id": "0196a1b2-3c4d-7000-8a11-000000000001",
     "toolType": "vision",
     "title": "令和8年度 住民税第1期纳付书",
+    "status": "ready",
     "promptPresetId": "official-doc-bill",
     "tags": [
       "役所",
@@ -21,9 +22,12 @@
         "chunkIndex": null,
         "width": 1440,
         "height": 1920,
-        "capturedAt": "2026-06-12T03:15:00Z"
+        "capturedAt": "2026-06-12T03:15:00Z",
+        "chunkStatus": null,
+        "chunkTranscript": null
       }
     ],
+    "marks": [],
     "analyses": [
       {
         "id": "0196a1b2-3c4d-7002-8a11-000000000003",
@@ -67,6 +71,7 @@
     "id": "0196a2c4-5e6f-7000-8b22-000000000010",
     "toolType": "audio",
     "title": "内科诊所复诊医嘱与药局说明",
+    "status": "ready",
     "promptPresetId": "medical-rx-guide",
     "tags": [
       "医院",
@@ -84,7 +89,9 @@
         "chunkIndex": 0,
         "width": null,
         "height": null,
-        "capturedAt": "2026-06-15T06:20:00Z"
+        "capturedAt": "2026-06-15T06:20:00Z",
+        "chunkStatus": "done",
+        "chunkTranscript": "医生说明急性上呼吸道感染，开具化痰药与退热镇痛药。"
       },
       {
         "id": "0196a2c4-5e6f-7002-8b22-000000000012",
@@ -97,7 +104,17 @@
         "chunkIndex": 1,
         "width": null,
         "height": null,
-        "capturedAt": "2026-06-15T06:23:00Z"
+        "capturedAt": "2026-06-15T06:23:00Z",
+        "chunkStatus": "done",
+        "chunkTranscript": "药剂师嘱咐三日后高烧不退需携带お薬手帳复诊。"
+      }
+    ],
+    "marks": [
+      {
+        "id": "0196a2c4-5e6f-7009-8b22-000000000019",
+        "offsetMs": 128000,
+        "label": "退热药顿服间隔说明",
+        "createdAt": "2026-06-15T06:22:08Z"
       }
     ],
     "analyses": [

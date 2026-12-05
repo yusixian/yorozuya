@@ -1,0 +1,63 @@
+package dev.yorozuya.app.core.data.prefs
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+enum class UiDensity(val label: String) {
+    COMPACT("高密"),
+    MEDIUM("适中"),
+    COMFORTABLE("宽松"),
+}
+
+data class UserPreferences(
+    val darkTheme: Boolean = true,
+    val density: UiDensity = UiDensity.COMPACT,
+    val fontScale: Float = 1.0f,
+    val highResSmallText: Boolean = false,
+)
+
+private val Context.yorozuyaPrefsDataStore by preferencesDataStore(name = "yorozuya_user_prefs")
+
+class UserPreferencesRepository(
+    private val context: Context,
+) {
+    val preferencesFlow: Flow<UserPreferences> = context.yorozuyaPrefsDataStore.data.map { prefs ->
+        val densityName = prefs[KEY_DENSITY] ?: UiDensity.COMPACT.name
+        val density = UiDensity.entries.firstOrNull { it.name == densityName } ?: UiDensity.COMPACT
+        UserPreferences(
+            darkTheme = prefs[KEY_DARK_THEME] ?: true,
+            density = density,
+            fontScale = (prefs[KEY_FONT_SCALE] ?: 1.0f).coerceIn(0.9f, 1.3f),
+            highResSmallText = prefs[KEY_HIGH_RES_SMALL_TEXT] ?: false,
+        )
+    }
+
+    suspend fun setDarkTheme(darkTheme: Boolean) {
+        context.yorozuyaPrefsDataStore.edit { it[KEY_DARK_THEME] = darkTheme }
+    }
+
+    suspend fun setDensity(density: UiDensity) {
+        context.yorozuyaPrefsDataStore.edit { it[KEY_DENSITY] = density.name }
+    }
+
+    suspend fun setFontScale(scale: Float) {
+        context.yorozuyaPrefsDataStore.edit { it[KEY_FONT_SCALE] = scale.coerceIn(0.9f, 1.3f) }
+    }
+
+    suspend fun setHighResSmallText(enabled: Boolean) {
+        context.yorozuyaPrefsDataStore.edit { it[KEY_HIGH_RES_SMALL_TEXT] = enabled }
+    }
+
+    private companion object {
+        val KEY_DARK_THEME = booleanPreferencesKey("dark_theme")
+        val KEY_DENSITY = stringPreferencesKey("ui_density")
+        val KEY_FONT_SCALE = floatPreferencesKey("font_scale")
+        val KEY_HIGH_RES_SMALL_TEXT = booleanPreferencesKey("high_res_small_text")
+    }
+}

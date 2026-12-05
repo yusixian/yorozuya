@@ -1,0 +1,107 @@
+package dev.yorozuya.app.core.data.db
+
+import androidx.room.Dao
+import androidx.room.Embedded
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Relation
+import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
+
+data class CaptureRecordWithDetails(
+    @Embedded val record: CaptureRecordEntity,
+    @Relation(parentColumn = "id", entityColumn = "recordId")
+    val mediaItems: List<MediaItemEntity>,
+    @Relation(parentColumn = "id", entityColumn = "recordId")
+    val marks: List<RecordMarkEntity>,
+    @Relation(parentColumn = "id", entityColumn = "recordId")
+    val analyses: List<AnalysisResultEntity>,
+    @Relation(parentColumn = "id", entityColumn = "recordId")
+    val followUps: List<FollowUpMessageEntity>,
+)
+
+@Dao
+interface CaptureRecordDao {
+    @Transaction
+    @Query("SELECT * FROM capture_records WHERE deletedAt IS NULL ORDER BY updatedAt DESC")
+    fun observeAllActive(): Flow<List<CaptureRecordWithDetails>>
+
+    @Transaction
+    @Query("SELECT * FROM capture_records WHERE id = :recordId AND deletedAt IS NULL LIMIT 1")
+    fun observeById(recordId: String): Flow<CaptureRecordWithDetails?>
+
+    @Transaction
+    @Query("SELECT * FROM capture_records WHERE id = :recordId AND deletedAt IS NULL LIMIT 1")
+    suspend fun getById(recordId: String): CaptureRecordWithDetails?
+
+    @Transaction
+    @Query("SELECT * FROM capture_records WHERE deletedAt IS NULL AND status IN ('pending', 'partial_error', 'error')")
+    suspend fun getRetryableRecords(): List<CaptureRecordWithDetails>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRecord(record: CaptureRecordEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMediaItems(items: List<MediaItemEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMediaItem(item: MediaItemEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMark(mark: RecordMarkEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAnalysis(analysis: AnalysisResultEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertFollowUp(followUp: FollowUpMessageEntity)
+
+    @Query("UPDATE capture_records SET status = :status, updatedAt = :updatedAt WHERE id = :recordId")
+    suspend fun updateStatus(recordId: String, status: String, updatedAt: String)
+
+    @Query("UPDATE capture_records SET title = :title, updatedAt = :updatedAt WHERE id = :recordId")
+    suspend fun updateTitle(recordId: String, title: String, updatedAt: String)
+
+    @Query("UPDATE capture_records SET deletedAt = :deletedAt, updatedAt = :deletedAt WHERE id = :recordId")
+    suspend fun softDelete(recordId: String, deletedAt: String)
+
+    @Query("UPDATE media_items SET chunkStatus = :status, chunkTranscript = :transcript WHERE id = :mediaId")
+    suspend fun updateChunkResult(mediaId: String, status: String, transcript: String?)
+}
+
+@Dao
+interface ProviderProfileDao {
+    @Query("SELECT * FROM provider_profiles ORDER BY isDefault DESC, updatedAt DESC")
+    fun observeAll(): Flow<List<ProviderProfileEntity>>
+
+    @Query("SELECT * FROM provider_profiles ORDER BY isDefault DESC, updatedAt DESC")
+    suspend fun getAll(): List<ProviderProfileEntity>
+
+    @Query("SELECT * FROM provider_profiles WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): ProviderProfileEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(profile: ProviderProfileEntity)
+
+    @Query("UPDATE provider_profiles SET isDefault = 0")
+    suspend fun clearDefault()
+
+    @Query("UPDATE provider_profiles SET isDefault = 1, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun markDefault(id: String, updatedAt: String)
+
+    @Query("DELETE FROM provider_profiles WHERE id = :id")
+    suspend fun deleteById(id: String)
+}
+
+@Dao
+interface CustomPromptPresetDao {
+    @Query("SELECT * FROM custom_prompt_presets ORDER BY sortOrder ASC")
+    fun observeAll(): Flow<List<CustomPromptPresetEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(preset: CustomPromptPresetEntity)
+
+    @Query("DELETE FROM custom_prompt_presets WHERE id = :id")
+    suspend fun deleteById(id: String)
+}

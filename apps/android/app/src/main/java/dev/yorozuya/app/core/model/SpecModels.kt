@@ -16,6 +16,8 @@ data class ProviderProfile(
     val defaultModel: String,
     val secretRef: String,
     val capabilities: ProviderCapabilities,
+    val audioMode: ProviderAudioMode = ProviderAudioMode.OPENAI_INPUT_AUDIO,
+    val sttModel: String? = null,
     val extraHeaders: Map<String, String> = emptyMap(),
     val isDefault: Boolean = false,
     val createdAt: String,
@@ -32,10 +34,23 @@ enum class ProviderProtocol {
 }
 
 @Serializable
+enum class ProviderAudioMode {
+    @SerialName("native_inline")
+    NATIVE_INLINE,
+
+    @SerialName("openai_input_audio")
+    OPENAI_INPUT_AUDIO,
+
+    @SerialName("openai_stt_two_stage")
+    OPENAI_STT_TWO_STAGE,
+}
+
+@Serializable
 data class ProviderCapabilities(
     val vision: Boolean,
     val audio: Boolean,
     val streaming: Boolean,
+    val stt: Boolean = false,
 )
 
 /**
@@ -107,15 +122,38 @@ data class CaptureRecord(
     val id: String,
     val toolType: RecordToolType,
     val title: String,
+    val status: RecordStatus = RecordStatus.PENDING,
     val promptPresetId: String? = null,
     val tags: List<String> = emptyList(),
     val mediaItems: List<MediaItem> = emptyList(),
+    val marks: List<RecordMark> = emptyList(),
     val analyses: List<AnalysisResult> = emptyList(),
     val followUps: List<FollowUpMessage> = emptyList(),
     val createdAt: String,
     val updatedAt: String,
     val deletedAt: String? = null,
 )
+
+@Serializable
+enum class RecordStatus {
+    @SerialName("recording")
+    RECORDING,
+
+    @SerialName("pending")
+    PENDING,
+
+    @SerialName("processing")
+    PROCESSING,
+
+    @SerialName("ready")
+    READY,
+
+    @SerialName("partial_error")
+    PARTIAL_ERROR,
+
+    @SerialName("error")
+    ERROR,
+}
 
 @Serializable
 enum class RecordToolType {
@@ -142,7 +180,24 @@ data class MediaItem(
     val width: Int? = null,
     val height: Int? = null,
     val capturedAt: String,
+    val chunkStatus: ChunkStatus? = null,
+    val chunkTranscript: String? = null,
 )
+
+@Serializable
+enum class ChunkStatus {
+    @SerialName("saved")
+    SAVED,
+
+    @SerialName("processing")
+    PROCESSING,
+
+    @SerialName("done")
+    DONE,
+
+    @SerialName("failed")
+    FAILED,
+}
 
 @Serializable
 enum class MediaKind {
@@ -152,6 +207,14 @@ enum class MediaKind {
     @SerialName("image")
     IMAGE,
 }
+
+@Serializable
+data class RecordMark(
+    val id: String,
+    val offsetMs: Long,
+    val label: String? = null,
+    val createdAt: String,
+)
 
 @Serializable
 data class AnalysisResult(
