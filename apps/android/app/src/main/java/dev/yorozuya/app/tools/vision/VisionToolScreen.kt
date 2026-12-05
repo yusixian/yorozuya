@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,19 +30,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.HomeWork
+import androidx.compose.material.icons.outlined.MedicalServices
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.RestaurantMenu
 import androidx.compose.material.icons.outlined.Save
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -58,9 +58,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
@@ -71,11 +75,22 @@ import dev.yorozuya.app.core.model.RecordStatus
 import dev.yorozuya.app.core.model.RecordToolType
 import dev.yorozuya.app.core.model.ToolKind
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
-import dev.yorozuya.app.core.theme.LocalYorozuyaSpacing
 import dev.yorozuya.app.core.util.TimeUtil
 import dev.yorozuya.app.core.util.UuidV7
+import dev.yorozuya.app.ui.components.YorozuyaGhostButton
+import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
+import dev.yorozuya.app.ui.components.YorozuyaSectionLabel
+import dev.yorozuya.app.ui.components.YorozuyaTextField
 import kotlinx.coroutines.launch
 import java.io.File
+
+private fun presetIconFor(preset: PromptPreset): ImageVector = when {
+    preset.id.contains("medical") || preset.title.contains("医嘱") -> Icons.Outlined.MedicalServices
+    preset.id.contains("housing") || preset.title.contains("租房") -> Icons.Outlined.HomeWork
+    preset.id.contains("menu") || preset.title.contains("菜单") -> Icons.Outlined.RestaurantMenu
+    preset.id.contains("official") || preset.title.contains("公文") -> Icons.Outlined.Description
+    else -> Icons.Outlined.AutoAwesome
+}
 
 @Composable
 fun VisionToolScreen(
@@ -91,7 +106,6 @@ fun VisionToolScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val spacing = LocalYorozuyaSpacing.current
     val extColors = LocalYorozuyaColors.current
     val scope = rememberCoroutineScope()
 
@@ -114,6 +128,7 @@ fun VisionToolScreen(
     var selectedProviderId by remember(providers) {
         mutableStateOf(providers.firstOrNull { it.isDefault }?.id ?: providers.firstOrNull()?.id)
     }
+    var providerMenuExpanded by remember { mutableStateOf(false) }
     var titleInput by remember { mutableStateOf("") }
     var userNote by remember { mutableStateOf("") }
     var statusMessage by remember { mutableStateOf<String?>(null) }
@@ -135,6 +150,7 @@ fun VisionToolScreen(
         val captured = pendingCameraUri
         if (success && captured != null) {
             selectedUris = (selectedUris + captured).take(ImagePreprocessor.MAX_IMAGES_PER_RECORD)
+            activePreviewIdx = selectedUris.lastIndex.coerceAtLeast(0)
         }
         pendingCameraUri = null
     }
@@ -153,8 +169,16 @@ fun VisionToolScreen(
         if (granted) {
             launchCameraCapture()
         } else {
-            statusMessage = "未授予相机权限，可使用「相册多选」导入图片"
+            statusMessage = "未授予相机权限，可使用「相册」导入图片"
         }
+    }
+
+    fun requestCamera() {
+        val hasPerm = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasPerm) launchCameraCapture() else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
     val galleryPickerLauncher = rememberLauncherForActivityResult(
@@ -162,7 +186,14 @@ fun VisionToolScreen(
     ) { uris ->
         if (uris.isNotEmpty()) {
             selectedUris = (selectedUris + uris).distinct().take(ImagePreprocessor.MAX_IMAGES_PER_RECORD)
+            activePreviewIdx = selectedUris.lastIndex.coerceAtLeast(0)
         }
+    }
+
+    fun requestGallery() {
+        galleryPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+        )
     }
 
     fun submit(analyzeNow: Boolean) {
@@ -207,64 +238,26 @@ fun VisionToolScreen(
         }
     }
 
-    val captureActionRow: @Composable () -> Unit = {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Button(
-                enabled = !isBusy && selectedUris.size < ImagePreprocessor.MAX_IMAGES_PER_RECORD,
-                onClick = {
-                    val hasPerm = ContextCompat.checkSelfPermission(
-                        context,
-                        Manifest.permission.CAMERA,
-                    ) == PackageManager.PERMISSION_GRANTED
-                    if (hasPerm) launchCameraCapture() else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 48.dp),
-            ) {
-                Icon(Icons.Outlined.PhotoCamera, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text(if (selectedUris.isEmpty()) "相机连拍" else "继续加拍")
-            }
-            OutlinedButton(
-                enabled = !isBusy && selectedUris.size < ImagePreprocessor.MAX_IMAGES_PER_RECORD,
-                onClick = {
-                    galleryPickerLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                    )
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 48.dp),
-            ) {
-                Icon(Icons.Outlined.PhotoLibrary, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text("相册多选")
-            }
-        }
-    }
-
-    val thumbnailStrip: @Composable () -> Unit = {
+    // 胶片缩略图条 + 末尾内嵌「加拍」「相册」方块（1:1 对齐 fold-v2-camera .strip）
+    val filmstrip: @Composable () -> Unit = {
         val safeIdx = activePreviewIdx.coerceIn(0, (selectedUris.lastIndex).coerceAtLeast(0))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             selectedUris.forEachIndexed { idx, uri ->
                 val isCurrent = idx == safeIdx
                 Box(
                     modifier = Modifier
-                        .size(72.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(11.dp))
                         .border(
-                            width = if (isCurrent) 2.dp else 1.dp,
+                            width = if (isCurrent) 1.5.dp else 1.dp,
                             color = if (isCurrent) extColors.brandWarm else extColors.hairline,
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(11.dp),
                         )
                         .clickable { activePreviewIdx = idx },
                 ) {
@@ -272,139 +265,257 @@ fun VisionToolScreen(
                         model = uri,
                         contentDescription = "已选图片 ${idx + 1}",
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(10.dp)),
+                        modifier = Modifier.fillMaxSize(),
                     )
                     IconButton(
                         onClick = { selectedUris = selectedUris.filterIndexed { i, _ -> i != idx } },
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .size(28.dp)
-                            .background(Color.Black.copy(alpha = 0.65f), CircleShape),
+                            .padding(2.dp)
+                            .size(22.dp)
+                            .background(Color.Black.copy(alpha = 0.68f), CircleShape),
                     ) {
                         Icon(
                             Icons.Outlined.Close,
                             contentDescription = "移除图片",
                             tint = Color.White,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(13.dp),
                         )
                     }
                 }
             }
-        }
-    }
 
-    val configSectionContent: @Composable () -> Unit = {
-        // 场景 Prompt 预设选择
-        Text("选择解读场景", style = MaterialTheme.typography.titleSmall)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            visionPresets.forEach { preset ->
-                FilterChip(
-                    selected = selectedPresetId == preset.id,
-                    onClick = { selectedPresetId = preset.id },
-                    label = { Text(preset.title) },
-                    modifier = Modifier.defaultMinSize(minHeight = 44.dp),
-                )
-            }
-        }
-
-        // 可选选择 Provider（多源切换）
-        if (providers.isNotEmpty()) {
-            Text("模型提供商", style = MaterialTheme.typography.titleSmall)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                providers.forEach { p ->
-                    FilterChip(
-                        selected = selectedProviderId == p.id,
-                        onClick = { selectedProviderId = p.id },
-                        label = { Text("${p.name} · ${p.defaultModel}") },
-                        modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+            if (!isBusy && selectedUris.size < ImagePreprocessor.MAX_IMAGES_PER_RECORD) {
+                Column(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .border(1.dp, extColors.hairline.copy(alpha = if (extColors.isDark) 0.16f else 1f), RoundedCornerShape(11.dp))
+                        .clickable { requestCamera() },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        Icons.Outlined.PhotoCamera,
+                        contentDescription = "加拍",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = if (selectedUris.isEmpty()) "拍照" else "加拍",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .border(1.dp, extColors.hairline.copy(alpha = if (extColors.isDark) 0.16f else 1f), RoundedCornerShape(11.dp))
+                        .clickable { requestGallery() },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        Icons.Outlined.PhotoLibrary,
+                        contentDescription = "相册",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "相册",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
         }
+    }
 
-        OutlinedTextField(
-            value = titleInput,
-            onValueChange = { titleInput = it },
-            label = { Text("记录标题（可选，留空自动命名）") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        OutlinedTextField(
-            value = userNote,
-            onValueChange = { userNote = it },
-            label = { Text("补充提问或关注点（可选，例如：这张需要邮寄回执吗？）") },
-            minLines = 2,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        statusMessage?.let { msg ->
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
-                color = extColors.highlightSurface,
-            ) {
-                Text(
-                    text = msg,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = extColors.brandWarm,
-                    modifier = Modifier.padding(10.dp),
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            OutlinedButton(
-                enabled = !isBusy && selectedUris.isNotEmpty(),
-                onClick = { submit(analyzeNow = false) },
-                modifier = Modifier
-                    .weight(0.85f)
-                    .defaultMinSize(minHeight = 52.dp),
-            ) {
-                Icon(Icons.Outlined.Save, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text("仅保存")
-            }
-            Button(
-                enabled = !isBusy && selectedUris.isNotEmpty(),
-                onClick = { submit(analyzeNow = true) },
-                modifier = Modifier
-                    .weight(1.35f)
-                    .defaultMinSize(minHeight = 52.dp),
-            ) {
-                Icon(Icons.Outlined.AutoAwesome, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text("发送给小海獭深度解读")
+    // 2 列场景预设卡片网格（象牙白选中态，1:1 对齐 fold-v2-camera .preset-grid）
+    val presetGrid: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            YorozuyaSectionLabel(text = "解读场景预设")
+            visionPresets.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    pair.forEach { preset ->
+                        val active = selectedPresetId == preset.id
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (active) MaterialTheme.colorScheme.primary else extColors.cardSurface,
+                                )
+                                .border(
+                                    1.dp,
+                                    if (active) MaterialTheme.colorScheme.primary else extColors.hairline,
+                                    RoundedCornerShape(12.dp),
+                                )
+                                .clickable { selectedPresetId = preset.id }
+                                .padding(horizontal = 11.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            Icon(
+                                imageVector = presetIconFor(preset),
+                                contentDescription = null,
+                                tint = if (active) MaterialTheme.colorScheme.onPrimary else extColors.brandWarm,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = preset.title,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
             }
         }
     }
 
+    val rightConfigBody: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            presetGrid()
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                YorozuyaSectionLabel(text = "补充提问（可选）")
+                YorozuyaTextField(
+                    value = userNote,
+                    onValueChange = { userNote = it },
+                    placeholder = "例如：这张需要邮寄回执吗？便利店能直接刷卡吗？",
+                    singleLine = false,
+                    minHeight = 76.dp,
+                    cornerRadius = 12.dp,
+                )
+            }
+
+            if (providers.isNotEmpty()) {
+                val activeProvider = providers.firstOrNull { it.id == selectedProviderId } ?: providers.first()
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    YorozuyaSectionLabel(text = "接口与模型")
+                    Box {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(extColors.inputSurface)
+                                .border(1.dp, extColors.hairline, RoundedCornerShape(12.dp))
+                                .clickable { providerMenuExpanded = true }
+                                .padding(horizontal = 12.dp, vertical = 11.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = activeProvider.name,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = activeProvider.defaultModel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Icon(
+                                    Icons.Outlined.ChevronRight,
+                                    contentDescription = "切换接口",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = providerMenuExpanded,
+                            onDismissRequest = { providerMenuExpanded = false },
+                        ) {
+                            providers.forEach { p ->
+                                DropdownMenuItem(
+                                    text = { Text("${p.name} · ${p.defaultModel}") },
+                                    onClick = {
+                                        selectedProviderId = p.id
+                                        providerMenuExpanded = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            statusMessage?.let { msg ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = extColors.highlightSurface,
+                    border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.3f)),
+                ) {
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extColors.brandWarm,
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    val ctaStack: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            YorozuyaIvoryButton(
+                text = "发送给小海獭深度解读",
+                icon = Icons.Outlined.AutoAwesome,
+                enabled = !isBusy && selectedUris.isNotEmpty(),
+                pill = false,
+                height = 48.dp,
+                onClick = { submit(analyzeNow = true) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            YorozuyaGhostButton(
+                text = "仅保存本地，稍后解读",
+                icon = Icons.Outlined.Save,
+                enabled = !isBusy && selectedUris.isNotEmpty(),
+                height = 40.dp,
+                cornerRadius = 11.dp,
+                textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                onClick = { submit(analyzeNow = false) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        if (selectedUris.isNotEmpty() && maxWidth >= 560.dp) {
-            // 折叠屏宽屏多图确认双栏（对齐 fold-v2-camera：左沉浸大预览 + 胶片条，右场景与深度解读控制）
-            val safeIdx = activePreviewIdx.coerceIn(0, selectedUris.lastIndex)
+        if (maxWidth >= 540.dp) {
+            // 1:1 对齐 fold-v2-camera：左 54% 沉浸文档舞台 + 右 46% 确认操作面板
             Row(modifier = Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
-                        .weight(1.08f)
+                        .weight(0.54f)
                         .fillMaxHeight()
-                        .padding(spacing.screenPadding),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .background(if (extColors.isDark) Color(0xFF110F0D) else Color(0xFFF0EAE0))
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -412,11 +523,16 @@ fun VisionToolScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "已选 ${selectedUris.size} 页 · 合并深度解读",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = if (selectedUris.isEmpty()) "拍照 / 导入多页文档（最多 8 页）" else "已选 ${selectedUris.size} 页 · 合并深度解读",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         if (highResSmallText) {
-                            Text("高清小字已开", style = MaterialTheme.typography.labelSmall, color = extColors.brandWarm)
+                            Text(
+                                text = "高清小字已开",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = extColors.brandWarm,
+                            )
                         }
                     }
 
@@ -424,8 +540,139 @@ fun VisionToolScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(extColors.cardSurface)
+                            .border(1.dp, extColors.hairline, RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (selectedUris.isEmpty()) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.padding(24.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(54.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(extColors.brandWarm.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.PhotoCamera,
+                                        contentDescription = null,
+                                        tint = extColors.brandWarm,
+                                        modifier = Modifier.size(26.dp),
+                                    )
+                                }
+                                Text(
+                                    text = "拍摄公文、账单、药袋或菜单",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "支持多页连拍合并解读，自动校正方向与清晰压缩",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    YorozuyaIvoryButton(
+                                        text = "相机连拍",
+                                        icon = Icons.Outlined.PhotoCamera,
+                                        height = 38.dp,
+                                        onClick = { requestCamera() },
+                                    )
+                                    YorozuyaGhostButton(
+                                        text = "相册多选",
+                                        icon = Icons.Outlined.PhotoLibrary,
+                                        height = 38.dp,
+                                        cornerRadius = 999.dp,
+                                        onClick = { requestGallery() },
+                                    )
+                                }
+                            }
+                        } else {
+                            val safeIdx = activePreviewIdx.coerceIn(0, selectedUris.lastIndex)
+                            AsyncImage(
+                                model = selectedUris[safeIdx],
+                                contentDescription = "当前预览第 ${safeIdx + 1} 页",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = Color(0xD6141210),
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(12.dp),
+                            ) {
+                                Text(
+                                    text = "第 ${safeIdx + 1} / ${selectedUris.size} 页",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFEFE9DE),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    filmstrip()
+                }
+
+                VerticalDivider(color = extColors.hairline)
+
+                Column(
+                    modifier = Modifier
+                        .weight(0.46f)
+                        .fillMaxHeight()
+                        .background(extColors.detailCanvas)
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        rightConfigBody()
+                        Spacer(Modifier.height(14.dp))
+                    }
+                    ctaStack()
+                }
+            }
+        } else {
+            // 手机 / 外屏单栏
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(extColors.detailCanvas)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (selectedUris.isEmpty()) "图文解读" else "已选 ${selectedUris.size} 页 · 合并深度解读",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    )
+                    if (highResSmallText) {
+                        Text("高清小字已开", style = MaterialTheme.typography.labelSmall, color = extColors.brandWarm)
+                    }
+                }
+
+                if (selectedUris.isNotEmpty()) {
+                    val safeIdx = activePreviewIdx.coerceIn(0, selectedUris.lastIndex)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(220.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.surface)
+                            .background(extColors.cardSurface)
                             .border(1.dp, extColors.hairline, RoundedCornerShape(14.dp)),
                     ) {
                         AsyncImage(
@@ -436,7 +683,7 @@ fun VisionToolScreen(
                         )
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = Color.Black.copy(alpha = 0.68f),
+                            color = Color(0xD6141210),
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .padding(10.dp),
@@ -444,123 +691,17 @@ fun VisionToolScreen(
                             Text(
                                 text = "第 ${safeIdx + 1} / ${selectedUris.size} 页",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
+                                color = Color(0xFFEFE9DE),
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             )
                         }
                     }
-
-                    thumbnailStrip()
-                    captureActionRow()
                 }
 
-                VerticalDivider(color = extColors.hairline)
-
-                Column(
-                    modifier = Modifier
-                        .weight(0.92f)
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
-                        .padding(spacing.screenPadding),
-                    verticalArrangement = Arrangement.spacedBy(spacing.itemGap),
-                ) {
-                    Text(
-                        text = "图文解读配置",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                        text = "最多 8 张，自动方向校正并智能压缩",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    configSectionContent()
-                    Spacer(Modifier.height(16.dp))
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(spacing.screenPadding),
-                verticalArrangement = Arrangement.spacedBy(spacing.itemGap),
-            ) {
-                Text(
-                    text = "图文解读",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Text(
-                    text = "最多 8 张，自动校正压缩",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                captureActionRow()
-
-                if (selectedUris.isNotEmpty()) {
-                    val safeIdx = activePreviewIdx.coerceIn(0, selectedUris.lastIndex)
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, extColors.hairline),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(spacing.cardPadding),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "已选 ${selectedUris.size} 页 · 合并深度解读",
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
-                                if (highResSmallText) {
-                                    Text("高清小字已开", style = MaterialTheme.typography.labelSmall, color = extColors.brandWarm)
-                                }
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(220.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
-                            ) {
-                                AsyncImage(
-                                    model = selectedUris[safeIdx],
-                                    contentDescription = "当前预览第 ${safeIdx + 1} 页",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = Color.Black.copy(alpha = 0.68f),
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(10.dp),
-                                ) {
-                                    Text(
-                                        text = "第 ${safeIdx + 1} / ${selectedUris.size} 页",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    )
-                                }
-                            }
-
-                            thumbnailStrip()
-                        }
-                    }
-                }
-
-                configSectionContent()
-
-                Spacer(Modifier.height(24.dp))
+                filmstrip()
+                rightConfigBody()
+                ctaStack()
+                Spacer(Modifier.height(16.dp))
             }
         }
     }
