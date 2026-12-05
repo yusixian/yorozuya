@@ -54,22 +54,22 @@
 
 ### M2 · OpenAI 兼容 + Gemini 原生流式引擎 & 多图图文解读闭环
 
-- [ ] 完整实现 `OpenAiCompatibleClient`：
-  - [ ] `GET /v1/models` 模型列表拉取与连通性测活
-  - [ ] `POST /v1/chat/completions`（`stream: true`）多图 `image_url`（Base64）、多轮 `history` 追问与 SSE 流式增量解析
-  - [ ] 支持 `input_audio` 直传与 `/v1/audio/transcriptions` + Chat 两段式音频管线
-- [ ] 完整实现 `GeminiNativeClient`：
-  - [ ] 模型列表/连通性测活
-  - [ ] `streamGenerateContent?alt=sse` 多图/音频 `inlineData`、多轮追问与 SSE 解析
-- [ ] 实现 `tools/vision` 多图图文闭环：
-  - [ ] 相机连拍 + 系统相册多选（2~8 张独立 `MediaItem`，UUIDv7 + SHA-256 落盘）
-  - [ ] Android `ACTION_SEND` / `ACTION_SEND_MULTIPLE` Share Intent 接管
-  - [ ] 端侧 EXIF 方向修正 + 智能压缩（默认 2048px JPEG 85%，小字高清档 2560px）
-  - [ ] 仅保存 / 立即解读、流式 Markdown 渲染（置顶 `## 核心结论与行动项` 高亮卡片）、多轮追问
-  - [ ] 支持一键切换备用 Provider 重跑、换 Prompt 预设重跑、临时补充提问及系统 Share Sheet 导出
-  - [ ] 折叠屏 Medium / Expanded 下支持原图翻页缩放与解读结论左右对照
-- [ ] 编写 MockWebServer 集成测试：覆盖 OpenAI 兼容 & Gemini 原生流式输出、断网/超时/502 保留原图、切源重跑与多轮追问
-- [ ] **验收**：`./gradlew testDebugUnitTest assembleDebug` 全绿；模拟器实测多图导入、Mock 流式解读、对照视图、追问与失败重试
+- [x] 完整实现 `OpenAiCompatibleClient`：
+  - [x] `GET /v1/models` 模型列表拉取与连通性测活
+  - [x] `POST /v1/chat/completions`（`stream: true`）多图 `image_url`（Base64）、多轮 `history` 追问与 SSE 流式增量解析
+  - [x] 支持 `input_audio` 直传与 `/v1/audio/transcriptions` + Chat 两段式音频管线
+- [x] 完整实现 `GeminiNativeClient`：
+  - [x] 模型列表/连通性测活
+  - [x] `streamGenerateContent?alt=sse` 多图/音频 `inlineData`、多轮追问与 SSE 解析
+- [x] 实现 `tools/vision` 多图图文闭环：
+  - [x] 相机连拍 + 系统相册多选（2~8 张独立 `MediaItem`，UUIDv7 + SHA-256 落盘）
+  - [x] Android `ACTION_SEND` / `ACTION_SEND_MULTIPLE` Share Intent 接管
+  - [x] 端侧 EXIF 方向修正 + 智能压缩（默认 2048px JPEG 85%，小字高清档 2560px）
+  - [x] 仅保存 / 立即解读、流式 Markdown 渲染（置顶 `## 核心结论与行动项` 高亮卡片）、多轮追问
+  - [x] 支持一键切换备用 Provider 重跑、换 Prompt 预设重跑、临时补充提问及系统 Share Sheet 导出
+  - [x] 折叠屏 Medium / Expanded 下支持原图翻页缩放与解读结论左右对照
+- [x] 编写 MockWebServer 集成测试：覆盖 OpenAI 兼容 & Gemini 原生流式输出、断网/超时/502 保留原图、切源重跑与多轮追问
+- [x] **验收**：`./gradlew testDebugUnitTest assembleDebug` 全绿；模拟器实测多图导入、Mock 流式解读、对照视图、追问与失败重试
 
 ### M3 · 后台长时稳录闭环 + Tabletop 半折态
 

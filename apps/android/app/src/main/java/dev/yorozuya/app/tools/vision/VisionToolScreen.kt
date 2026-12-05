@@ -1,52 +1,403 @@
 package dev.yorozuya.app.tools.vision
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import coil.compose.AsyncImage
+import dev.yorozuya.app.core.model.CaptureRecord
+import dev.yorozuya.app.core.model.PromptPreset
+import dev.yorozuya.app.core.model.ProviderProfile
+import dev.yorozuya.app.core.model.RecordStatus
+import dev.yorozuya.app.core.model.RecordToolType
+import dev.yorozuya.app.core.model.ToolKind
+import dev.yorozuya.app.core.theme.LocalYorozuyaColors
+import dev.yorozuya.app.core.theme.LocalYorozuyaSpacing
+import dev.yorozuya.app.core.util.TimeUtil
+import dev.yorozuya.app.core.util.UuidV7
+import kotlinx.coroutines.launch
+import java.io.File
 
 @Composable
 fun VisionToolScreen(
+    presets: List<PromptPreset> = emptyList(),
+    providers: List<ProviderProfile> = emptyList(),
+    highResSmallText: Boolean = false,
+    incomingSharedUris: List<Uri> = emptyList(),
+    onConsumeSharedUris: () -> Unit = {},
+    imagePreprocessor: ImagePreprocessor? = null,
+    onSaveRecord: suspend (CaptureRecord, PromptPreset, String, ProviderProfile?, Boolean) -> Unit = { _, _, _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val spacing = LocalYorozuyaSpacing.current
+    val extColors = LocalYorozuyaColors.current
+    val scope = rememberCoroutineScope()
+
+    val visionPresets = remember(presets) {
+        presets.filter { ToolKind.VISION in it.supportedTools }.ifEmpty { presets }
+    }
+
+    var selectedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var selectedPresetId by remember(visionPresets) {
+        mutableStateOf(visionPresets.firstOrNull()?.id)
+    }
+    var selectedProviderId by remember(providers) {
+        mutableStateOf(providers.firstOrNull { it.isDefault }?.id ?: providers.firstOrNull()?.id)
+    }
+    var titleInput by remember { mutableStateOf("") }
+    var userNote by remember { mutableStateOf("") }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var isBusy by remember { mutableStateOf(false) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    LaunchedEffect(incomingSharedUris) {
+        if (incomingSharedUris.isNotEmpty()) {
+            selectedUris = (selectedUris + incomingSharedUris)
+                .distinct()
+                .take(ImagePreprocessor.MAX_IMAGES_PER_RECORD)
+            onConsumeSharedUris()
+        }
+    }
+
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture(),
+    ) { success ->
+        val captured = pendingCameraUri
+        if (success && captured != null) {
+            selectedUris = (selectedUris + captured).take(ImagePreprocessor.MAX_IMAGES_PER_RECORD)
+        }
+        pendingCameraUri = null
+    }
+
+    fun launchCameraCapture() {
+        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+        val file = File(dir, "capture_${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        pendingCameraUri = uri
+        takePictureLauncher.launch(uri)
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            statusMessage = "未授予相机权限，可使用「相册多选」导入图片"
+        }
+    }
+
+    val galleryPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(ImagePreprocessor.MAX_IMAGES_PER_RECORD),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            selectedUris = (selectedUris + uris).distinct().take(ImagePreprocessor.MAX_IMAGES_PER_RECORD)
+        }
+    }
+
+    fun submit(analyzeNow: Boolean) {
+        val preprocessor = imagePreprocessor ?: return
+        val preset = visionPresets.firstOrNull { it.id == selectedPresetId } ?: visionPresets.firstOrNull() ?: return
+        if (selectedUris.isEmpty()) {
+            statusMessage = "请先拍照或从相册选择至少 1 张图片"
+            return
+        }
+        scope.launch {
+            isBusy = true
+            statusMessage = "正在校正方向并压缩图片..."
+            val recordId = UuidV7.generate()
+            val mediaItems = preprocessor.importAndCompress(recordId, selectedUris, highResSmallText)
+            if (mediaItems.isEmpty()) {
+                statusMessage = "图片读取失败，请重新选择"
+                isBusy = false
+                return@launch
+            }
+            val now = TimeUtil.nowIsoUtc()
+            val finalTitle = titleInput.trim().ifBlank {
+                "${preset.title}（${mediaItems.size} 张）"
+            }
+            val record = CaptureRecord(
+                id = recordId,
+                toolType = RecordToolType.VISION,
+                title = finalTitle,
+                status = RecordStatus.PENDING,
+                promptPresetId = preset.id,
+                tags = listOf(preset.title),
+                mediaItems = mediaItems,
+                createdAt = now,
+                updatedAt = now,
+            )
+            val provider = providers.firstOrNull { it.id == selectedProviderId }
+            onSaveRecord(record, preset, userNote.trim(), provider, analyzeNow)
+            selectedUris = emptyList()
+            titleInput = ""
+            userNote = ""
+            statusMessage = null
+            isBusy = false
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(spacing.screenPadding),
+        verticalArrangement = Arrangement.spacedBy(spacing.itemGap),
     ) {
         Text(
-            text = "拍照 / 图文解读",
-            style = MaterialTheme.typography.headlineSmall,
+            text = "拍照 / 多图文档解读",
+            style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onBackground,
         )
-        Card(
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surface,
-            ),
+        Text(
+            text = "连拍或相册多选（最多 8 张），端侧自动修正旋转并智能压缩（当前上限 ${if (highResSmallText) "2560px 小字高清" else "2048px"}）。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        // 拍照与相册入口
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            Button(
+                enabled = !isBusy && selectedUris.size < ImagePreprocessor.MAX_IMAGES_PER_RECORD,
+                onClick = {
+                    val hasPerm = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.CAMERA,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (hasPerm) launchCameraCapture() else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp),
             ) {
-                Text(
-                    text = "公文账单 · 药袋说明 · 租房合同 · 餐厅菜单",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = "支持相机连拍、相册导入与系统 Share Intent 直达。Phase 1 骨架就绪，待接入相机与内置 Prompt 预设选择器。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Icon(Icons.Outlined.PhotoCamera, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text("相机连拍")
+            }
+            OutlinedButton(
+                enabled = !isBusy && selectedUris.size < ImagePreprocessor.MAX_IMAGES_PER_RECORD,
+                onClick = {
+                    galleryPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                    )
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp),
+            ) {
+                Icon(Icons.Outlined.PhotoLibrary, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text("相册多选")
+            }
+        }
+
+        // 已选多图缩略图预览栏
+        if (selectedUris.isNotEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, extColors.hairline),
+            ) {
+                Column(
+                    modifier = Modifier.padding(spacing.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "已选图片（${selectedUris.size}/${ImagePreprocessor.MAX_IMAGES_PER_RECORD}）",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        selectedUris.forEachIndexed { idx, uri ->
+                            Box(modifier = Modifier.size(92.dp)) {
+                                AsyncImage(
+                                    model = uri,
+                                    contentDescription = "已选图片 ${idx + 1}",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(10.dp)),
+                                )
+                                IconButton(
+                                    onClick = { selectedUris = selectedUris.filterIndexed { i, _ -> i != idx } },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(28.dp)
+                                        .background(Color.Black.copy(alpha = 0.65f), CircleShape),
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Close,
+                                        contentDescription = "移除图片",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 场景 Prompt 预设选择
+        Text("选择解读场景", style = MaterialTheme.typography.titleSmall)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            visionPresets.forEach { preset ->
+                FilterChip(
+                    selected = selectedPresetId == preset.id,
+                    onClick = { selectedPresetId = preset.id },
+                    label = { Text(preset.title) },
+                    modifier = Modifier.defaultMinSize(minHeight = 44.dp),
                 )
             }
         }
+
+        // 可选选择 Provider（多源切换）
+        if (providers.isNotEmpty()) {
+            Text("模型提供商", style = MaterialTheme.typography.titleSmall)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                providers.forEach { p ->
+                    FilterChip(
+                        selected = selectedProviderId == p.id,
+                        onClick = { selectedProviderId = p.id },
+                        label = { Text("${p.name} · ${p.defaultModel}") },
+                        modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                    )
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = titleInput,
+            onValueChange = { titleInput = it },
+            label = { Text("记录标题（可选，留空自动命名）") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        OutlinedTextField(
+            value = userNote,
+            onValueChange = { userNote = it },
+            label = { Text("补充提问或关注点（可选，例如：我不吃生鱼和内脏）") },
+            minLines = 2,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        statusMessage?.let { msg ->
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                color = extColors.highlightSurface,
+            ) {
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = extColors.brandWarm,
+                    modifier = Modifier.padding(10.dp),
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OutlinedButton(
+                enabled = !isBusy && selectedUris.isNotEmpty(),
+                onClick = { submit(analyzeNow = false) },
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 52.dp),
+            ) {
+                Icon(Icons.Outlined.Save, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text("仅保存（离线）")
+            }
+            Button(
+                enabled = !isBusy && selectedUris.isNotEmpty(),
+                onClick = { submit(analyzeNow = true) },
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 52.dp),
+            ) {
+                Icon(Icons.Outlined.AutoAwesome, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text("立即解读")
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
     }
 }
