@@ -38,6 +38,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -323,10 +324,40 @@ fun RecordDetailPane(
                         ) {
                             Column(
                                 modifier = Modifier.padding(spacing.cardPadding),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text("解读失败，可点右上角重跑或切源", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
+                                Text("解读失败", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
                                 Text(latestAnalysis.errorMessage ?: "未知错误", style = MaterialTheme.typography.bodySmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (activePreset != null) {
+                                        Button(
+                                            enabled = !isRunning,
+                                            onClick = {
+                                                scope.launch {
+                                                    isRunning = true
+                                                    actionFeedback = null
+                                                    val res = onRerunAnalysis(record, activePreset, null)
+                                                    actionFeedback = res.exceptionOrNull()?.message
+                                                    isRunning = false
+                                                }
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                            modifier = Modifier.defaultMinSize(minHeight = 36.dp),
+                                        ) {
+                                            Text("立即重试", style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                    if (providers.isNotEmpty() && activePreset != null) {
+                                        OutlinedButton(
+                                            enabled = !isRunning,
+                                            onClick = { providerPickerOpen = true },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                            modifier = Modifier.defaultMinSize(minHeight = 36.dp),
+                                        ) {
+                                            Text("切换接口", style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                }
                             }
                         }
                         if (latestAnalysis.markdown.isNotBlank()) {

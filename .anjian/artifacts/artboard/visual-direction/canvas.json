@@ -1,7 +1,7 @@
 {
   "version": 1,
   "title": "yorozuya（万事屋）最终完整原型（√2:1 折叠屏竖/横 + 外屏）",
-  "activePage": "v011-review",
+  "activePage": "audit-v012",
   "pages": [
     {
       "id": "overview",
@@ -18,6 +18,10 @@
     {
       "id": "v011-review",
       "name": "4. v0.1.1 现状诊断 & 侧栏收起/导航重构"
+    },
+    {
+      "id": "audit-v012",
+      "name": "5. v0.1.2 全状态走查（#1–#9 待修标红）"
     }
   ],
   "boards": {
@@ -193,6 +197,42 @@
       "w": 680,
       "h": 960,
       "title": "重构方案 · 收起态（全宽 680dp 沉浸阅读 + 顶栏一键唤出列表）"
+    },
+    "audit-1": {
+      "file": "pages/audit-v012/audit-1-audio-nav.html",
+      "page": "audit-v012",
+      "x": 0,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "走查 1 · 录音待机 & 底部导航黑色图标 Bug（#1 #2 #3）"
+    },
+    "audit-2": {
+      "file": "pages/audit-v012/audit-2-detail-states.html",
+      "page": "audit-v012",
+      "x": 760,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "走查 2 · 详情流式 / 502 失败 / 回放 / Markdown（#4 #5）"
+    },
+    "audit-3": {
+      "file": "pages/audit-v012/audit-3-light-theme-dialogs.html",
+      "page": "audit-v012",
+      "x": 1520,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "走查 3 · 浅色和纸主题 & 弹窗紫灰 & 请求日志（#6 #7）"
+    },
+    "audit-4": {
+      "file": "pages/audit-v012/audit-4-recording-vision.html",
+      "page": "audit-v012",
+      "x": 2280,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "走查 4 · 录音进行中 / 停止选源 / 图文多图（#8 #9）"
     }
   },
   "groups": {
@@ -219,6 +259,10 @@
     "review-g1": {
       "title": "v0.1.1 真机评修：现状痛点 vs 侧栏可收起 & 底部导航栏重构（680×960）",
       "boards": ["review-current", "review-expanded", "review-collapsed"]
+    },
+    "audit-g1": {
+      "title": "v0.1.2 全状态走查（4 块画板覆盖 #1–#9 待修项）",
+      "boards": ["audit-1", "audit-2", "audit-3", "audit-4"]
     }
   },
   "notes": {
@@ -271,10 +315,18 @@
       "w": 340,
       "color": "#f6e5d0",
       "text": "本次 5 项集中改动（可直接圈点评论）：\n1. 真正底部 4 Tab 导航栏（记录 / 拍照 / 录音 / 设置），彻底删掉顶部那排丑 FilterChip\n2. 左侧列表支持一键收起/展开（收起后全宽 680dp 沉浸阅读）\n3. 修复 M3 默认冷紫灰选中态，统一改为暖炭墨 + 烤杏仁棕\n4. 详情页操作按钮收进顶栏（重跑 + 更多菜单 + 分享），多出 120dp 阅读区\n5. Markdown 补齐引用块（左侧暖线）与细分割线渲染"
+    },
+    "audit-title": {
+      "page": "audit-v012",
+      "kind": "title",
+      "x": 0,
+      "y": -260,
+      "size": 64,
+      "text": "v0.1.2 全状态走查 — #1 至 #9 待修清单（可直接圈点评论）"
     }
   },
   "focus": {
-    "target": "review-g1",
-    "at": "2026-12-06T00:44:00Z"
+    "target": "audit-g1",
+    "at": "2026-12-06T01:24:00Z"
   }
 }

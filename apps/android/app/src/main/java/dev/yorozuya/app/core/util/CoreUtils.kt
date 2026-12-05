@@ -4,6 +4,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Instant
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -66,7 +67,18 @@ object HashUtil {
 }
 
 object TimeUtil {
+    private val localDateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss", Locale.US)
+    private val localShortTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+
     fun nowIsoUtc(): String = DateTimeFormatter.ISO_INSTANT.format(Instant.now())
+
+    fun formatLocalTime(isoUtc: String): String = runCatching {
+        Instant.parse(isoUtc).atZone(ZoneId.systemDefault()).format(localDateTimeFormatter)
+    }.getOrElse { isoUtc.take(19).replace('T', ' ') }
+
+    fun formatLocalShortTime(isoUtc: String): String = runCatching {
+        Instant.parse(isoUtc).atZone(ZoneId.systemDefault()).format(localShortTimeFormatter)
+    }.getOrElse { isoUtc.substring(11, 16) }
 
     fun formatDurationMs(durationMs: Long): String {
         val totalSeconds = (durationMs / 1000L).coerceAtLeast(0L)

@@ -570,7 +570,7 @@ fun SettingsScreen(
                             )
                         }
                         Text(
-                            text = "${log.model.orEmpty()} · ${log.createdAt.take(19).replace('T', ' ')} UTC",
+                            text = "${log.model.orEmpty()} · ${TimeUtil.formatLocalTime(log.createdAt)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

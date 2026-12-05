@@ -39,8 +39,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem as ExoMediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import dev.yorozuya.app.core.model.CaptureRecord
 import dev.yorozuya.app.core.model.MediaKind
@@ -53,7 +57,7 @@ import java.io.File
 private val PLAYBACK_SPEEDS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 
 /**
- * 基于 Media3 ExoPlayer 的多切片无缝倍速播放器，支持点击 Mark 时间点直接跳转。
+ * 基于 Media3 ExoPlayer 的多切片无缝倍速播放器，配置标准媒体音频焦点与异常反馈。
  */
 @Composable
 fun AudioPlaybackBar(
@@ -72,21 +76,49 @@ fun AudioPlaybackBar(
     val spacing = LocalYorozuyaSpacing.current
     val extColors = LocalYorozuyaColors.current
 
+    var playbackError by remember(record.id) { mutableStateOf<String?>(null) }
+    val totalBytes = remember(audioChunks) { audioChunks.sumOf { it.sizeBytes } }
+
     val player = remember(record.id, audioChunks.size) {
-        ExoPlayer.Builder(context).build().apply {
-            val items = audioChunks.mapNotNull { chunk ->
-                val file = File(mediaRootDir, chunk.relativePath)
-                if (file.exists()) ExoMediaItem.fromUri(Uri.fromFile(file)) else null
+        val attrs = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+            .build()
+        ExoPlayer.Builder(context)
+            .setAudioAttributes(attrs, true)
+            .build()
+            .apply {
+                val items = audioChunks.mapNotNull { chunk ->
+                    val file = File(mediaRootDir, chunk.relativePath)
+                    if (file.exists() && file.length() > 0L) ExoMediaItem.fromUri(Uri.fromFile(file)) else null
+                }
+                if (items.isNotEmpty()) {
+                    setMediaItems(items)
+                    prepare()
+                } else {
+                    playbackError = "音频文件不存在或为空"
+                }
             }
-            if (items.isNotEmpty()) {
-                setMediaItems(items)
-                prepare()
-            }
-        }
     }
 
     DisposableEffect(player) {
-        onDispose { player.release() }
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                playbackError = "播放失败：${error.errorCodeName}"
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED) {
+                    player.seekTo(0, 0L)
+                    player.pause()
+                }
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
     }
 
     var isPlaying by remember(player) { mutableStateOf(false) }
@@ -122,25 +154,31 @@ fun AudioPlaybackBar(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = {
-                            if (player.isPlaying) player.pause() else player.play()
+                            playbackError = null
+                            if (player.isPlaying) {
+                                player.pause()
+                            } else {
+                                if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                                player.play()
+                            }
                             isPlaying = player.isPlaying
                         },
                         modifier = Modifier.defaultMinSize(48.dp, 48.dp),
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                            contentDescription = if (isPlaying) "暂停播放" else "开始播放",
+                            contentDescription = if (isPlaying) "暂停" else "播放",
                             tint = extColors.brandWarm,
                         )
                     }
                     Spacer(Modifier.width(4.dp))
                     Column {
                         Text(
-                            text = "多切片回放（第 ${currentChunkIdx + 1}/${audioChunks.size} 片）",
+                            text = "第 ${currentChunkIdx + 1}/${audioChunks.size} 段 · ${(totalBytes / 1024L).coerceAtLeast(1L)} KB",
                             style = MaterialTheme.typography.titleSmall,
                         )
                         Text(
-                            text = "${TimeUtil.formatDurationMs(currentPosMs)} / 总计约 ${TimeUtil.formatDurationMs(totalMs)}",
+                            text = "${TimeUtil.formatDurationMs(currentPosMs)} / ${TimeUtil.formatDurationMs(totalMs)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -148,7 +186,10 @@ fun AudioPlaybackBar(
                 }
             }
 
-            // 倍速切换
+            playbackError?.let { err ->
+                Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -167,7 +208,6 @@ fun AudioPlaybackBar(
                 }
             }
 
-            // Mark 标重点一键跳转
             if (record.marks.isNotEmpty()) {
                 Row(
                     modifier = Modifier

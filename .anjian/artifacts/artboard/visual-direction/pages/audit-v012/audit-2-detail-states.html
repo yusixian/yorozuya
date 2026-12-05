@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: #141210; color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { height: 100%; display: flex; flex-direction: column; position: relative; }
+  .bar { height: 36px; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #D7CFC3; font-weight: 600; }
+  .top {
+    height: 52px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between;
+    border-top: 1px solid rgba(244,239,230,.08); border-bottom: 1px solid rgba(244,239,230,.08);
+    background: #161411;
+  }
+  .btn-list {
+    height: 34px; padding: 0 10px; border-radius: 9px; border: 1px solid rgba(217,167,115,.4);
+    color: #D9A773; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .btn-pri {
+    height: 34px; padding: 0 12px; border-radius: 9px; background: #EFE9DE; color: #161412;
+    font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .body { flex: 1; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+  .state-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .panel {
+    border-radius: 12px; padding: 13px; background: #1F1C18;
+    border: 1px solid rgba(244,239,230,.1); display: flex; flex-direction: column; gap: 8px;
+  }
+  .panel.err { background: rgba(224,82,99,.10); border-color: rgba(224,82,99,.45); }
+  .panel.stream { border-color: rgba(217,167,115,.45); }
+  .badge { font-size: 11px; font-weight: 600; }
+  .player {
+    border-radius: 12px; padding: 12px 14px; background: #1F1C18; border: 1px solid rgba(244,239,230,.1);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 11px; border: 1px solid rgba(244,239,230,.15); color: #CFC6B9; display: inline-flex; align-items: center; }
+  .chip.on { background: #2E251D; color: #D9A773; border-color: rgba(217,167,115,.45); }
+  .quote {
+    border-left: 3px solid #D9A773; background: #1D1915; padding: 9px 12px;
+    border-radius: 0 8px 8px 0; font-size: 12px; color: #CFC6B9; line-height: 1.5;
+  }
+  .code-blk {
+    border-radius: 8px; padding: 9px 11px; background: #1A1714;
+    border: 1px solid rgba(244,239,230,.1); font-family: ui-monospace, Menlo, monospace;
+    font-size: 11.5px; color: #E6D8C3; line-height: 1.5;
+  }
+  .key-card {
+    background: #27211B; border: 1px solid rgba(217,167,115,.4); border-radius: 12px; padding: 12px;
+    font-size: 12.5px; line-height: 1.55;
+  }
+  .mark-bad { outline: 2px dashed #E05263; outline-offset: 3px; border-radius: 10px; }
+  .tag {
+    position: absolute; background: rgba(224,82,99,.95); color: #fff;
+    font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 6px;
+    box-shadow: 0 4px 12px rgba(0,0,0,.45); line-height: 1.4;
+  }
+  .fix-hint {
+    margin-top: auto; border-radius: 10px; padding: 10px 12px;
+    background: #1C241E; border: 1px solid rgba(136,179,151,.35);
+    font-size: 11.5px; color: #C5DFCD; line-height: 1.5;
+  }
+  .nav {
+    height: 62px; background: #1F1C18; border-top: 1px solid rgba(244,239,230,.08);
+    display: grid; grid-template-columns: repeat(4, 1fr); padding: 6px 16px;
+  }
+  .ni { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #9C9387; }
+  .ni.on { color: #D9A773; font-weight: 600; }
+  .ni-pill { padding: 3px 16px; border-radius: 12px; font-size: 16px; }
+  .ni.on .ni-pill { background: #2E251D; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar"><span>01:21</span><span>● ● ●</span><span>5G 56%</span></div>
+  <div class="top">
+    <div style="display:flex;align-items:center;gap:10px">
+      <span class="btn-list">☰ 列表 (3)</span>
+      <div>
+        <div style="font-size:15px;font-weight:700">内科诊所复诊医嘱（Mock 走查）</div>
+        <div style="font-size:11px;color:#9C9387">gemini-2.5-flash</div>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px">
+      <span class="btn-pri">↻ 重跑</span>
+      <span style="font-size:18px;padding:0 6px;color:#D7CFC3">⋮</span>
+    </div>
+  </div>
+
+  <div class="body">
+    <div class="player">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div style="font-size:13px;font-weight:600;color:#D9A773">▶ 多切片回放（第 1/2 片 · 01:12 / 04:32）</div>
+        <span style="font-size:11px;color:#88B397">已缓存 2/2</span>
+      </div>
+      <div class="chips">
+        <span class="chip">0.75x</span><span class="chip on">1.0x</span><span class="chip">1.25x</span><span class="chip">1.5x</span><span class="chip">2.0x</span>
+        <span class="chip" style="border-color:rgba(217,167,115,.45);color:#D9A773">🔖 02:08 退热药间隔</span>
+      </div>
+    </div>
+
+    <!-- 流式态 vs 失败态 并排 Mock 走查 -->
+    <div class="state-row">
+      <div class="panel stream mark-bad">
+        <div class="badge" style="color:#D9A773">● 生成中...（流式态走查）</div>
+        <div style="font-size:12px;color:#CFC6B9;line-height:1.5">
+          ## 核心结论与行动项<br/>
+          • 化痰药每日 3 次饭后服用...
+        </div>
+        <div style="font-size:11px;color:#E05263">缺少「停止/取消生成」按钮，卡死时只能干等超时</div>
+      </div>
+
+      <div class="panel err mark-bad">
+        <div class="badge" style="color:#E05263">✗ 解读失败（502 / 断网态走查）</div>
+        <div style="font-size:12px;color:#EAE4DA;line-height:1.5">HTTP 502: Bad Gateway</div>
+        <div style="font-size:11px;color:#E6C25A">失败卡片内没有直接「重试」「切源」快捷按钮，还要找右上角 ⋮</div>
+      </div>
+    </div>
+
+    <div class="quote">前置提示：已结合你在 02:08 标记的重点时间点优先核对退热药用法。</div>
+
+    <div class="key-card">
+      <div style="color:#D9A773;font-weight:700;margin-bottom:4px">核心结论与行动项</div>
+      ☐ 化痰药（カルボシステイン）每日 3 次，饭后各 1 粒<br/>
+      ☐ 退热药（カロナール）>38.0℃ 顿服，间隔至少 4–6 小时
+    </div>
+
+    <div class="code-blk mark-bad">
+      1. 有序列表目前按普通段落渲染，缺少序号悬挂缩进<br/>
+      ``` 日语复诊短句代码块目前按普通文本渲染 ```
+    </div>
+
+    <div class="fix-hint">
+      <b>拟修改方案：</b><br/>
+      • <b>#4</b> 失败卡片内直接提供「立即重试」「切换接口」两枚快捷小按钮<br/>
+      • <b>#5</b> Markdown 补齐有序列表（1. 2. 悬挂缩进）与围栏代码块（```）暖炭底块渲染
+    </div>
+  </div>
+
+  <div class="nav">
+    <div class="ni on"><div class="ni-pill">▤</div><span>记录</span></div>
+    <div class="ni"><div class="ni-pill">◻</div><span>拍照</span></div>
+    <div class="ni"><div class="ni-pill">🎙</div><span>录音</span></div>
+    <div class="ni"><div class="ni-pill">≡</div><span>设置</span></div>
+  </div>
+
+  <div class="tag" style="left:28px; top:324px;">#4-a 流式卡顿缺中止提示</div>
+  <div class="tag" style="left:356px; top:324px;">#4-b 失败卡内缺直达重试/切源按钮</div>
+  <div class="tag" style="left:388px; top:668px;">#5 补齐有序列表与代码块渲染</div>
+</div>
+</body>
+</html>

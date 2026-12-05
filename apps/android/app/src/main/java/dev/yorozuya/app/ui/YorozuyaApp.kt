@@ -52,6 +52,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -115,7 +116,7 @@ private enum class RecordFilter(val label: String) {
     ALL("全部"),
     VISION("图文"),
     AUDIO("录音"),
-    PENDING("待处理"),
+    PENDING("待办"),
 }
 
 @Composable
@@ -495,7 +496,7 @@ fun YorozuyaApp(
                                         Icon(
                                             if (activeSection == ActiveSection.AUDIO) Icons.Rounded.Mic else Icons.Outlined.MicNone,
                                             contentDescription = "录音",
-                                            tint = if (isRecordingNow) extColors.recording else Color.Unspecified,
+                                            tint = if (isRecordingNow) extColors.recording else LocalContentColor.current,
                                         )
                                     },
                                     label = { Text("录音", style = MaterialTheme.typography.labelSmall) },
@@ -621,14 +622,14 @@ private fun YorozuyaBottomNavBar(
                 Icon(
                     if (activeSection == ActiveSection.AUDIO) Icons.Rounded.Mic else Icons.Outlined.MicNone,
                     contentDescription = "录音",
-                    tint = if (isRecordingNow) extColors.recording else Color.Unspecified,
+                    tint = if (isRecordingNow) extColors.recording else LocalContentColor.current,
                 )
             },
             label = {
                 Text(
                     text = if (isRecordingNow) "录音中" else "录音",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (isRecordingNow) extColors.recording else Color.Unspecified,
+                    color = if (isRecordingNow) extColors.recording else LocalContentColor.current,
                 )
             },
         )
