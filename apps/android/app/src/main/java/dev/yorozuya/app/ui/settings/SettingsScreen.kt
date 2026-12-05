@@ -58,6 +58,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.yorozuya.app.BuildConfig
 import dev.yorozuya.app.core.ai.AiClient
 import dev.yorozuya.app.core.ai.AiConnectionTestResult
 import dev.yorozuya.app.core.data.db.RequestLogEntity
@@ -587,7 +588,15 @@ fun SettingsScreen(
             }
         }
 
-        item { Spacer(modifier = Modifier.height(72.dp)) }
+        item {
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "万事屋 Yorozuya · v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(60.dp))
+        }
     }
 
     inspectingLog?.let { log ->
