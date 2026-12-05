@@ -299,6 +299,14 @@ fun YorozuyaApp(
                         onSetLiveTranslateEnabled = { enabled ->
                             scope.launch { container.userPreferences.setLiveTranslateEnabled(enabled) }
                         },
+                        onSetAutoRenameEnabled = { enabled ->
+                            scope.launch { container.userPreferences.setAutoRenameEnabled(enabled) }
+                        },
+                        onSaveRenameModelConfig = { providerId, modelOverride ->
+                            scope.launch {
+                                container.userPreferences.setRenameModelConfig(providerId, modelOverride)
+                            }
+                        },
                         hasGithubToken = container.secretStore.hasSecret(AppUpdater.GITHUB_TOKEN_SECRET_REF),
                         getGithubToken = { container.secretStore.getSecret(AppUpdater.GITHUB_TOKEN_SECRET_REF) },
                         onSaveUpdateConfig = { repo, token ->
@@ -362,6 +370,14 @@ fun YorozuyaApp(
                                     question = question,
                                     providerOverride = provider,
                                 ).map { Unit }
+                            },
+                            onAutoRename = { recId ->
+                                container.analysisOrchestrator.generateRecordTitle(recId)
+                            },
+                            onManualRename = { recId, newTitle ->
+                                scope.launch {
+                                    container.repository.updateRecordTitle(recId, newTitle)
+                                }
                             },
                             onDeleteRecord = { recId ->
                                 scope.launch {

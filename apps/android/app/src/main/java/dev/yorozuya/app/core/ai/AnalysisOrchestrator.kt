@@ -1,5 +1,6 @@
 package dev.yorozuya.app.core.ai
 
+import dev.yorozuya.app.core.data.prefs.UserPreferencesRepository
 import dev.yorozuya.app.core.data.repository.YorozuyaRepository
 import dev.yorozuya.app.core.model.AnalysisResult
 import dev.yorozuya.app.core.model.AnalysisStatus
@@ -17,6 +18,7 @@ import dev.yorozuya.app.core.model.RecordStatus
 import dev.yorozuya.app.core.util.TimeUtil
 import dev.yorozuya.app.core.util.UuidV7
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -31,6 +33,7 @@ class AnalysisOrchestrator(
     private val repository: YorozuyaRepository,
     private val aiClient: AiClient,
     private val mediaRootDir: File,
+    private val userPreferences: UserPreferencesRepository? = null,
 ) {
     suspend fun analyzeRecord(
         recordId: String,
@@ -280,8 +283,90 @@ class AnalysisOrchestrator(
             Result.failure(IllegalStateException(failureMessage))
         } else {
             repository.updateRecordStatus(record.id, RecordStatus.READY)
+            // 若开启自动重命名且当前仍为默认占位标题，静默按内容生成简洁中文标题
+            val prefs = runCatching { userPreferences?.preferencesFlow?.first() }.getOrNull()
+            if (prefs?.autoRenameEnabled == true && isLikelyDefaultTitle(record.title)) {
+                runCatching { generateRecordTitle(record.id) }
+            }
             Result.success(current)
         }
+    }
+
+    /**
+     * 根据记录内容（解读结果 / 实时字幕 / 重点标记）调用轻量模型生成简洁中文标题并更新到数据库。
+     */
+    suspend fun generateRecordTitle(recordId: String): Result<String> = withContext(Dispatchers.IO) {
+        val record = repository.getRecord(recordId)
+            ?: return@withContext Result.failure(IllegalArgumentException("记录不存在"))
+
+        val prefs = runCatching { userPreferences?.preferencesFlow?.first() }.getOrNull()
+        val providers = repository.getProviders()
+        val baseProvider = prefs?.renameProviderId?.takeIf { it.isNotBlank() }
+            ?.let { id -> providers.firstOrNull { it.id == id } }
+            ?: repository.getDefaultProvider()
+            ?: return@withContext Result.failure(IllegalStateException("请先配置模型接口"))
+
+        val apiKey = repository.getProviderApiKey(baseProvider)
+            ?: return@withContext Result.failure(IllegalStateException("缺少 ${baseProvider.name} 的 API Key"))
+
+        val modelOverride = prefs?.renameModelOverride?.trim().orEmpty()
+        val effectiveProvider = if (modelOverride.isNotBlank()) {
+            baseProvider.copy(defaultModel = modelOverride)
+        } else {
+            baseProvider
+        }
+
+        val sourceContent = buildString {
+            val completedMarkdown = record.analyses
+                .filter { it.status == AnalysisStatus.COMPLETED && it.markdown.isNotBlank() }
+                .maxByOrNull { it.createdAt }
+                ?.markdown
+            if (!completedMarkdown.isNullOrBlank()) {
+                append(completedMarkdown.take(900))
+            } else {
+                val transcripts = record.mediaItems
+                    .mapNotNull { it.chunkTranscript?.takeIf { t -> t.isNotBlank() } }
+                    .joinToString("\n")
+                if (transcripts.isNotBlank()) {
+                    append(transcripts.take(900))
+                } else if (record.marks.isNotEmpty()) {
+                    append(record.marks.mapNotNull { it.label }.joinToString("；"))
+                }
+            }
+        }.trim()
+
+        if (sourceContent.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("当前记录尚无解读或字幕内容，无法生成标题"))
+        }
+
+        val req = AiRequest(
+            profile = effectiveProvider,
+            systemPrompt = "你是记录标题生成助手。请根据内容提炼一个 6 到 14 字的简洁中文标题，直接概括核心主题。严禁输出引号、书名号、句号、序号、前缀或任何解释，只输出标题本身。",
+            userPrompt = "请为以下内容生成简洁中文标题：\n\n$sourceContent",
+            attachments = emptyList(),
+        )
+
+        val sb = StringBuilder()
+        var errorMsg: String? = null
+        aiClient.streamAnalyze(req, apiKey).collect { event ->
+            when (event) {
+                is AiStreamEvent.Delta -> sb.append(event.text)
+                is AiStreamEvent.Error -> errorMsg = event.message
+                is AiStreamEvent.Completed -> Unit
+            }
+        }
+
+        if (errorMsg != null && sb.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException(errorMsg))
+        }
+
+        val cleanTitle = sanitizeGeneratedTitle(sb.toString())
+        if (cleanTitle.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("模型未返回有效标题"))
+        }
+
+        repository.updateRecordTitle(record.id, cleanTitle)
+        Result.success(cleanTitle)
     }
 
     private suspend fun recordFailure(
@@ -407,6 +492,26 @@ class AnalysisOrchestrator(
     }
 
     companion object {
+        fun isLikelyDefaultTitle(title: String): Boolean {
+            val t = title.trim()
+            if (t.isEmpty() || t == "新记录") return true
+            if (t.startsWith("长录音 ")) return true
+            if (Regex("（\\d+\\s*张）$").containsMatchIn(t) || Regex("\\(\\d+\\s*张\\)$").containsMatchIn(t)) return true
+            return false
+        }
+
+        fun sanitizeGeneratedTitle(raw: String): String {
+            return raw.lineSequence()
+                .map { it.trim() }
+                .firstOrNull { it.isNotEmpty() }
+                .orEmpty()
+                .removePrefix("标题：")
+                .removePrefix("标题:")
+                .trim('"', '\'', '“', '”', '「', '」', '《', '》', '#', '*', ' ', '。', '.', '：', ':')
+                .take(24)
+                .trim()
+        }
+
         fun buildUserPrompt(
             preset: PromptPreset,
             userNote: String,
