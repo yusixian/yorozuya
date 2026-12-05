@@ -35,6 +35,9 @@ import dev.yorozuya.app.core.spec.SpecAssetLoader
 import dev.yorozuya.app.core.util.TimeUtil
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.io.File
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -101,6 +104,30 @@ class YorozuyaRepository(
 
     suspend fun softDeleteRecord(recordId: String) {
         db.captureRecordDao().softDelete(recordId, TimeUtil.nowIsoUtc())
+    }
+
+    fun observeTrashRecords(): Flow<List<CaptureRecord>> =
+        db.captureRecordDao().observeAllDeleted().map { list -> list.map(::toDomain) }
+
+    suspend fun restoreRecord(recordId: String) {
+        db.captureRecordDao().restore(recordId, TimeUtil.nowIsoUtc())
+    }
+
+    suspend fun permanentlyDeleteRecord(recordId: String, mediaRootDir: File) {
+        db.captureRecordDao().hardDeleteRecord(recordId)
+        runCatching { File(mediaRootDir, "records/$recordId").deleteRecursively() }
+    }
+
+    suspend fun emptyTrash(mediaRootDir: File) {
+        val ids = db.captureRecordDao().getAllDeletedIds()
+        ids.forEach { id -> permanentlyDeleteRecord(id, mediaRootDir) }
+    }
+
+    suspend fun purgeExpiredTrash(mediaRootDir: File, retentionDays: Long = 30L): Int {
+        val cutoff = Instant.now().minus(retentionDays, ChronoUnit.DAYS).toString()
+        val expiredIds = db.captureRecordDao().getDeletedIdsBefore(cutoff)
+        expiredIds.forEach { id -> permanentlyDeleteRecord(id, mediaRootDir) }
+        return expiredIds.size
     }
 
     // --- Provider Profiles (Keystore 隔离明文 API Key) ---

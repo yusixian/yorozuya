@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: #141210; color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "PingFang SC", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell { height: 100%; display: flex; flex-direction: column; }
+  .sysbar {
+    height: 34px; padding: 0 20px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; font-weight: 600; color: #8E857A;
+  }
+  .main {
+    flex: 1; display: flex; min-height: 0;
+    border-top: 1px solid rgba(244, 239, 230, 0.06);
+  }
+
+  /* Left: Immersive Document Preview (372px) */
+  .left {
+    width: 372px;
+    border-right: 1px solid rgba(244, 239, 230, 0.07);
+    padding: 16px 18px;
+    display: flex; flex-direction: column; gap: 12px;
+    background: #110F0D;
+  }
+  .l-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #A69C90; }
+  .preview-frame {
+    flex: 1; border-radius: 16px;
+    background: #F6F1E7;
+    color: #26221D;
+    padding: 24px 22px;
+    display: flex; flex-direction: column; gap: 14px;
+    position: relative;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+  }
+  .doc-org { font-size: 10.5px; letter-spacing: 0.1em; color: #7C7265; font-weight: 600; }
+  .doc-title { font-size: 17px; font-weight: 700; color: #1E1A16; border-bottom: 1.5px solid #2A241E; padding-bottom: 8px; }
+  .doc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .doc-box { border: 1px solid #D7CEBE; border-radius: 8px; padding: 10px 12px; background: #FBF8F2; }
+  .doc-lbl { font-size: 10px; color: #7C7265; }
+  .doc-val { font-size: 16px; font-weight: 700; color: #1E1A16; margin-top: 2px; }
+  .doc-p { font-size: 11.5px; line-height: 1.7; color: #4A433B; margin: 0; }
+  .zoom-pill {
+    position: absolute; right: 12px; bottom: 12px;
+    background: rgba(20, 18, 16, 0.84);
+    color: #EFE9DE; font-size: 10.5px; padding: 5px 10px; border-radius: 999px;
+  }
+  .strip { display: flex; gap: 8px; }
+  .thumb {
+    width: 64px; height: 64px; border-radius: 11px;
+    background: #1E1B18; border: 1px solid rgba(244, 239, 230, 0.09);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    font-size: 10.5px; color: #A69C90;
+  }
+  .thumb.on { border-color: #D9A773; background: rgba(217, 167, 115, 0.14); color: #F4EFE6; font-weight: 600; }
+  .thumb.add { border-style: dashed; background: transparent; color: #8A8176; }
+
+  /* Right: Calm Confirmation Controls (308px) */
+  .right {
+    flex: 1; padding: 18px 18px 16px;
+    display: flex; flex-direction: column; justify-content: space-between;
+    background: #161411;
+  }
+  .sec-title { font-size: 11px; font-weight: 650; letter-spacing: 0.05em; color: #8A8176; text-transform: uppercase; margin-bottom: 8px; }
+  .preset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .p-card {
+    background: #1E1B18;
+    border: 1px solid rgba(244, 239, 230, 0.07);
+    border-radius: 12px; padding: 11px 11px;
+    display: flex; align-items: center; gap: 8px;
+    font-size: 12px; color: #D8D0C5;
+  }
+  .p-card.on {
+    background: #EFE9DE; color: #161412; font-weight: 700;
+    border-color: #EFE9DE;
+  }
+  .p-card anjian-icon { color: #D9A773; }
+  .p-card.on anjian-icon { color: #161412; }
+
+  .note-box {
+    background: #1C1916;
+    border: 1px solid rgba(244, 239, 230, 0.08);
+    border-radius: 12px; padding: 12px 13px;
+    font-size: 12px; color: #8A8176; min-height: 76px;
+  }
+  .opt-row {
+    background: #1C1916;
+    border: 1px solid rgba(244, 239, 230, 0.06);
+    border-radius: 12px; padding: 10px 12px;
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 12px; color: #D8D0C5;
+  }
+  .cta-primary {
+    height: 48px; border-radius: 13px;
+    background: #EFE9DE; color: #161412;
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    font-size: 13.5px; font-weight: 700;
+  }
+  .cta-sub {
+    height: 40px; border-radius: 11px;
+    background: transparent; border: 1px solid rgba(244, 239, 230, 0.10);
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    font-size: 12px; color: #A69C90;
+  }
+
+  .bnav {
+    height: 58px; padding: 0 36px 8px;
+    border-top: 1px solid rgba(244, 239, 230, 0.07);
+    background: #141210;
+    display: grid; grid-template-columns: repeat(4, 1fr); align-items: center;
+  }
+  .bn { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; color: #7C7368; }
+  .bn.on { color: #D9A773; font-weight: 600; }
+  .bn.on .bn-pill { background: rgba(217, 167, 115, 0.16); padding: 3px 16px; border-radius: 999px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="sysbar"><span>03:02</span><span>•••</span><span>5G · 81%</span></div>
+  <div class="main">
+    <section class="left">
+      <div class="l-head">
+        <span>已选 2 页 · 合并深度解读</span>
+        <span style="color:#D9A773;">高清小字已开</span>
+      </div>
+      <div class="preview-frame">
+        <div class="doc-org">SHIBUYA CITY OFFICE · 納税通知書</div>
+        <div class="doc-title">令和8年度 特別区民税・都民税 第3期</div>
+        <div class="doc-grid">
+          <div class="doc-box">
+            <div class="doc-lbl">納付金額</div>
+            <div class="doc-val">¥18,400</div>
+          </div>
+          <div class="doc-box">
+            <div class="doc-lbl">納期限</div>
+            <div class="doc-val">12月31日</div>
+          </div>
+        </div>
+        <p class="doc-p">
+          同封の納付書にて、コンビニエンスストアまたはスマートフォン決済アプリ（PayPay等）より期限内にお納めください。<br/><br/>
+          ※ 領収証書は大切に保管してください。
+        </p>
+        <div class="zoom-pill">双指放大看小字 · 420 KB</div>
+      </div>
+
+      <div class="strip">
+        <div class="thumb on"><span>第 1 页</span></div>
+        <div class="thumb"><span>第 2 页</span></div>
+        <div class="thumb add"><anjian-icon name="camera" size="16"></anjian-icon><span>加拍</span></div>
+        <div class="thumb add"><anjian-icon name="image" size="16"></anjian-icon><span>相册</span></div>
+      </div>
+    </section>
+
+    <aside class="right">
+      <div style="display:flex;flex-direction:column;gap:18px;">
+        <div>
+          <div class="sec-title">解读场景预设</div>
+          <div class="preset-grid">
+            <div class="p-card on"><anjian-icon name="file-text" size="15"></anjian-icon>公文账单</div>
+            <div class="p-card"><anjian-icon name="pill" size="15"></anjian-icon>医嘱药品</div>
+            <div class="p-card"><anjian-icon name="home" size="15"></anjian-icon>租房合同</div>
+            <div class="p-card"><anjian-icon name="utensils" size="15"></anjian-icon>菜单点菜</div>
+            <div class="p-card"><anjian-icon name="sparkles" size="15"></anjian-icon>自由提问</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-title">补充提问（可选）</div>
+          <div class="note-box">例如：这张需要邮寄回执吗？便利店能直接刷卡吗？</div>
+        </div>
+
+        <div>
+          <div class="sec-title">接口与模型</div>
+          <div class="opt-row">
+            <span>OpenAI 兼容主力</span>
+            <span style="color:#8A8176;font-size:11px;">gpt-6.2-sol ›</span>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <div class="cta-primary"><anjian-icon name="sparkles" size="15"></anjian-icon>发送给小海獭深度解读</div>
+        <div class="cta-sub"><anjian-icon name="save" size="14"></anjian-icon>仅保存本地，稍后解读</div>
+      </div>
+    </aside>
+  </div>
+
+  <nav class="bnav">
+    <div class="bn"><anjian-icon name="bookmarks" size="18"></anjian-icon><span>记录</span></div>
+    <div class="bn on"><span class="bn-pill"><anjian-icon name="camera" size="18"></anjian-icon></span><span>拍照</span></div>
+    <div class="bn"><anjian-icon name="mic" size="18"></anjian-icon><span>录音</span></div>
+    <div class="bn"><anjian-icon name="sliders-horizontal" size="18"></anjian-icon><span>设置</span></div>
+  </nav>
+</div>
+</body>
+</html>

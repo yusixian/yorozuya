@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    width: 680px;
+    height: 960px;
+    overflow: hidden;
+    background: #141210;
+    color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "PingFang SC", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .sysbar {
+    height: 34px;
+    padding: 0 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #8E857A;
+  }
+  .sysbar .dots { letter-spacing: 3px; color: #5C554D; }
+  .main {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    border-top: 1px solid rgba(244, 239, 230, 0.06);
+  }
+
+  /* Left Pane: High-Density Calm List (268px) */
+  .left {
+    width: 268px;
+    border-right: 1px solid rgba(244, 239, 230, 0.07);
+    padding: 14px 14px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    background: #141210;
+  }
+  .brand-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .brand { display: flex; align-items: center; gap: 9px; }
+  .avatar {
+    width: 30px; height: 30px; border-radius: 9px; overflow: hidden;
+    border: 1px solid rgba(217, 167, 115, 0.32);
+  }
+  .avatar img { width: 100%; height: 100%; object-fit: cover; transform: scale(1.18); }
+  .brand-title { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
+  .brand-stamp {
+    font-size: 9.5px; font-weight: 700; color: #D9A773;
+    border: 1px solid rgba(217, 167, 115, 0.35);
+    padding: 1px 5px; border-radius: 5px;
+  }
+  .icon-ghost {
+    width: 30px; height: 30px; border-radius: 9px;
+    display: flex; align-items: center; justify-content: center;
+    color: #9E9487; background: rgba(244, 239, 230, 0.04);
+  }
+  .search {
+    height: 34px; border-radius: 10px;
+    background: #1B1815;
+    border: 1px solid rgba(244, 239, 230, 0.06);
+    padding: 0 10px;
+    display: flex; align-items: center; gap: 7px;
+    font-size: 12px; color: #787066;
+  }
+  .tools {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px;
+  }
+  .tool-chip {
+    background: #1B1815;
+    border: 1px solid rgba(244, 239, 230, 0.06);
+    border-radius: 10px;
+    padding: 7px 9px;
+    display: flex; align-items: center; gap: 7px;
+    font-size: 11.5px; color: #D8D0C5; font-weight: 500;
+  }
+  .tool-chip anjian-icon { color: #D9A773; }
+  .tabs { display: flex; gap: 4px; padding-top: 2px; }
+  .tab {
+    font-size: 11px; padding: 4px 9px; border-radius: 999px; color: #8A8176;
+  }
+  .tab.on { background: #26221E; color: #F4EFE6; font-weight: 600; }
+
+  .list { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .rec-row {
+    padding: 11px 8px;
+    border-top: 1px solid rgba(244, 239, 230, 0.06);
+    display: flex; gap: 9px; align-items: flex-start;
+    border-radius: 10px;
+  }
+  .rec-row.active {
+    background: rgba(217, 167, 115, 0.10);
+    border-top-color: transparent;
+    border: 1px solid rgba(217, 167, 115, 0.28);
+  }
+  .rec-ico {
+    width: 26px; height: 26px; border-radius: 8px;
+    background: rgba(244, 239, 230, 0.05);
+    display: flex; align-items: center; justify-content: center;
+    color: #9A9084; flex-shrink: 0; margin-top: 1px;
+  }
+  .rec-row.active .rec-ico { background: rgba(217, 167, 115, 0.18); color: #D9A773; }
+  .rec-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .rec-top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+  .rec-title { font-size: 12.5px; font-weight: 600; color: #F2ECE3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rec-time { font-size: 10.5px; color: #7C7368; flex-shrink: 0; }
+  .rec-sub { font-size: 11px; color: #9A9084; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rec-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; color: #D9A773; margin-top: 1px; }
+
+  /* Swipe reveal demo row */
+  .swipe-wrap {
+    margin-top: 2px;
+    border-radius: 10px;
+    background: rgba(217, 104, 70, 0.16);
+    border: 1px solid rgba(217, 104, 70, 0.28);
+    display: flex; align-items: stretch; overflow: hidden;
+  }
+  .swipe-card {
+    flex: 1; background: #1A1714; padding: 10px 8px;
+    display: flex; gap: 9px; align-items: flex-start;
+    border-radius: 9px;
+  }
+  .swipe-act {
+    width: 62px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 2px;
+    font-size: 10px; font-weight: 600; color: #E88B6E;
+  }
+
+  .hint-bar {
+    font-size: 10px; color: #6F675E; text-align: center;
+    padding-top: 6px; border-top: 1px solid rgba(244, 239, 230, 0.05);
+  }
+
+  /* Right Pane: Calm Detail Reading Canvas (412px) */
+  .right {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    background: #161411;
+    min-width: 0;
+  }
+  .d-head {
+    padding: 14px 20px 12px;
+    border-bottom: 1px solid rgba(244, 239, 230, 0.06);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .d-title { font-size: 16.5px; font-weight: 700; color: #F4EFE6; }
+  .d-meta { font-size: 11px; color: #8A8176; margin-top: 2px; }
+  .d-actions { display: flex; align-items: center; gap: 6px; }
+  .pill-btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11.5px; font-weight: 600;
+    padding: 6px 11px; border-radius: 999px;
+    background: #EFE9DE; color: #161412;
+  }
+  .d-scroll {
+    flex: 1;
+    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow: hidden;
+  }
+  .player {
+    background: #1D1A17;
+    border: 1px solid rgba(244, 239, 230, 0.07);
+    border-radius: 14px;
+    padding: 10px 12px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .play-btn {
+    width: 32px; height: 32px; border-radius: 50%;
+    background: #EFE9DE; color: #161412;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .track { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+  .bar-bg { height: 4px; border-radius: 999px; background: rgba(244, 239, 230, 0.10); overflow: hidden; }
+  .bar-fill { width: 38%; height: 100%; background: #D9A773; border-radius: 999px; }
+  .track-times { display: flex; justify-content: space-between; font-size: 10px; color: #8A8176; font-family: ui-monospace, monospace; }
+  .speed {
+    font-size: 10.5px; font-weight: 600; color: #D9A773;
+    background: rgba(217, 167, 115, 0.12);
+    padding: 3px 8px; border-radius: 999px;
+  }
+
+  /* Warm Amber Sticky Note Card */
+  .sticky {
+    background: linear-gradient(180deg, rgba(217, 167, 115, 0.12), rgba(217, 167, 115, 0.06));
+    border: 1px solid rgba(217, 167, 115, 0.34);
+    border-radius: 16px;
+    padding: 14px 16px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .sticky-h { display: flex; justify-content: space-between; align-items: center; }
+  .sticky-t { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; color: #E2B47E; }
+  .sticky-copy { font-size: 11px; color: #B8A895; display: inline-flex; align-items: center; gap: 4px; }
+  .sticky ul { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; line-height: 1.55; color: #F2ECE3; }
+  .sticky strong { color: #F8DFC0; }
+
+  .md-sec { font-size: 11.5px; font-weight: 700; color: #9E9487; letter-spacing: 0.04em; }
+  .md-p { margin: 0; font-size: 12.5px; line-height: 1.65; color: #DDD5C9; }
+
+  /* Collapsible Transcript Drawer */
+  .drawer {
+    background: #1C1916;
+    border: 1px solid rgba(244, 239, 230, 0.07);
+    border-radius: 13px;
+    padding: 11px 14px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .drawer-h { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 600; color: #CFC6BA; }
+  .drawer-line { font-size: 11.5px; line-height: 1.5; color: #9E9487; }
+  .drawer-line b { color: #D9A773; font-family: ui-monospace, monospace; font-weight: 600; margin-right: 5px; }
+  .drawer-zh { color: #E6DFD3; display: block; margin-top: 1px; }
+
+  /* Follow-up Input */
+  .followup {
+    padding: 10px 18px 12px;
+    border-top: 1px solid rgba(244, 239, 230, 0.06);
+    display: flex; align-items: center; gap: 8px;
+    background: #141210;
+  }
+  .fu-input {
+    flex: 1; height: 40px; border-radius: 999px;
+    background: #1E1B18;
+    border: 1px solid rgba(244, 239, 230, 0.08);
+    padding: 0 14px;
+    display: flex; align-items: center;
+    font-size: 12px; color: #8A8176;
+  }
+  .fu-send {
+    width: 36px; height: 36px; border-radius: 50%;
+    background: #EFE9DE; color: #161412;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  /* Bottom Navigation */
+  .bnav {
+    height: 58px;
+    padding: 0 36px 8px;
+    border-top: 1px solid rgba(244, 239, 230, 0.07);
+    background: #141210;
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    align-items: center;
+  }
+  .bn {
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    font-size: 10.5px; color: #7C7368;
+  }
+  .bn.on { color: #D9A773; font-weight: 600; }
+  .bn.on .bn-pill {
+    background: rgba(217, 167, 115, 0.16);
+    padding: 3px 16px; border-radius: 999px;
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="sysbar">
+    <span>03:02</span>
+    <span class="dots">•••</span>
+    <span>5G · 81%</span>
+  </div>
+
+  <div class="main">
+    <aside class="left">
+      <div class="brand-row">
+        <div class="brand">
+          <div class="avatar"><img src="../overview/otter-icon-dark.jpg" alt="" /></div>
+          <span class="brand-title">万事屋</span>
+          <span class="brand-stamp">2 接口</span>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <div class="icon-ghost"><anjian-icon name="list-checks" size="15"></anjian-icon></div>
+          <div class="icon-ghost"><anjian-icon name="panel-left-close" size="15"></anjian-icon></div>
+        </div>
+      </div>
+
+      <div class="search">
+        <anjian-icon name="search" size="14"></anjian-icon>
+        <span>搜索记录、重点或字幕...</span>
+      </div>
+
+      <div class="tools">
+        <div class="tool-chip"><anjian-icon name="mic" size="14"></anjian-icon>实时同传</div>
+        <div class="tool-chip"><anjian-icon name="file-text" size="14"></anjian-icon>公文账单</div>
+        <div class="tool-chip"><anjian-icon name="pill" size="14"></anjian-icon>医嘱药品</div>
+        <div class="tool-chip"><anjian-icon name="home" size="14"></anjian-icon>租房合同</div>
+      </div>
+
+      <div class="tabs">
+        <span class="tab on">全部 8</span>
+        <span class="tab">录音 4</span>
+        <span class="tab">图文 4</span>
+        <span class="tab">待办</span>
+      </div>
+
+      <div class="list">
+        <div class="rec-row active">
+          <div class="rec-ico"><anjian-icon name="mic" size="14"></anjian-icon></div>
+          <div class="rec-body">
+            <div class="rec-top">
+              <span class="rec-title">内科诊所 · 处方药服用医嘱</span>
+              <span class="rec-time">16:40</span>
+            </div>
+            <div class="rec-sub">抗生素早晚饭后各1粒，需吃满5天不可停药</div>
+            <div class="rec-tag"><anjian-icon name="flag" size="10"></anjian-icon>2 个重点 · 实时双语字幕</div>
+          </div>
+        </div>
+
+        <div class="rec-row">
+          <div class="rec-ico"><anjian-icon name="file-text" size="14"></anjian-icon></div>
+          <div class="rec-body">
+            <div class="rec-top">
+              <span class="rec-title">涩谷区役所 · 住民税缴费通知</span>
+              <span class="rec-time">昨天</span>
+            </div>
+            <div class="rec-sub">¥18,400 · 带条码去便利店或 PayPay 缴清</div>
+            <div class="rec-tag"><anjian-icon name="clock" size="10"></anjian-icon>12月31日截止</div>
+          </div>
+        </div>
+
+        <div class="rec-row">
+          <div class="rec-ico"><anjian-icon name="home" size="14"></anjian-icon></div>
+          <div class="rec-body">
+            <div class="rec-top">
+              <span class="rec-title">租房契约更新确认书</span>
+              <span class="rec-time">12/02</span>
+            </div>
+            <div class="rec-sub">更新料 1 个月房租，1 月中旬前寄回执信封</div>
+          </div>
+        </div>
+
+        <!-- 左滑确认进回收站示意 -->
+        <div class="swipe-wrap">
+          <div class="swipe-card">
+            <div class="rec-ico"><anjian-icon name="mic" size="14"></anjian-icon></div>
+            <div class="rec-body">
+              <div class="rec-top">
+                <span class="rec-title">客服回电录音（测试）</span>
+                <span class="rec-time">11/28</span>
+              </div>
+              <div class="rec-sub">左滑弹出确认 → 移入30天回收站，不误删</div>
+            </div>
+          </div>
+          <div class="swipe-act">
+            <anjian-icon name="trash-2" size="14"></anjian-icon>
+            <span>回收站</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="hint-bar">长按多选 · 右滑重命名 · 左滑移入回收站</div>
+    </aside>
+
+    <section class="right">
+      <div class="d-head">
+        <div>
+          <div class="d-title">内科诊所 · 处方药服用医嘱</div>
+          <div class="d-meta">录音 06:12 · 2 切片 · 含 2 个重点 · gpt-6.2-sol</div>
+        </div>
+        <div class="d-actions">
+          <span class="pill-btn"><anjian-icon name="refresh-cw" size="12"></anjian-icon>重跑</span>
+          <div class="icon-ghost"><anjian-icon name="more-vertical" size="16"></anjian-icon></div>
+        </div>
+      </div>
+
+      <div class="d-scroll">
+        <div class="player">
+          <div class="play-btn"><anjian-icon name="play" size="14"></anjian-icon></div>
+          <div class="track">
+            <div class="bar-bg"><div class="bar-fill"></div></div>
+            <div class="track-times"><span>02:18</span><span>06:12</span></div>
+          </div>
+          <span class="speed">1.25x</span>
+        </div>
+
+        <div class="sticky">
+          <div class="sticky-h">
+            <span class="sticky-t"><anjian-icon name="bookmark" size="14"></anjian-icon>核心结论与行动项</span>
+            <span class="sticky-copy"><anjian-icon name="copy" size="12"></anjian-icon>复制</span>
+          </div>
+          <ul>
+            <li><strong>抗生素（クラリス）</strong>：早晚饭后各 1 粒，退烧后也需吃满 5 天，不可擅自停药。</li>
+            <li><strong>退烧药（カロナール）</strong>：超 38℃ 再服，每次间隔至少 6 小时。</li>
+            <li><strong>复诊节点</strong>：3 天后若仍高烧或起疹，带本次处方单直接复诊。</li>
+          </ul>
+        </div>
+
+        <div>
+          <div class="md-sec">中文说明与医生原话</div>
+          <p class="md-p" style="margin-top:6px;">
+            「目前判断是急性咽喉炎伴低烧。我开了 5 天的抗生素和止咳化痰药，均在饭后服用；退烧止痛药只在发烧难受时吃就可以，注意多喝温水。」
+          </p>
+        </div>
+
+        <div class="drawer">
+          <div class="drawer-h">
+            <span>原文逐字稿（2 段实时双语字幕）</span>
+            <anjian-icon name="chevron-up" size="15"></anjian-icon>
+          </div>
+          <div class="drawer-line">
+            <b>[01:18]</b>クラリスは朝と夕方の食後に一錠ずつ、五日間飲み切ってください。
+            <span class="drawer-zh">→ 克拉霉素早晚饭后各服一粒，请务必吃满五天。</span>
+          </div>
+          <div class="drawer-line">
+            <b>[04:35]</b>三日経っても熱が下がらない場合は、もう一度来てください。
+            <span class="drawer-zh">→ 如果过了三天还不退烧，请再来复诊一次。</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="followup">
+        <div class="fu-input">继续问小海獭关于这段录音的细节...</div>
+        <div class="fu-send"><anjian-icon name="arrow-up" size="16"></anjian-icon></div>
+      </div>
+    </section>
+  </div>
+
+  <nav class="bnav">
+    <div class="bn on"><span class="bn-pill"><anjian-icon name="bookmarks" size="18"></anjian-icon></span><span>记录</span></div>
+    <div class="bn"><anjian-icon name="camera" size="18"></anjian-icon><span>拍照</span></div>
+    <div class="bn"><anjian-icon name="mic" size="18"></anjian-icon><span>录音</span></div>
+    <div class="bn"><anjian-icon name="sliders-horizontal" size="18"></anjian-icon><span>设置</span></div>
+  </nav>
+</div>
+</body>
+</html>

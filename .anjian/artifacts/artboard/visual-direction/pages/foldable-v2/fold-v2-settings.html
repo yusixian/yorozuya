@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: #141210; color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "PingFang SC", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell { height: 100%; display: flex; flex-direction: column; }
+  .sysbar {
+    height: 34px; padding: 0 20px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; font-weight: 600; color: #8E857A;
+  }
+  .main {
+    flex: 1; display: flex; min-height: 0;
+    border-top: 1px solid rgba(244, 239, 230, 0.06);
+  }
+
+  /* Left Settings Rail (216px) — Ends the endless vertical scroll dump */
+  .rail {
+    width: 216px;
+    border-right: 1px solid rgba(244, 239, 230, 0.07);
+    padding: 18px 12px;
+    display: flex; flex-direction: column; gap: 6px;
+    background: #141210;
+  }
+  .rail-title { font-size: 18px; font-weight: 700; padding: 0 8px 10px; }
+  .nav-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 10px; border-radius: 11px;
+    font-size: 12.5px; color: #A69C90; font-weight: 500;
+  }
+  .nav-item.on {
+    background: rgba(217, 167, 115, 0.14);
+    color: #F4EFE6; font-weight: 650;
+  }
+  .nav-l { display: flex; align-items: center; gap: 9px; }
+  .nav-item.on anjian-icon { color: #D9A773; }
+  .nav-badge {
+    font-size: 10px; padding: 1px 6px; border-radius: 999px;
+    background: rgba(244, 239, 230, 0.07); color: #9A9084;
+  }
+  .nav-badge.warm { background: rgba(217, 167, 115, 0.18); color: #D9A773; }
+  .ver-foot {
+    margin-top: auto; padding: 10px;
+    border-top: 1px solid rgba(244, 239, 230, 0.06);
+    font-size: 10.5px; color: #7C7368;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+
+  /* Right Calm Detail Settings Pane (464px) */
+  .pane {
+    flex: 1; padding: 18px 22px;
+    display: flex; flex-direction: column; gap: 16px;
+    background: #161411; overflow: hidden;
+  }
+  .p-head { display: flex; justify-content: space-between; align-items: center; }
+  .p-head h2 { margin: 0; font-size: 16px; font-weight: 700; }
+  .add-pill {
+    font-size: 11.5px; font-weight: 700;
+    background: #EFE9DE; color: #161412;
+    padding: 6px 12px; border-radius: 999px;
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+  .sec { font-size: 10.5px; font-weight: 650; letter-spacing: 0.06em; color: #7C7368; text-transform: uppercase; }
+  .card {
+    background: #1D1A17;
+    border: 1px solid rgba(244, 239, 230, 0.07);
+    border-radius: 16px;
+    padding: 13px 15px;
+    display: flex; flex-direction: column; gap: 11px;
+  }
+  .row { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; }
+  .row-sub { font-size: 11px; color: #8A8176; margin-top: 2px; }
+  .div { height: 1px; background: rgba(244, 239, 230, 0.06); }
+
+  /* Inset Segmented Control — Signature of Original Phone Prototype */
+  .seg {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+    background: #13110F; padding: 3px; border-radius: 10px;
+  }
+  .seg.two { grid-template-columns: repeat(2, 1fr); }
+  .seg span {
+    text-align: center; font-size: 11.5px; padding: 7px 6px;
+    border-radius: 8px; color: #8A8176;
+  }
+  .seg span.on { background: #EFE9DE; color: #161412; font-weight: 700; }
+
+  .pill-ok {
+    font-size: 10px; font-weight: 600;
+    padding: 2px 8px; border-radius: 999px;
+    background: rgba(136, 179, 151, 0.14); color: #88B397;
+  }
+  .pill-warm {
+    font-size: 10px; font-weight: 600;
+    padding: 2px 8px; border-radius: 999px;
+    background: rgba(217, 167, 115, 0.16); color: #D9A773;
+  }
+  .ghost-btn {
+    font-size: 11px; color: #D8D0C5;
+    border: 1px solid rgba(244, 239, 230, 0.12);
+    padding: 4px 10px; border-radius: 8px;
+  }
+  .trash-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 10px; border-radius: 10px;
+    background: #151310; border: 1px solid rgba(244, 239, 230, 0.05);
+  }
+  .bnav {
+    height: 58px; padding: 0 36px 8px;
+    border-top: 1px solid rgba(244, 239, 230, 0.07);
+    background: #141210;
+    display: grid; grid-template-columns: repeat(4, 1fr); align-items: center;
+  }
+  .bn { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; color: #7C7368; }
+  .bn.on { color: #D9A773; font-weight: 600; }
+  .bn.on .bn-pill { background: rgba(217, 167, 115, 0.16); padding: 3px 16px; border-radius: 999px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="sysbar"><span>03:02</span><span>•••</span><span>5G · 81%</span></div>
+  <div class="main">
+    <aside class="rail">
+      <div class="rail-title">设置</div>
+      <div class="nav-item on">
+        <span class="nav-l"><anjian-icon name="sliders-horizontal" size="15"></anjian-icon>外观与显示</span>
+      </div>
+      <div class="nav-item">
+        <span class="nav-l"><anjian-icon name="key-round" size="15"></anjian-icon>接口与重命名</span>
+        <span class="nav-badge">2</span>
+      </div>
+      <div class="nav-item">
+        <span class="nav-l"><anjian-icon name="audio-lines" size="15"></anjian-icon>离线语音字幕</span>
+        <span class="nav-badge warm">已就绪</span>
+      </div>
+      <div class="nav-item">
+        <span class="nav-l"><anjian-icon name="sparkles" size="15"></anjian-icon>场景预设</span>
+        <span class="nav-badge">6</span>
+      </div>
+      <div class="nav-item">
+        <span class="nav-l"><anjian-icon name="trash-2" size="15"></anjian-icon>回收站</span>
+        <span class="nav-badge">4</span>
+      </div>
+      <div class="nav-item">
+        <span class="nav-l"><anjian-icon name="info" size="15"></anjian-icon>关于与更新</span>
+        <span class="nav-badge warm">NEW</span>
+      </div>
+
+      <div class="ver-foot">
+        <span style="color:#B0A69A;font-weight:600;">万事屋 Yorozuya</span>
+        <span>v0.1.15 · GitHub 自动更新</span>
+      </div>
+    </aside>
+
+    <section class="pane">
+      <div class="p-head">
+        <h2>外观与核心偏好</h2>
+        <span class="add-pill"><anjian-icon name="refresh-cw" size="12"></anjian-icon>检查更新</span>
+      </div>
+
+      <div class="sec">主题与信息密度</div>
+      <div class="card">
+        <div>
+          <div class="row"><span>外观主题</span><span style="font-size:11px;color:#8A8176;">深夜咖啡</span></div>
+          <div class="seg two" style="margin-top:8px;">
+            <span class="on">深夜咖啡</span>
+            <span>生成和纸</span>
+          </div>
+        </div>
+        <div class="div"></div>
+        <div>
+          <div class="row"><span>界面信息密度</span><span style="font-size:11px;color:#8A8176;">高密默认</span></div>
+          <div class="seg" style="margin-top:8px;">
+            <span class="on">高密 Compact</span>
+            <span>适中 Cozy</span>
+            <span>宽松 Relaxed</span>
+          </div>
+        </div>
+        <div class="div"></div>
+        <div class="row">
+          <div>
+            <div>高清小字拍照模式</div>
+            <div class="row-sub">细密合同与药袋自动提升至 2560px</div>
+          </div>
+          <span class="pill-ok">已开启</span>
+        </div>
+      </div>
+
+      <div class="sec">离线语音模型（按需下载）</div>
+      <div class="card">
+        <div class="row">
+          <div>
+            <div style="font-weight:600;">Moonshine 日语极速版</div>
+            <div class="row-sub">45.7 MB · 日语专精 · 0.6s 极速出字</div>
+          </div>
+          <span class="pill-warm">✓ 使用中</span>
+        </div>
+        <div class="div"></div>
+        <div class="row">
+          <div>
+            <div style="font-weight:600;">SenseVoice 官方多语种版</div>
+            <div class="row-sub">155 MB · 中日英混说 + 标点</div>
+          </div>
+          <span class="ghost-btn">切换</span>
+        </div>
+      </div>
+
+      <div class="sec">回收站（30 天后自动清理）</div>
+      <div class="card">
+        <div class="row">
+          <span style="font-size:12px;color:#A69C90;">左滑或批量删除的记录会先暂存于此</span>
+          <span style="font-size:11px;color:#E88B6E;font-weight:600;">清空回收站</span>
+        </div>
+        <div class="trash-row">
+          <div>
+            <div style="font-size:12px;font-weight:600;">长录音 02:43</div>
+            <div class="row-sub">剩余 29 天 · 录音 0 项</div>
+          </div>
+          <span class="ghost-btn">恢复</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <nav class="bnav">
+    <div class="bn"><anjian-icon name="bookmarks" size="18"></anjian-icon><span>记录</span></div>
+    <div class="bn"><anjian-icon name="camera" size="18"></anjian-icon><span>拍照</span></div>
+    <div class="bn"><anjian-icon name="mic" size="18"></anjian-icon><span>录音</span></div>
+    <div class="bn on"><span class="bn-pill"><anjian-icon name="sliders-horizontal" size="18"></anjian-icon></span><span>设置</span></div>
+  </nav>
+</div>
+</body>
+</html>

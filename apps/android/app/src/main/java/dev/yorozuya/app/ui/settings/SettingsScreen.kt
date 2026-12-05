@@ -3,19 +3,26 @@ package dev.yorozuya.app.ui.settings
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -50,15 +57,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -76,6 +87,7 @@ import dev.yorozuya.app.core.speech.SpeechModelCatalog
 import dev.yorozuya.app.core.speech.SpeechModelManager
 import dev.yorozuya.app.core.update.AppUpdater
 import dev.yorozuya.app.core.update.ReleaseUpdateInfo
+import dev.yorozuya.app.core.model.CaptureRecord
 import dev.yorozuya.app.core.model.PromptCategory
 import dev.yorozuya.app.core.model.PromptOutputContract
 import dev.yorozuya.app.core.model.PromptPreset
@@ -83,6 +95,7 @@ import dev.yorozuya.app.core.model.ProviderAudioMode
 import dev.yorozuya.app.core.model.ProviderCapabilities
 import dev.yorozuya.app.core.model.ProviderProfile
 import dev.yorozuya.app.core.model.ProviderProtocol
+import dev.yorozuya.app.core.model.RecordToolType
 import dev.yorozuya.app.core.model.ToolKind
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.core.theme.LocalYorozuyaSpacing
@@ -92,16 +105,29 @@ import dev.yorozuya.app.core.util.UuidV7
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+private enum class SettingsCategory(val label: String) {
+    APPEARANCE("外观与显示"),
+    PROVIDERS("接口与重命名"),
+    SPEECH("离线语音字幕"),
+    PRESETS("场景预设"),
+    TRASH("回收站"),
+    ABOUT("关于与更新"),
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     preferences: UserPreferences,
     providers: List<ProviderProfile>,
     presets: List<PromptPreset>,
+    trashRecords: List<CaptureRecord> = emptyList(),
     requestLogs: List<RequestLogEntity> = emptyList(),
     aiClient: AiClient,
     appUpdater: AppUpdater? = null,
     speechModelManager: SpeechModelManager? = null,
+    onRestoreTrashRecord: (String) -> Unit = {},
+    onPermanentlyDeleteTrashRecord: (String) -> Unit = {},
+    onEmptyTrash: () -> Unit = {},
     onSetActiveAsrModel: (String) -> Unit = {},
     onSetLiveSubtitlesEnabled: (Boolean) -> Unit = {},
     onSetLiveTranslateEnabled: (Boolean) -> Unit = {},
@@ -159,22 +185,32 @@ fun SettingsScreen(
     val displayedLogs = remember(requestLogs, onlyFailedLogs) {
         if (onlyFailedLogs) requestLogs.filter { !it.success } else requestLogs
     }
+    var selectedCategory by rememberSaveable { mutableStateOf(SettingsCategory.APPEARANCE) }
+    var confirmEmptyTrash by remember { mutableStateOf(false) }
 
+    fun categoryBadge(cat: SettingsCategory): String? = when (cat) {
+        SettingsCategory.PROVIDERS -> providers.size.takeIf { it > 0 }?.toString()
+        SettingsCategory.PRESETS -> presets.size.takeIf { it > 0 }?.toString()
+        SettingsCategory.TRASH -> trashRecords.size.takeIf { it > 0 }?.toString()
+        else -> null
+    }
+
+    val detailListContent: @Composable (Modifier) -> Unit = { listModifier ->
     LazyColumn(
-        modifier = modifier
+        modifier = listModifier
             .fillMaxSize()
             .padding(horizontal = spacing.screenPadding),
         verticalArrangement = Arrangement.spacedBy(spacing.itemGap),
     ) {
         item {
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "设置",
+                    text = selectedCategory.label,
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
@@ -194,7 +230,7 @@ fun SettingsScreen(
         }
 
         // 0. 应用内更新（GitHub Release）
-        if (appUpdater != null) {
+        if (selectedCategory == SettingsCategory.ABOUT && appUpdater != null) {
             item {
                 SettingsCard(title = "应用更新") {
                     Row(
@@ -348,7 +384,7 @@ fun SettingsScreen(
         }
 
         // 0.5 离线语音与实时字幕模型
-        if (speechModelManager != null) {
+        if (selectedCategory == SettingsCategory.SPEECH && speechModelManager != null) {
             item {
                 val modelStates by speechModelManager.states.collectAsState()
                 SettingsCard(title = "离线语音与实时字幕") {
@@ -558,7 +594,7 @@ fun SettingsScreen(
         }
 
         // 0.6 会话自动重命名
-        item {
+        if (selectedCategory == SettingsCategory.PROVIDERS) item {
             val renameProvider = providers.firstOrNull { it.id == preferences.renameProviderId }
             val renameSummary = buildString {
                 append(renameProvider?.name ?: "跟随默认接口")
@@ -613,39 +649,47 @@ fun SettingsScreen(
             }
         }
 
-        // 1. 外观与阅读
-        item {
-            SettingsCard(title = "外观") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("深色模式", style = MaterialTheme.typography.bodyLarge)
+        // 1. 外观与阅读（对齐 Anjian flow-byok / fold-v2-settings 内嵌分段选择器）
+        if (selectedCategory == SettingsCategory.APPEARANCE) item {
+            SettingsCard(title = "主题与信息密度") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("外观主题", style = MaterialTheme.typography.bodyMedium)
                         Text(
                             text = if (preferences.darkTheme) "深夜咖啡" else "生成和纸",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Switch(checked = preferences.darkTheme, onCheckedChange = onSetDarkTheme)
+                    YorozuyaSegmentedBar(
+                        options = listOf("深夜咖啡", "生成和纸"),
+                        selectedIndex = if (preferences.darkTheme) 0 else 1,
+                        onSelect = { idx -> onSetDarkTheme(idx == 0) },
+                    )
                 }
 
                 HorizontalDivider(color = extColors.hairline)
 
-                Text("界面密度", style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    UiDensity.entries.forEach { d ->
-                        FilterChip(
-                            selected = preferences.density == d,
-                            onClick = { onSetDensity(d) },
-                            label = { Text(d.label) },
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("界面信息密度", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = preferences.density.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    YorozuyaSegmentedBar(
+                        options = UiDensity.entries.map { it.label },
+                        selectedIndex = UiDensity.entries.indexOf(preferences.density).coerceAtLeast(0),
+                        onSelect = { idx -> onSetDensity(UiDensity.entries[idx]) },
+                    )
                 }
 
                 HorizontalDivider(color = extColors.hairline)
@@ -686,152 +730,154 @@ fun SettingsScreen(
         }
 
         // 2. 模型接口
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("模型接口", style = MaterialTheme.typography.titleMedium)
-                Button(
-                    onClick = { showNewProviderDialog = true },
-                    modifier = Modifier.defaultMinSize(minHeight = 44.dp),
-                ) {
-                    Icon(Icons.Outlined.Add, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text("添加")
-                }
-            }
-        }
-
-        if (providers.isEmpty()) {
+        if (selectedCategory == SettingsCategory.PROVIDERS) {
             item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = extColors.highlightSurface,
-                    border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.35f)),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(spacing.cardPadding),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Text("模型接口", style = MaterialTheme.typography.titleMedium)
+                    Button(
+                        onClick = { showNewProviderDialog = true },
+                        modifier = Modifier.defaultMinSize(minHeight = 44.dp),
                     ) {
-                        Icon(Icons.Outlined.Security, contentDescription = null, tint = extColors.brandWarm)
-                        Text(
-                            text = "添加 API 后即可解读，离线仍可录音和存图。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+                        Icon(Icons.Outlined.Add, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("添加")
                     }
                 }
             }
-        } else {
-            items(providers, key = { it.id }) { profile ->
-                val testResult = testResultMap[profile.id]
-                val isTesting = testingProviderId == profile.id
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = if (profile.isDefault) BorderStroke(1.dp, extColors.brandWarm) else BorderStroke(1.dp, extColors.hairline),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(spacing.cardPadding),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+
+            if (providers.isEmpty()) {
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = extColors.highlightSurface,
+                        border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.35f)),
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.padding(spacing.cardPadding),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text(profile.name, style = MaterialTheme.typography.titleMedium)
-                                    if (profile.isDefault) {
-                                        Text(
-                                            text = "默认",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = extColors.brandWarm,
+                            Icon(Icons.Outlined.Security, contentDescription = null, tint = extColors.brandWarm)
+                            Text(
+                                text = "添加 API 后即可解读，离线仍可录音和存图。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(providers, key = { it.id }) { profile ->
+                    val testResult = testResultMap[profile.id]
+                    val isTesting = testingProviderId == profile.id
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = if (profile.isDefault) BorderStroke(1.dp, extColors.brandWarm) else BorderStroke(1.dp, extColors.hairline),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(spacing.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(profile.name, style = MaterialTheme.typography.titleMedium)
+                                        if (profile.isDefault) {
+                                            Text(
+                                                text = "默认",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = extColors.brandWarm,
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "${if (profile.protocol == ProviderProtocol.OPENAI_COMPATIBLE) "OpenAI 兼容" else "Gemini 原生"} · ${profile.defaultModel}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = profile.baseUrl,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = if (hasSecret(profile)) "Key 已加密" else "未填 Key",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (hasSecret(profile)) extColors.success else extColors.warning,
+                                    )
+                                }
+                                Row {
+                                    IconButton(
+                                        onClick = { editingProvider = profile },
+                                        modifier = Modifier.defaultMinSize(48.dp, 48.dp),
+                                    ) {
+                                        Icon(Icons.Outlined.Edit, contentDescription = "编辑提供商")
+                                    }
+                                    IconButton(
+                                        onClick = { onDeleteProvider(profile) },
+                                        modifier = Modifier.defaultMinSize(48.dp, 48.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Delete,
+                                            contentDescription = "删除提供商",
+                                            tint = MaterialTheme.colorScheme.error,
                                         )
                                     }
                                 }
-                                Text(
-                                    text = "${if (profile.protocol == ProviderProtocol.OPENAI_COMPATIBLE) "OpenAI 兼容" else "Gemini 原生"} · ${profile.defaultModel}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = profile.baseUrl,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = if (hasSecret(profile)) "Key 已加密" else "未填 Key",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (hasSecret(profile)) extColors.success else extColors.warning,
-                                )
                             }
-                            Row {
-                                IconButton(
-                                    onClick = { editingProvider = profile },
-                                    modifier = Modifier.defaultMinSize(48.dp, 48.dp),
-                                ) {
-                                    Icon(Icons.Outlined.Edit, contentDescription = "编辑提供商")
-                                }
-                                IconButton(
-                                    onClick = { onDeleteProvider(profile) },
-                                    modifier = Modifier.defaultMinSize(48.dp, 48.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.Delete,
-                                        contentDescription = "删除提供商",
-                                        tint = MaterialTheme.colorScheme.error,
-                                    )
-                                }
-                            }
-                        }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (!profile.isDefault) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!profile.isDefault) {
+                                    OutlinedButton(
+                                        onClick = { onSetDefaultProvider(profile.id) },
+                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                    ) {
+                                        Icon(Icons.Outlined.CheckCircle, contentDescription = null)
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("设为默认")
+                                    }
+                                }
                                 OutlinedButton(
-                                    onClick = { onSetDefaultProvider(profile.id) },
+                                    enabled = !isTesting,
+                                    onClick = {
+                                        scope.launch {
+                                            testingProviderId = profile.id
+                                            val key = getSecret(profile).orEmpty()
+                                            val res = aiClient.testConnection(profile, key)
+                                            testResultMap = testResultMap + (profile.id to res)
+                                            testingProviderId = null
+                                        }
+                                    },
                                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                                 ) {
-                                    Icon(Icons.Outlined.CheckCircle, contentDescription = null)
+                                    Icon(Icons.Outlined.Refresh, contentDescription = null)
                                     Spacer(Modifier.width(4.dp))
-                                    Text("设为默认")
+                                    Text(if (isTesting) "测试中..." else "测试连通性")
                                 }
                             }
-                            OutlinedButton(
-                                enabled = !isTesting,
-                                onClick = {
-                                    scope.launch {
-                                        testingProviderId = profile.id
-                                        val key = getSecret(profile).orEmpty()
-                                        val res = aiClient.testConnection(profile, key)
-                                        testResultMap = testResultMap + (profile.id to res)
-                                        testingProviderId = null
-                                    }
-                                },
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                            ) {
-                                Icon(Icons.Outlined.Refresh, contentDescription = null)
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (isTesting) "测试中..." else "测试连通性")
-                            }
-                        }
 
-                        testResult?.let { res ->
-                            Text(
-                                text = "${if (res.ok) "✓" else "✗"} ${res.message} (${res.latencyMs}ms)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (res.ok) extColors.success else MaterialTheme.colorScheme.error,
-                            )
+                            testResult?.let { res ->
+                                Text(
+                                    text = "${if (res.ok) "✓" else "✗"} ${res.message} (${res.latencyMs}ms)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (res.ok) extColors.success else MaterialTheme.colorScheme.error,
+                                )
+                            }
                         }
                     }
                 }
@@ -839,103 +885,238 @@ fun SettingsScreen(
         }
 
         // 3. 场景预设
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("场景预设（${presets.size}）", style = MaterialTheme.typography.titleMedium)
-                OutlinedButton(
-                    onClick = {
-                        editingPreset = PromptPreset(
-                            id = "custom-${UuidV7.generate().take(8)}",
-                            title = "",
-                            subtitle = "",
-                            category = PromptCategory.FREEFORM,
-                            supportedTools = listOf(ToolKind.VISION, ToolKind.AUDIO),
-                            iconKey = "chat_bubble_outline",
-                            systemPrompt = "请用简体中文清晰解读用户提供的日本生活资料，第一段固定为 `## 核心结论与行动项`。",
-                            userPromptTemplate = "请帮我解读以下内容。{{userNote}}",
-                            outputContract = PromptOutputContract("markdown", "## 核心结论与行动项"),
-                            sortOrder = 100 + presets.size,
-                            isBuiltin = false,
-                            version = 1,
-                        )
-                    },
-                    modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+        if (selectedCategory == SettingsCategory.PRESETS) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Icon(Icons.Outlined.Add, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text("新建")
+                    Text("场景预设（${presets.size}）", style = MaterialTheme.typography.titleMedium)
+                    OutlinedButton(
+                        onClick = {
+                            editingPreset = PromptPreset(
+                                id = "custom-${UuidV7.generate().take(8)}",
+                                title = "",
+                                subtitle = "",
+                                category = PromptCategory.FREEFORM,
+                                supportedTools = listOf(ToolKind.VISION, ToolKind.AUDIO),
+                                iconKey = "chat_bubble_outline",
+                                systemPrompt = "请用简体中文清晰解读用户提供的日本生活资料，第一段固定为 `## 核心结论与行动项`。",
+                                userPromptTemplate = "请帮我解读以下内容。{{userNote}}",
+                                outputContract = PromptOutputContract("markdown", "## 核心结论与行动项"),
+                                sortOrder = 100 + presets.size,
+                                isBuiltin = false,
+                                version = 1,
+                            )
+                        },
+                        modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("新建")
+                    }
+                }
+            }
+
+            items(presets, key = { it.id }) { preset ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, extColors.hairline),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(spacing.cardPadding),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(preset.title, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = if (preset.isBuiltin) "内置" else "自定义",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (preset.isBuiltin) extColors.brandWarm else extColors.success,
+                                )
+                            }
+                            Text(
+                                text = preset.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Row {
+                            if (preset.isBuiltin) {
+                                IconButton(
+                                    onClick = {
+                                        editingPreset = preset.copy(
+                                            id = "custom-${preset.id}-${UuidV7.generate().take(4)}",
+                                            title = "${preset.title}（自定义）",
+                                            isBuiltin = false,
+                                            sortOrder = 100 + presets.size,
+                                        )
+                                    },
+                                    modifier = Modifier.defaultMinSize(48.dp, 48.dp),
+                                ) {
+                                    Icon(Icons.Outlined.ContentCopy, contentDescription = "复制为自定义预设")
+                                }
+                            } else {
+                                IconButton(
+                                    onClick = { editingPreset = preset },
+                                    modifier = Modifier.defaultMinSize(48.dp, 48.dp),
+                                ) {
+                                    Icon(Icons.Outlined.Edit, contentDescription = "编辑自定义预设")
+                                }
+                                IconButton(
+                                    onClick = { onDeleteCustomPreset(preset.id) },
+                                    modifier = Modifier.defaultMinSize(48.dp, 48.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Delete,
+                                        contentDescription = "删除自定义预设",
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        items(presets, key = { it.id }) { preset ->
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, extColors.hairline),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(spacing.cardPadding),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(preset.title, style = MaterialTheme.typography.titleSmall)
+        // 3.5 回收站（30 天自动过期清理）
+        if (selectedCategory == SettingsCategory.TRASH) {
+            item {
+                SettingsCard(title = "30 天自动清理保护") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (preset.isBuiltin) "内置" else "自定义",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (preset.isBuiltin) extColors.brandWarm else extColors.success,
+                                text = if (trashRecords.isEmpty()) "回收站当前为空" else "共 ${trashRecords.size} 条待清理记录",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                text = "删除的录音与拍照记录会保留 30 天，到期启动时自动彻底删除并释放本地空间。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Text(
-                            text = preset.subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        if (trashRecords.isNotEmpty()) {
+                            Spacer(Modifier.width(8.dp))
+                            OutlinedButton(
+                                onClick = { confirmEmptyTrash = true },
+                                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+                            ) {
+                                Text("清空", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
                     }
-                    Row {
-                        if (preset.isBuiltin) {
-                            IconButton(
-                                onClick = {
-                                    editingPreset = preset.copy(
-                                        id = "custom-${preset.id}-${UuidV7.generate().take(4)}",
-                                        title = "${preset.title}（自定义）",
-                                        isBuiltin = false,
-                                        sortOrder = 100 + presets.size,
+                }
+            }
+
+            if (trashRecords.isEmpty()) {
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, extColors.hairline),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 28.dp, horizontal = 16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text("没有已删除的记录", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "在首页左滑或批量删除时，记录会先安全暂存在这里。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(trashRecords, key = { it.id }) { record ->
+                    val remainingDays = remember(record.deletedAt) { remainingTrashDays(record.deletedAt) }
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, extColors.hairline),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(spacing.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = record.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
                                     )
-                                },
-                                modifier = Modifier.defaultMinSize(48.dp, 48.dp),
-                            ) {
-                                Icon(Icons.Outlined.ContentCopy, contentDescription = "复制为自定义预设")
-                            }
-                        } else {
-                            IconButton(
-                                onClick = { editingPreset = preset },
-                                modifier = Modifier.defaultMinSize(48.dp, 48.dp),
-                            ) {
-                                Icon(Icons.Outlined.Edit, contentDescription = "编辑自定义预设")
-                            }
-                            IconButton(
-                                onClick = { onDeleteCustomPreset(preset.id) },
-                                modifier = Modifier.defaultMinSize(48.dp, 48.dp),
-                            ) {
-                                Icon(
-                                    Icons.Outlined.Delete,
-                                    contentDescription = "删除自定义预设",
-                                    tint = MaterialTheme.colorScheme.error,
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                    ) {
+                                        Text(
+                                            text = if (record.toolType == RecordToolType.AUDIO) "录音" else "拍照",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "剩余 ${remainingDays} 天",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (remainingDays <= 3) MaterialTheme.colorScheme.error else extColors.brandWarm,
                                 )
+                            }
+
+                            Text(
+                                text = "删除于 ${TimeUtil.formatLocalTime(record.deletedAt ?: record.updatedAt)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                TextButton(onClick = { onPermanentlyDeleteTrashRecord(record.id) }) {
+                                    Text("彻底删除", color = MaterialTheme.colorScheme.error)
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                OutlinedButton(
+                                    onClick = { onRestoreTrashRecord(record.id) },
+                                    modifier = Modifier.defaultMinSize(minHeight = 38.dp),
+                                ) {
+                                    Text("恢复记录")
+                                }
                             }
                         }
                     }
@@ -944,7 +1125,7 @@ fun SettingsScreen(
         }
 
         // 4. 关于与诊断入口
-        item {
+        if (selectedCategory == SettingsCategory.ABOUT) item {
             SettingsCard(title = "关于") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1099,6 +1280,173 @@ fun SettingsScreen(
         }
 
         item { Spacer(modifier = Modifier.height(72.dp)) }
+    }
+    }
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        if (maxWidth >= 540.dp) {
+            // 折叠屏展开 / 平板：左侧 204dp 极简分类栏 + 右侧精细设置详情（对齐 fold-v2-settings）
+            Row(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .width(204.dp)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(horizontal = 12.dp, vertical = 14.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "设置中心",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                    Text(
+                        text = "万事屋偏好配置",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                    Spacer(Modifier.height(8.dp))
+
+                    SettingsCategory.entries.forEach { cat ->
+                        val active = selectedCategory == cat
+                        val badge = categoryBadge(cat)
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { selectedCategory = cat },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) extColors.highlightSurface else Color.Transparent,
+                            border = if (active) BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.35f)) else null,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = cat.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (badge != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = if (active) {
+                                            extColors.brandWarm.copy(alpha = 0.18f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                        },
+                                    ) {
+                                        Text(
+                                            text = badge,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.weight(1f))
+                    HorizontalDivider(
+                        color = extColors.hairline,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                    Text(
+                        text = "Yorozuya v${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                }
+
+                VerticalDivider(color = extColors.hairline)
+
+                detailListContent(Modifier.weight(1f))
+            }
+        } else {
+            // 手机 / 外屏：顶部横向胶囊分类栏 + 详情列表
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = spacing.screenPadding, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SettingsCategory.entries.forEach { cat ->
+                        val active = selectedCategory == cat
+                        val badge = categoryBadge(cat)
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { selectedCategory = cat },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) extColors.highlightSurface else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (active) extColors.brandWarm.copy(alpha = 0.45f) else extColors.hairline,
+                            ),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = cat.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (badge != null) {
+                                    Text(
+                                        text = badge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(color = extColors.hairline)
+                detailListContent(Modifier.weight(1f))
+            }
+        }
+    }
+
+    if (confirmEmptyTrash) {
+        AlertDialog(
+            onDismissRequest = { confirmEmptyTrash = false },
+            title = { Text("清空回收站？") },
+            text = {
+                Text("将永久删除回收站中的全部 ${trashRecords.size} 条记录以及本地音频/图片文件，此操作无法恢复。")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmEmptyTrash = false
+                        onEmptyTrash()
+                    },
+                ) {
+                    Text("确认清空")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmEmptyTrash = false }) { Text("取消") }
+            },
+        )
     }
 
     crashReportText?.let { report ->
@@ -1757,4 +2105,65 @@ private fun PromptPresetEditorDialog(
             TextButton(onClick = onDismiss) { Text("取消") }
         },
     )
+}
+
+@Composable
+private fun YorozuyaSegmentedBar(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val extColors = LocalYorozuyaColors.current
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.background,
+        border = BorderStroke(1.dp, extColors.hairline),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            options.forEachIndexed { index, label ->
+                val active = index == selectedIndex
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onSelect(index) },
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (active) extColors.highlightSurface else Color.Transparent,
+                    border = if (active) BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.4f)) else null,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 36.dp)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun remainingTrashDays(deletedAtIso: String?, retentionDays: Long = 30L): Int {
+    if (deletedAtIso.isNullOrBlank()) return retentionDays.toInt()
+    return runCatching {
+        val deletedInstant = java.time.Instant.parse(deletedAtIso)
+        val elapsedDays = java.time.Duration.between(deletedInstant, java.time.Instant.now()).toDays()
+        (retentionDays - elapsedDays).coerceIn(1L, retentionDays).toInt()
+    }.getOrDefault(retentionDays.toInt())
 }

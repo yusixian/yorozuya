@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: #141210; color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "PingFang SC", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell { height: 100%; display: flex; flex-direction: column; }
+  .sysbar {
+    height: 34px; padding: 0 20px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; font-weight: 600; color: #8E857A;
+  }
+  .main {
+    flex: 1; display: flex; min-height: 0;
+    border-top: 1px solid rgba(244, 239, 230, 0.06);
+  }
+
+  /* Left Studio Recorder (272px) */
+  .left {
+    width: 272px;
+    border-right: 1px solid rgba(244, 239, 230, 0.07);
+    padding: 18px 18px 16px;
+    display: flex; flex-direction: column; justify-content: space-between;
+    background: #141210;
+  }
+  .rec-status {
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .live-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11px; font-weight: 600; color: #E88B6E;
+    background: rgba(217, 104, 70, 0.14);
+    border: 1px solid rgba(217, 104, 70, 0.35);
+    padding: 4px 10px; border-radius: 999px;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #D96846; }
+  .hero {
+    display: flex; flex-direction: column; align-items: center; gap: 14px;
+    padding: 12px 0;
+  }
+  .otter {
+    width: 68px; height: 68px; border-radius: 20px; overflow: hidden;
+    border: 1px solid rgba(217, 167, 115, 0.35);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+  }
+  .otter img { width: 100%; height: 100%; object-fit: cover; transform: scale(1.16); }
+  .timer {
+    font-size: 46px; font-weight: 300; letter-spacing: 0.03em;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: #F4EFE6;
+  }
+  .sub-note { font-size: 11px; color: #8A8176; }
+  .wave {
+    height: 36px; display: flex; align-items: center; gap: 6px;
+  }
+  .wave span {
+    width: 4px; border-radius: 999px; background: #D9A773;
+  }
+
+  .mark-btn {
+    width: 100%; height: 44px; border-radius: 12px;
+    background: #1F1C18;
+    border: 1px solid rgba(217, 167, 115, 0.32);
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    font-size: 12.5px; font-weight: 600; color: #E2B47E;
+  }
+  .chunks {
+    background: #1A1714;
+    border: 1px solid rgba(244, 239, 230, 0.06);
+    border-radius: 14px;
+    padding: 11px 12px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .chunks-h { display: flex; justify-content: space-between; font-size: 11px; color: #9E9487; }
+  .chunk-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .chunk-item {
+    background: #141210; border-radius: 9px; padding: 7px 9px;
+    border: 1px solid rgba(244, 239, 230, 0.06);
+  }
+  .chunk-item.done { border-color: rgba(136, 179, 151, 0.3); }
+  .chunk-name { font-size: 10.5px; font-weight: 600; color: #E6DFD3; }
+  .chunk-st { font-size: 10px; color: #88B397; margin-top: 2px; }
+  .chunk-item.live .chunk-st { color: #D9A773; }
+
+  .controls { display: flex; flex-direction: column; gap: 8px; }
+  .ctrl-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .btn-sub {
+    height: 40px; border-radius: 11px;
+    background: #1E1B18; border: 1px solid rgba(244, 239, 230, 0.08);
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    font-size: 12px; color: #E6DFD3; font-weight: 500;
+  }
+  .btn-stop {
+    height: 46px; border-radius: 12px;
+    background: #D96846; color: #FFF9F5;
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    font-size: 13px; font-weight: 700;
+  }
+
+  /* Right Live Bilingual Subtitle Stream (408px) */
+  .right {
+    flex: 1; background: #171411;
+    display: flex; flex-direction: column; min-width: 0;
+  }
+  .r-head {
+    padding: 16px 20px 12px;
+    border-bottom: 1px solid rgba(244, 239, 230, 0.06);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .r-title { font-size: 15px; font-weight: 700; }
+  .r-badge {
+    font-size: 10.5px; color: #D9A773;
+    background: rgba(217, 167, 115, 0.12);
+    border: 1px solid rgba(217, 167, 115, 0.25);
+    padding: 3px 9px; border-radius: 999px;
+  }
+  .feed {
+    flex: 1; padding: 18px 20px;
+    display: flex; flex-direction: column; gap: 16px;
+    overflow: hidden;
+  }
+  .utt {
+    display: flex; flex-direction: column; gap: 4px;
+    padding-left: 12px;
+    border-left: 2px solid rgba(244, 239, 230, 0.09);
+  }
+  .utt.marked {
+    border-left-color: #D9A773;
+    background: rgba(217, 167, 115, 0.07);
+    padding: 10px 12px;
+    border-radius: 0 12px 12px 0;
+  }
+  .utt-ja { font-size: 12px; color: #9A9084; line-height: 1.5; }
+  .utt-ja b { font-family: ui-monospace, monospace; color: #7C7368; margin-right: 6px; font-weight: 500; }
+  .utt-zh { font-size: 14.5px; color: #F4EFE6; line-height: 1.55; font-weight: 500; }
+  .utt-mark-tag {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 10px; color: #D9A773; margin-top: 2px;
+  }
+  .partial {
+    margin-top: auto;
+    background: rgba(217, 167, 115, 0.10);
+    border: 1px solid rgba(217, 167, 115, 0.28);
+    border-radius: 12px;
+    padding: 10px 14px;
+    font-size: 13px; color: #E2B47E;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .bnav {
+    height: 58px; padding: 0 36px 8px;
+    border-top: 1px solid rgba(244, 239, 230, 0.07);
+    background: #141210;
+    display: grid; grid-template-columns: repeat(4, 1fr); align-items: center;
+  }
+  .bn { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; color: #7C7368; }
+  .bn.on { color: #D96846; font-weight: 600; }
+  .bn.on .bn-pill { background: rgba(217, 104, 70, 0.16); padding: 3px 16px; border-radius: 999px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="sysbar"><span>03:02</span><span>•••</span><span>5G · 81%</span></div>
+  <div class="main">
+    <aside class="left">
+      <div class="rec-status">
+        <span style="font-size:12px;color:#8A8176;">医嘱/药品说明</span>
+        <span class="live-pill"><span class="dot"></span>实时同传保活中</span>
+      </div>
+
+      <div class="hero">
+        <div class="otter"><img src="../overview/otter-icon-dark.jpg" alt="" /></div>
+        <div class="timer">07:42</div>
+        <div class="sub-note">可随时锁屏 · 本地识别 + 4 分钟自动落盘</div>
+        <div class="wave">
+          <span style="height:10px;"></span>
+          <span style="height:18px;"></span>
+          <span style="height:26px;"></span>
+          <span style="height:34px;background:#D96846;"></span>
+          <span style="height:24px;"></span>
+          <span style="height:32px;background:#D96846;"></span>
+          <span style="height:22px;"></span>
+          <span style="height:14px;"></span>
+          <span style="height:9px;"></span>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <div class="mark-btn"><anjian-icon name="flag" size="14"></anjian-icon>标个重点时间点 (+07:42)</div>
+        <div class="chunks">
+          <div class="chunks-h"><span>防丢切片 (16kHz M4A)</span><span>1.8 MB</span></div>
+          <div class="chunk-row">
+            <div class="chunk-item done">
+              <div class="chunk-name">Chunk 01</div>
+              <div class="chunk-st">04:00 · 已落盘</div>
+            </div>
+            <div class="chunk-item live">
+              <div class="chunk-name">Chunk 02</div>
+              <div class="chunk-st">03:42 · 录制中</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="ctrl-row">
+          <div class="btn-sub"><anjian-icon name="pause" size="14"></anjian-icon>暂停</div>
+          <div class="btn-sub"><anjian-icon name="save" size="14"></anjian-icon>仅保存</div>
+        </div>
+        <div class="btn-stop"><anjian-icon name="square" size="13"></anjian-icon>结束并立即 AI 解读</div>
+      </div>
+    </aside>
+
+    <section class="right">
+      <div class="r-head">
+        <span class="r-title">实时双语字幕</span>
+        <span class="r-badge">Moonshine 日语极速 · 联网秒翻</span>
+      </div>
+
+      <div class="feed">
+        <div class="utt">
+          <div class="utt-ja"><b>[00:18]</b>今日はどのあたりが一番つらいですか？</div>
+          <div class="utt-zh">今天主要是哪里最不舒服呢？</div>
+        </div>
+
+        <div class="utt marked">
+          <div class="utt-ja"><b>[01:18]</b>クラリスは朝と夕方の食後に一錠ずつ、五日間飲み切ってください。</div>
+          <div class="utt-zh">克拉霉素早晚饭后各吃一粒，退烧后也要吃满五天不要擅自停药。</div>
+          <div class="utt-mark-tag"><anjian-icon name="flag" size="11"></anjian-icon>已标重点 #1 · 自动锚定本句</div>
+        </div>
+
+        <div class="utt">
+          <div class="utt-ja"><b>[03:04]</b>カロナールは38度以上の熱が出た時だけ飲んで大丈夫です。</div>
+          <div class="utt-zh">退烧药（卡洛纳尔）只需要在发烧超过 38 度时服用就可以。</div>
+        </div>
+
+        <div class="utt marked">
+          <div class="utt-ja"><b>[04:35]</b>三日経っても熱が下がらない場合は、処方箋を持って来てください。</div>
+          <div class="utt-zh">如果三天后仍未退烧，请带着这次的处方单直接来复诊。</div>
+          <div class="utt-mark-tag"><anjian-icon name="flag" size="11"></anjian-icon>已标重点 #2</div>
+        </div>
+
+        <div class="partial">
+          <span class="dot" style="background:#D9A773;"></span>
+          <span>… お薬は隣の薬局でそのまま受け取れますので…</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <nav class="bnav">
+    <div class="bn"><anjian-icon name="bookmarks" size="18"></anjian-icon><span>记录</span></div>
+    <div class="bn"><anjian-icon name="camera" size="18"></anjian-icon><span>拍照</span></div>
+    <div class="bn on"><span class="bn-pill"><anjian-icon name="mic" size="18"></anjian-icon></span><span>录音</span></div>
+    <div class="bn"><anjian-icon name="sliders-horizontal" size="18"></anjian-icon><span>设置</span></div>
+  </nav>
+</div>
+</body>
+</html>

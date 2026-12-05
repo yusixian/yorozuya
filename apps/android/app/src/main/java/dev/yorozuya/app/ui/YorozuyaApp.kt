@@ -154,6 +154,7 @@ fun YorozuyaApp(
     val context = LocalContext.current
     val prefs by container.userPreferences.preferencesFlow.collectAsState(initial = UserPreferences())
     val records by container.repository.observeRecords().collectAsState(initial = emptyList())
+    val trashRecords by container.repository.observeTrashRecords().collectAsState(initial = emptyList())
     val providers by container.repository.observeProviders().collectAsState(initial = emptyList())
     val presets by container.repository.observePromptPresets().collectAsState(initial = container.repository.getBuiltinPresets())
     val requestLogs by container.repository.observeRequestLogs().collectAsState(initial = emptyList())
@@ -162,6 +163,7 @@ fun YorozuyaApp(
     val scope = rememberCoroutineScope()
 
     var activeSection by rememberSaveable { mutableStateOf(ActiveSection.RECORDS) }
+    var pendingVisionPresetId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedRecordId by rememberSaveable { mutableStateOf<String?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var recordFilter by rememberSaveable { mutableStateOf(RecordFilter.ALL) }
@@ -179,6 +181,11 @@ fun YorozuyaApp(
             activeSection = ActiveSection.AUDIO
             onConsumeSharedAudio()
         }
+    }
+
+    // 启动时自动清理回收站中超过 30 天的过期记录与本地媒体文件
+    LaunchedEffect(Unit) {
+        runCatching { container.repository.purgeExpiredTrash(container.mediaRootDir, retentionDays = 30L) }
     }
 
     // 若上次进程异常退出导致记录停留在「录音中」，启动时自动恢复为待解读/错误状态
@@ -239,6 +246,8 @@ fun YorozuyaApp(
                         presets = presets,
                         providers = providers,
                         highResSmallText = prefs.highResSmallText,
+                        initialPresetId = pendingVisionPresetId,
+                        onConsumeInitialPreset = { pendingVisionPresetId = null },
                         incomingSharedUris = incomingSharedImages,
                         onConsumeSharedUris = onConsumeSharedImages,
                         imagePreprocessor = container.imagePreprocessor,
@@ -309,10 +318,20 @@ fun YorozuyaApp(
                         preferences = prefs,
                         providers = providers,
                         presets = presets,
+                        trashRecords = trashRecords,
                         requestLogs = requestLogs,
                         aiClient = container.aiClient,
                         appUpdater = container.appUpdater,
                         speechModelManager = container.speechModelManager,
+                        onRestoreTrashRecord = { id ->
+                            scope.launch { container.repository.restoreRecord(id) }
+                        },
+                        onPermanentlyDeleteTrashRecord = { id ->
+                            scope.launch { container.repository.permanentlyDeleteRecord(id, container.mediaRootDir) }
+                        },
+                        onEmptyTrash = {
+                            scope.launch { container.repository.emptyTrash(container.mediaRootDir) }
+                        },
                         onSetActiveAsrModel = { id ->
                             scope.launch { container.userPreferences.setActiveAsrModelId(id) }
                         },
@@ -434,6 +453,18 @@ fun YorozuyaApp(
                         container.repository.updateRecordTitle(recId, newTitle)
                     }
                 }
+                val quickJumpVisionPreset: (String?) -> Unit = { presetKeyword ->
+                    if (!presetKeyword.isNullOrBlank()) {
+                        pendingVisionPresetId = presets.firstOrNull {
+                            it.id.contains(presetKeyword, ignoreCase = true) ||
+                                it.title.contains(presetKeyword, ignoreCase = true)
+                        }?.id
+                    }
+                    activeSection = ActiveSection.VISION
+                }
+                val quickJumpAudio: () -> Unit = {
+                    activeSection = ActiveSection.AUDIO
+                }
 
                 when (layoutMode) {
                     FoldableLayoutMode.COMPACT -> {
@@ -455,8 +486,8 @@ fun YorozuyaApp(
                                     onBatchDeleteRecords = batchDeleteRecords,
                                     onAutoRenameRecord = autoRenameRecord,
                                     onManualRenameRecord = manualRenameRecord,
-                                    onQuickJumpVision = { activeSection = ActiveSection.VISION },
-                                    onQuickJumpAudio = { activeSection = ActiveSection.AUDIO },
+                                    onQuickJumpVision = quickJumpVisionPreset,
+                                    onQuickJumpAudio = quickJumpAudio,
                                     onCloseDetail = { selectedRecordId = null },
                                     visionContent = visionContent,
                                     audioContent = audioContent,
@@ -500,8 +531,8 @@ fun YorozuyaApp(
                                             onBatchDeleteRecords = batchDeleteRecords,
                                             onAutoRenameRecord = autoRenameRecord,
                                             onManualRenameRecord = manualRenameRecord,
-                                            onQuickJumpVision = { activeSection = ActiveSection.VISION },
-                                            onQuickJumpAudio = { activeSection = ActiveSection.AUDIO },
+                                            onQuickJumpVision = quickJumpVisionPreset,
+                                            onQuickJumpAudio = quickJumpAudio,
                                             onCollapseSidebar = { sidebarExpanded = false },
                                             modifier = Modifier
                                                 .width(252.dp)
@@ -650,8 +681,8 @@ fun YorozuyaApp(
                                         onBatchDeleteRecords = batchDeleteRecords,
                                         onAutoRenameRecord = autoRenameRecord,
                                         onManualRenameRecord = manualRenameRecord,
-                                        onQuickJumpVision = { activeSection = ActiveSection.VISION },
-                                        onQuickJumpAudio = { activeSection = ActiveSection.AUDIO },
+                                        onQuickJumpVision = quickJumpVisionPreset,
+                                        onQuickJumpAudio = quickJumpAudio,
                                         onCollapseSidebar = { sidebarExpanded = false },
                                         modifier = Modifier
                                             .width(264.dp)
@@ -797,7 +828,7 @@ private fun CompactShellBody(
     onBatchDeleteRecords: (Set<String>) -> Unit,
     onAutoRenameRecord: suspend (String) -> Result<String>,
     onManualRenameRecord: (String, String) -> Unit,
-    onQuickJumpVision: () -> Unit,
+    onQuickJumpVision: (String?) -> Unit,
     onQuickJumpAudio: () -> Unit,
     onCloseDetail: () -> Unit,
     visionContent: @Composable () -> Unit,
@@ -862,7 +893,7 @@ private fun RecordListPane(
     onBatchDeleteRecords: (Set<String>) -> Unit = {},
     onAutoRenameRecord: suspend (String) -> Result<String> = { Result.failure(UnsupportedOperationException()) },
     onManualRenameRecord: (String, String) -> Unit = { _, _ -> },
-    onQuickJumpVision: () -> Unit = {},
+    onQuickJumpVision: (String?) -> Unit = {},
     onQuickJumpAudio: () -> Unit = {},
     onCollapseSidebar: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -875,6 +906,7 @@ private fun RecordListPane(
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmBatchDelete by remember { mutableStateOf(false) }
+    var pendingSwipeDeleteRecord by remember { mutableStateOf<CaptureRecord?>(null) }
     var renamingRecord by remember { mutableStateOf<CaptureRecord?>(null) }
     var isAiRenaming by remember { mutableStateOf(false) }
     var renameError by remember { mutableStateOf<String?>(null) }
@@ -1031,7 +1063,7 @@ private fun RecordListPane(
                 .padding(bottom = 8.dp),
         )
 
-        // 对齐 Anjian flow-home 原型：快捷工具胶囊行
+        // 对齐 Anjian fold-v2-workspace 原型：快捷工具 2×2 便携入口（带场景预设联动）
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1040,10 +1072,10 @@ private fun RecordListPane(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             listOf(
-                Triple("一键录音", Icons.Outlined.MicNone, onQuickJumpAudio),
-                Triple("公文账单", Icons.Outlined.PhotoCamera, onQuickJumpVision),
-                Triple("医嘱药品", Icons.Outlined.PhotoCamera, onQuickJumpVision),
-                Triple("租房合同", Icons.Outlined.PhotoCamera, onQuickJumpVision),
+                Triple("实时同传", Icons.Outlined.MicNone) { onQuickJumpAudio() },
+                Triple("公文账单", Icons.Outlined.PhotoCamera) { onQuickJumpVision("公文") },
+                Triple("医嘱药品", Icons.Outlined.PhotoCamera) { onQuickJumpVision("医嘱") },
+                Triple("租房合同", Icons.Outlined.PhotoCamera) { onQuickJumpVision("租房") },
             ).forEach { (label, icon, action) ->
                 Surface(
                     onClick = action,
@@ -1052,7 +1084,7 @@ private fun RecordListPane(
                     border = BorderStroke(1.dp, extColors.hairline),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
@@ -1117,12 +1149,12 @@ private fun RecordListPane(
                     val isChecked = rec.id in selectedIds
                     val isSelected = if (selectionMode) isChecked else rec.id == selectedRecordId
                     val cardBg by animateColorAsState(
-                        targetValue = if (isSelected) extColors.highlightSurface else MaterialTheme.colorScheme.surface,
+                        targetValue = if (isSelected) extColors.highlightSurface else Color.Transparent,
                         animationSpec = tween(160),
                         label = "recordCardBg",
                     )
                     val cardBorder by animateColorAsState(
-                        targetValue = if (isSelected) extColors.brandWarm else extColors.hairline,
+                        targetValue = if (isSelected) extColors.brandWarm.copy(alpha = 0.36f) else Color.Transparent,
                         animationSpec = tween(160),
                         label = "recordCardBorder",
                     )
@@ -1131,8 +1163,8 @@ private fun RecordListPane(
                             when (target) {
                                 SwipeToDismissBoxValue.EndToStart -> {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onBatchDeleteRecords(setOf(rec.id))
-                                    true
+                                    pendingSwipeDeleteRecord = rec
+                                    false
                                 }
                                 SwipeToDismissBoxValue.StartToEnd -> {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1209,15 +1241,20 @@ private fun RecordListPane(
                                     },
                                 ),
                             colors = CardDefaults.cardColors(containerColor = cardBg),
-                            border = BorderStroke(width = 1.dp, color = cardBorder),
+                            border = if (isSelected) BorderStroke(width = 1.dp, color = cardBorder) else null,
+                            shape = RoundedCornerShape(10.dp),
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(spacing.cardPadding),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
+                            Column {
+                                if (!isSelected) {
+                                    HorizontalDivider(color = extColors.hairline.copy(alpha = 0.65f))
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                ) {
                                 AnimatedVisibility(
                                     visible = selectionMode,
                                     enter = expandHorizontally(animationSpec = tween(160)) + fadeIn(animationSpec = tween(140)),
@@ -1307,6 +1344,7 @@ private fun RecordListPane(
                                     }
                                 }
                             }
+                            }
                         }
                     }
                 }
@@ -1371,11 +1409,37 @@ private fun RecordListPane(
         )
     }
 
+    pendingSwipeDeleteRecord?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingSwipeDeleteRecord = null },
+            title = { Text("移入回收站") },
+            text = { Text("将「${target.title}」移入回收站？30 天内可在「设置 → 回收站」随时恢复，过期后自动清理。") },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    onClick = {
+                        val id = target.id
+                        pendingSwipeDeleteRecord = null
+                        onBatchDeleteRecords(setOf(id))
+                    },
+                ) {
+                    Text("移入回收站")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingSwipeDeleteRecord = null }) { Text("取消") }
+            },
+        )
+    }
+
     if (confirmBatchDelete) {
         AlertDialog(
             onDismissRequest = { confirmBatchDelete = false },
-            title = { Text("批量删除记录") },
-            text = { Text("确认删除已选中的 ${selectedIds.size} 条记录吗？") },
+            title = { Text("移入回收站") },
+            text = { Text("将已选中的 ${selectedIds.size} 条记录移入回收站？30 天内可在「设置 → 回收站」恢复，过期后自动清理。") },
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(
@@ -1390,7 +1454,7 @@ private fun RecordListPane(
                         onBatchDeleteRecords(toDelete)
                     },
                 ) {
-                    Text("确认删除")
+                    Text("移入回收站")
                 }
             },
             dismissButton = {

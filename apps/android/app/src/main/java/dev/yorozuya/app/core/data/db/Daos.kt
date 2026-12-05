@@ -66,6 +66,22 @@ interface CaptureRecordDao {
     @Query("UPDATE capture_records SET deletedAt = :deletedAt, updatedAt = :deletedAt WHERE id = :recordId")
     suspend fun softDelete(recordId: String, deletedAt: String)
 
+    @Transaction
+    @Query("SELECT * FROM capture_records WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
+    fun observeAllDeleted(): Flow<List<CaptureRecordWithDetails>>
+
+    @Query("SELECT id FROM capture_records WHERE deletedAt IS NOT NULL")
+    suspend fun getAllDeletedIds(): List<String>
+
+    @Query("SELECT id FROM capture_records WHERE deletedAt IS NOT NULL AND deletedAt < :cutoffIso")
+    suspend fun getDeletedIdsBefore(cutoffIso: String): List<String>
+
+    @Query("UPDATE capture_records SET deletedAt = NULL, updatedAt = :updatedAt WHERE id = :recordId")
+    suspend fun restore(recordId: String, updatedAt: String)
+
+    @Query("DELETE FROM capture_records WHERE id = :recordId")
+    suspend fun hardDeleteRecord(recordId: String)
+
     @Query("UPDATE media_items SET chunkStatus = :status, chunkTranscript = :transcript WHERE id = :mediaId")
     suspend fun updateChunkResult(mediaId: String, status: String, transcript: String?)
 }
