@@ -30,6 +30,7 @@ import dev.yorozuya.app.core.speech.LiveAsrSession
 import dev.yorozuya.app.core.speech.LocalSpeechRecognizerFactory
 import dev.yorozuya.app.core.speech.SpeechModelCatalog
 import dev.yorozuya.app.core.speech.SpeechModelSpec
+import dev.yorozuya.app.core.util.CrashDiagnostics
 import dev.yorozuya.app.core.util.HashUtil
 import dev.yorozuya.app.core.util.TimeUtil
 import dev.yorozuya.app.core.util.UuidV7
@@ -283,6 +284,7 @@ class AudioRecordingService : Service() {
         val container = (application as YorozuyaApplication).container
         val modelDir = container.speechModelManager.modelDir(spec.id)
         val vadPath = container.speechModelManager.resolveVadModelPath()
+        CrashDiagnostics.breadcrumb("live_init: model=${spec.id} kind=${spec.kind} vad=${vadPath != null}")
 
         val session = runCatching {
             LocalSpeechRecognizerFactory.createSession(
@@ -295,11 +297,16 @@ class AudioRecordingService : Service() {
                     }
 
                     override fun onFinal(text: String, offsetMs: Long) {
+                        CrashDiagnostics.breadcrumb("live_final: len=${text.length}")
                         handleFinalizedSubtitle(text, offsetMs, translateEnabled)
                     }
                 },
             )
-        }.getOrElse { return it.message ?: "离线语音模型加载失败" }
+        }.getOrElse {
+            CrashDiagnostics.breadcrumb("live_init_session_err: ${it.message}")
+            return it.message ?: "离线语音模型加载失败"
+        }
+        CrashDiagnostics.breadcrumb("live_session_ready")
 
         val minBuf = AudioRecord.getMinBufferSize(
             PCM_SAMPLE_RATE_HZ,
@@ -317,12 +324,14 @@ class AudioRecordingService : Service() {
             )
         }.getOrElse {
             session.release()
+            CrashDiagnostics.breadcrumb("live_audiorecord_err: ${it.message}")
             return it.message ?: "AudioRecord 初始化失败"
         }
 
         if (ar.state != AudioRecord.STATE_INITIALIZED) {
             ar.release()
             session.release()
+            CrashDiagnostics.breadcrumb("live_audiorecord_uninit")
             return "AudioRecord 状态异常"
         }
 
@@ -332,8 +341,10 @@ class AudioRecordingService : Service() {
         }.getOrElse {
             ar.release()
             session.release()
+            CrashDiagnostics.breadcrumb("live_writer_err: ${it.message}")
             return it.message ?: "音频写入器初始化失败"
         }
+        CrashDiagnostics.breadcrumb("live_writer_ready: mime=${writer.mimeType}")
 
         val channel = Channel<Pair<FloatArray, Long>>(capacity = 64)
         liveAsrSession = session
