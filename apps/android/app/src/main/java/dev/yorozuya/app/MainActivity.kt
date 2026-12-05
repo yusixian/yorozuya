@@ -3,6 +3,7 @@ package dev.yorozuya.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DarkMode
@@ -24,13 +25,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import dev.yorozuya.app.core.theme.YorozuyaTheme
-import dev.yorozuya.app.core.theme.YorozuyaThemeMode
 import dev.yorozuya.app.tools.audio.AudioToolScreen
 import dev.yorozuya.app.tools.vision.VisionToolScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         setContent {
             YorozuyaApp()
         }
@@ -45,31 +46,23 @@ private enum class HomeTab(val label: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun YorozuyaApp() {
-    var themeMode by rememberSaveable { mutableStateOf(YorozuyaThemeMode.YORU_KISSA_DARK) }
+    var darkTheme by rememberSaveable { mutableStateOf(true) }
     var activeTab by rememberSaveable { mutableStateOf(HomeTab.VISION) }
 
-    YorozuyaTheme(mode = themeMode) {
+    YorozuyaTheme(darkTheme = darkTheme) {
         Scaffold(
             topBar = {
                 TopAppBar(
                     title = { Text("万事屋 Yorozuya") },
                     actions = {
-                        IconButton(
-                            onClick = {
-                                themeMode = if (themeMode == YorozuyaThemeMode.YORU_KISSA_DARK) {
-                                    YorozuyaThemeMode.KINARI_WASHI_LIGHT
-                                } else {
-                                    YorozuyaThemeMode.YORU_KISSA_DARK
-                                }
-                            },
-                        ) {
+                        IconButton(onClick = { darkTheme = !darkTheme }) {
                             Icon(
-                                imageVector = if (themeMode == YorozuyaThemeMode.YORU_KISSA_DARK) {
+                                imageVector = if (darkTheme) {
                                     Icons.Outlined.LightMode
                                 } else {
                                     Icons.Outlined.DarkMode
                                 },
-                                contentDescription = "切换夜喫茶/生成和纸主题",
+                                contentDescription = "切换深夜咖啡/生成和纸主题",
                             )
                         }
                     },
