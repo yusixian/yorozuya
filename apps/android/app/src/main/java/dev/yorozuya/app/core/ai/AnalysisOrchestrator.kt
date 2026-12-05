@@ -41,14 +41,27 @@ class AnalysisOrchestrator(
         val record = repository.getRecord(recordId)
             ?: return@withContext Result.failure(IllegalArgumentException("记录不存在：$recordId"))
         val provider = providerOverride ?: repository.getDefaultProvider()
-            ?: return@withContext Result.failure(IllegalStateException("尚未配置 BYOK 提供商，请先前往设置页添加"))
+        if (provider == null) {
+            val msg = "尚未配置模型接口，请先前往「设置」添加"
+            recordFailure(record.id, null, "-", preset, msg)
+            return@withContext Result.failure(IllegalStateException(msg))
+        }
         val apiKey = repository.getProviderApiKey(provider)
-            ?: return@withContext Result.failure(IllegalStateException("Keystore 中未找到 ${provider.name} 的 API Key，请重新录入"))
+        if (apiKey.isNullOrBlank()) {
+            val msg = "未找到 ${provider.name} 的 API Key，请在「设置」重新填写"
+            recordFailure(record.id, provider.id, provider.defaultModel, preset, msg)
+            return@withContext Result.failure(IllegalStateException(msg))
+        }
 
         repository.updateRecordStatus(record.id, RecordStatus.PROCESSING)
 
         val audioChunks = record.mediaItems.filter { it.kind == MediaKind.AUDIO_CHUNK }
         val images = record.mediaItems.filter { it.kind == MediaKind.IMAGE }
+        if (audioChunks.isEmpty() && images.isEmpty()) {
+            val msg = "该记录没有可用的本地图片或录音文件"
+            recordFailure(record.id, provider.id, provider.defaultModel, preset, msg)
+            return@withContext Result.failure(IllegalStateException(msg))
+        }
 
         // 多切片音频或 OpenAI 两段式 STT：先逐片转写并缓存 chunkTranscript，再全局流式汇总
         if (audioChunks.isNotEmpty() &&
@@ -134,10 +147,9 @@ class AnalysisOrchestrator(
 
         if (failedCount > 0) {
             val status = if (transcripts.isNotEmpty()) RecordStatus.PARTIAL_ERROR else RecordStatus.ERROR
-            repository.updateRecordStatus(record.id, status)
-            return Result.failure(
-                IllegalStateException("有 $failedCount 个录音切片处理失败（已成功片段已缓存，可随时点击重试补跑）"),
-            )
+            val msg = "有 $failedCount 段录音处理失败（已成功片段已缓存，可在请求日志查看原因或点击重试）"
+            recordFailure(record.id, provider.id, provider.defaultModel, preset, msg, status)
+            return Result.failure(IllegalStateException(msg))
         }
 
         val combinedNote = buildString {
@@ -266,6 +278,34 @@ class AnalysisOrchestrator(
             repository.updateRecordStatus(record.id, RecordStatus.READY)
             Result.success(current)
         }
+    }
+
+    private suspend fun recordFailure(
+        recordId: String,
+        providerId: String?,
+        model: String,
+        preset: PromptPreset,
+        errorMessage: String,
+        recordStatus: RecordStatus = RecordStatus.ERROR,
+    ) {
+        val now = TimeUtil.nowIsoUtc()
+        repository.upsertAnalysis(
+            recordId,
+            AnalysisResult(
+                id = UuidV7.generate(),
+                providerProfileId = providerId ?: UuidV7.generate(),
+                model = model,
+                promptPresetId = preset.id,
+                promptSnapshot = preset.title,
+                status = AnalysisStatus.FAILED,
+                markdown = "",
+                errorMessage = errorMessage,
+                usage = null,
+                createdAt = now,
+                updatedAt = now,
+            ),
+        )
+        repository.updateRecordStatus(recordId, recordStatus)
     }
 
     suspend fun sendFollowUp(

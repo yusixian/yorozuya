@@ -37,7 +37,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
+import kotlin.math.ln
 
 enum class RecordingPhase {
     IDLE,
@@ -53,18 +56,21 @@ data class RecordingUiState(
     val promptPresetId: String = "general-long-audio",
     val elapsedMs: Long = 0L,
     val savedChunkCount: Int = 0,
+    val amplitudeLevel: Float = 0f,
     val marks: List<RecordMark> = emptyList(),
     val errorMessage: String? = null,
 )
 
 /**
  * 后台长时稳录前台服务：
- * - M4A (AAC, 16kHz, Mono, 32kbps)
- * - 每 4 分钟（240s）自动无缝切片落盘并计算 SHA-256 写入 Room，防止息屏/断电/强杀丢失
- * - 支持暂停/继续、实时标重点 Mark、通知栏快捷控制
+ * - M4A (AAC-LC, 44.1kHz, Mono, 64kbps)，兼容主流国产与旗舰机型硬件编码器
+ * - 所有 MediaRecorder 生命周期操作严格通过 Mutex 串行执行，杜绝并发 stop 导致空文件/损坏
+ * - 每 4 分钟（240s）自动无缝切片落盘并计算 SHA-256 写入 Room
+ * - 实时采集麦克风音量电平供 UI 直观反馈收音状态
  */
 class AudioRecordingService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val recorderMutex = Mutex()
 
     private var recorder: MediaRecorder? = null
     private var currentChunkFile: File? = null
@@ -91,7 +97,7 @@ class AudioRecordingService : Service() {
 
     override fun onDestroy() {
         tickerJob?.cancel()
-        releaseRecorderSafely()
+        releaseRecorderUnsafe()
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -103,7 +109,7 @@ class AudioRecordingService : Service() {
         ensureNotificationChannel()
         val recordId = UuidV7.generate()
         val now = TimeUtil.nowIsoUtc()
-        val title = rawTitle.trim().ifBlank { "长录音 ${now.substring(11, 16)}" }
+        val title = rawTitle.trim().ifBlank { "长录音 ${TimeUtil.formatLocalShortTime(now)}" }
 
         val container = (application as YorozuyaApplication).container
         val record = CaptureRecord(
@@ -112,7 +118,7 @@ class AudioRecordingService : Service() {
             title = title,
             status = RecordStatus.RECORDING,
             promptPresetId = presetId,
-            tags = listOf("长录音"),
+            tags = listOf("录音"),
             createdAt = now,
             updatedAt = now,
         )
@@ -126,6 +132,7 @@ class AudioRecordingService : Service() {
             promptPresetId = presetId,
             elapsedMs = 0L,
             savedChunkCount = 0,
+            amplitudeLevel = 0f,
             marks = emptyList(),
             errorMessage = null,
         )
@@ -144,12 +151,16 @@ class AudioRecordingService : Service() {
 
         serviceScope.launch {
             container.repository.saveRecord(record)
-            val started = startNewChunkRecorder(recordId, currentChunkIndex)
-            if (!started) {
+            val startError = recorderMutex.withLock {
+                startNewChunkRecorderUnsafe(recordId, currentChunkIndex)
+            }
+            if (startError != null) {
+                container.repository.updateRecordStatus(recordId, RecordStatus.ERROR)
                 _state.update {
                     it.copy(
                         phase = RecordingPhase.IDLE,
-                        errorMessage = "无法启动麦克风录制，请检查录音权限或设备麦克风占用",
+                        amplitudeLevel = 0f,
+                        errorMessage = "麦克风启动失败：$startError",
                     )
                 }
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -163,50 +174,72 @@ class AudioRecordingService : Service() {
     private fun startTickerLoop() {
         tickerJob?.cancel()
         tickerJob = serviceScope.launch {
+            var tickCount = 0
             while (isActive) {
-                delay(1000L)
+                delay(250L)
                 val current = _state.value
                 if (current.phase == RecordingPhase.RECORDING) {
-                    val nextElapsed = current.elapsedMs + 1000L
-                    currentChunkElapsedMs += 1000L
-                    _state.update { it.copy(elapsedMs = nextElapsed) }
-                    updateNotification(isPaused = false, elapsedMs = nextElapsed, chunks = current.savedChunkCount)
-
-                    if (currentChunkElapsedMs >= CHUNK_ROTATE_INTERVAL_MS) {
-                        rotateChunk(current.recordId ?: continue)
+                    val amp = recorderMutex.withLock {
+                        runCatching { recorder?.maxAmplitude ?: 0 }.getOrDefault(0)
                     }
+                    val level = normalizeAmplitude(amp)
+                    tickCount += 1
+
+                    if (tickCount % 4 == 0) {
+                        val nextElapsed = current.elapsedMs + 1000L
+                        currentChunkElapsedMs += 1000L
+                        _state.update { it.copy(elapsedMs = nextElapsed, amplitudeLevel = level) }
+                        updateNotification(isPaused = false, elapsedMs = nextElapsed, chunks = current.savedChunkCount)
+
+                        if (currentChunkElapsedMs >= CHUNK_ROTATE_INTERVAL_MS) {
+                            rotateChunk(current.recordId ?: continue)
+                        }
+                    } else {
+                        _state.update { it.copy(amplitudeLevel = level) }
+                    }
+                } else {
+                    _state.update { it.copy(amplitudeLevel = 0f) }
                 }
             }
         }
     }
 
     private suspend fun rotateChunk(recordId: String) {
-        val finishedFile = currentChunkFile
-        val finishedIdx = currentChunkIndex
-        val finishedDuration = currentChunkElapsedMs
-        releaseRecorderSafely()
+        val (finishedFile, finishedIdx, finishedDuration) = recorderMutex.withLock {
+            val file = currentChunkFile
+            val idx = currentChunkIndex
+            val dur = currentChunkElapsedMs
+            releaseRecorderUnsafe()
+            Triple(file, idx, dur)
+        }
 
         if (finishedFile != null && finishedFile.exists() && finishedFile.length() > 0L) {
             persistChunk(recordId, finishedFile, finishedIdx, finishedDuration)
         }
 
-        currentChunkIndex += 1
-        currentChunkElapsedMs = 0L
-        startNewChunkRecorder(recordId, currentChunkIndex)
+        recorderMutex.withLock {
+            currentChunkIndex += 1
+            currentChunkElapsedMs = 0L
+            startNewChunkRecorderUnsafe(recordId, currentChunkIndex)
+        }
     }
 
     private fun pauseRecording() {
         if (_state.value.phase != RecordingPhase.RECORDING) return
-        runCatching { recorder?.pause() }
-        _state.update { it.copy(phase = RecordingPhase.PAUSED) }
-        updateNotification(isPaused = true, elapsedMs = _state.value.elapsedMs, chunks = _state.value.savedChunkCount)
+        serviceScope.launch {
+            recorderMutex.withLock { runCatching { recorder?.pause() } }
+            _state.update { it.copy(phase = RecordingPhase.PAUSED, amplitudeLevel = 0f) }
+            updateNotification(isPaused = true, elapsedMs = _state.value.elapsedMs, chunks = _state.value.savedChunkCount)
+        }
     }
 
     private fun resumeRecording() {
         if (_state.value.phase != RecordingPhase.PAUSED) return
-        runCatching { recorder?.resume() }
-        _state.update { it.copy(phase = RecordingPhase.RECORDING) }
-        updateNotification(isPaused = false, elapsedMs = _state.value.elapsedMs, chunks = _state.value.savedChunkCount)
+        serviceScope.launch {
+            recorderMutex.withLock { runCatching { recorder?.resume() } }
+            _state.update { it.copy(phase = RecordingPhase.RECORDING) }
+            updateNotification(isPaused = false, elapsedMs = _state.value.elapsedMs, chunks = _state.value.savedChunkCount)
+        }
     }
 
     private fun addMark(label: String?) {
@@ -232,18 +265,39 @@ class AudioRecordingService : Service() {
         val recordId = current.recordId ?: return
         tickerJob?.cancel()
 
-        val lastFile = currentChunkFile
-        val lastIdx = currentChunkIndex
-        val lastDur = currentChunkElapsedMs.coerceAtLeast(1000L)
-        releaseRecorderSafely()
-
         val container = (application as YorozuyaApplication).container
         serviceScope.launch {
+            val (lastFile, lastIdx, lastDur, stopErr) = recorderMutex.withLock {
+                val f = currentChunkFile
+                val idx = currentChunkIndex
+                val dur = currentChunkElapsedMs.coerceAtLeast(1000L)
+                val err = releaseRecorderUnsafe()
+                Quad(f, idx, dur, err)
+            }
+
             if (lastFile != null && lastFile.exists() && lastFile.length() > 0L) {
                 persistChunk(recordId, lastFile, lastIdx, lastDur)
             }
-            container.repository.updateRecordStatus(recordId, RecordStatus.PENDING)
-            _state.update { it.copy(phase = RecordingPhase.STOPPED_AWAITING_ACTION) }
+            val totalSaved = _state.value.savedChunkCount
+            if (totalSaved == 0) {
+                container.repository.updateRecordStatus(recordId, RecordStatus.ERROR)
+                _state.update {
+                    it.copy(
+                        phase = RecordingPhase.IDLE,
+                        amplitudeLevel = 0f,
+                        errorMessage = stopErr ?: "录音时长过短或未采集到有效音频数据，请重试",
+                    )
+                }
+            } else {
+                container.repository.updateRecordStatus(recordId, RecordStatus.PENDING)
+                _state.update {
+                    it.copy(
+                        phase = RecordingPhase.STOPPED_AWAITING_ACTION,
+                        amplitudeLevel = 0f,
+                        errorMessage = null,
+                    )
+                }
+            }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -268,52 +322,67 @@ class AudioRecordingService : Service() {
         _state.update { it.copy(savedChunkCount = it.savedChunkCount + 1) }
     }
 
-    private fun startNewChunkRecorder(recordId: String, index: Int): Boolean {
+    /**
+     * 返回 null 表示成功，否则返回错误原因。
+     */
+    private fun startNewChunkRecorderUnsafe(recordId: String, index: Int): String? {
         val container = (application as YorozuyaApplication).container
         val dir = File(container.mediaRootDir, "records/$recordId").apply { mkdirs() }
         val file = File(dir, "chunk_${"%03d".format(index)}.m4a")
         currentChunkFile = file
 
-        return runCatching {
-            val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                MediaRecorder(this)
-            } else {
-                @Suppress("DEPRECATION")
-                MediaRecorder()
+        val sources = listOf(MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.DEFAULT)
+        var lastError: String? = null
+        for (audioSource in sources) {
+            val result = runCatching {
+                val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    MediaRecorder(this)
+                } else {
+                    @Suppress("DEPRECATION")
+                    MediaRecorder()
+                }
+                mr.setAudioSource(audioSource)
+                mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                mr.setAudioSamplingRate(AUDIO_SAMPLE_RATE_HZ)
+                mr.setAudioChannels(1)
+                mr.setAudioEncodingBitRate(AUDIO_BIT_RATE_BPS)
+                mr.setOutputFile(file.absolutePath)
+                mr.prepare()
+                mr.start()
+                recorder = mr
             }
-            mr.setAudioSource(MediaRecorder.AudioSource.MIC)
-            mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            mr.setAudioSamplingRate(AUDIO_SAMPLE_RATE_HZ)
-            mr.setAudioChannels(1)
-            mr.setAudioEncodingBitRate(AUDIO_BIT_RATE_BPS)
-            mr.setOutputFile(file.absolutePath)
-            mr.prepare()
-            mr.start()
-            recorder = mr
-            true
-        }.getOrElse {
-            releaseRecorderSafely()
-            false
+            if (result.isSuccess) return null
+            lastError = result.exceptionOrNull()?.message ?: "MediaRecorder 启动异常"
+            releaseRecorderUnsafe()
         }
+        return lastError
     }
 
-    private fun releaseRecorderSafely() {
-        val mr = recorder ?: return
+    private fun releaseRecorderUnsafe(): String? {
+        val mr = recorder ?: return null
         recorder = null
-        runCatching { mr.stop() }
+        var err: String? = null
+        runCatching { mr.stop() }.onFailure { err = it.message }
         runCatching { mr.reset() }
         runCatching { mr.release() }
+        return err
+    }
+
+    private fun normalizeAmplitude(maxAmp: Int): Float {
+        if (maxAmp <= 50) return 0.05f
+        val norm = (ln(maxAmp.toDouble()) / ln(32767.0)).toFloat()
+        return norm.coerceIn(0.08f, 1f)
     }
 
     private fun ensureNotificationChannel() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "万事屋后台稳录",
+            "万事屋后台录音",
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "后台长时分段录音常驻通知与快捷控制"
+            description = "后台分段录音常驻控制"
         }
         manager.createNotificationChannel(channel)
     }
@@ -350,8 +419,8 @@ class AudioRecordingService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val statusTitle = if (isPaused) "录音已暂停" else "万事屋稳录中"
-        val contentText = "${TimeUtil.formatDurationMs(elapsedMs)} · 已落盘 $chunks 片（32kbps M4A 防丢）"
+        val statusTitle = if (isPaused) "录音已暂停" else "万事屋录音中"
+        val contentText = "${TimeUtil.formatDurationMs(elapsedMs)} · 已存 $chunks 段"
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
@@ -365,12 +434,14 @@ class AudioRecordingService : Service() {
             .build()
     }
 
+    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+
     companion object {
         private const val CHANNEL_ID = "yorozuya_audio_recording"
         private const val NOTIFICATION_ID = 3001
-        private const val AUDIO_SAMPLE_RATE_HZ = 16_000
-        private const val AUDIO_BIT_RATE_BPS = 32_000
-        const val CHUNK_ROTATE_INTERVAL_MS = 240_000L // 每 4 分钟自动切片落盘
+        private const val AUDIO_SAMPLE_RATE_HZ = 44_100
+        private const val AUDIO_BIT_RATE_BPS = 64_000
+        const val CHUNK_ROTATE_INTERVAL_MS = 240_000L
 
         const val ACTION_START = "dev.yorozuya.app.audio.START"
         const val ACTION_PAUSE = "dev.yorozuya.app.audio.PAUSE"

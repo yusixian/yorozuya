@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -99,8 +100,34 @@ fun YorozuyaMarkdown(
 @Composable
 private fun MarkdownBodyLines(lines: List<String>) {
     val extColors = LocalYorozuyaColors.current
-    lines.forEach { rawLine ->
-        val trimmed = rawLine.trim()
+    var idx = 0
+    while (idx < lines.size) {
+        val trimmed = lines[idx].trim()
+        if (trimmed.startsWith("```")) {
+            val codeLines = mutableListOf<String>()
+            idx++
+            while (idx < lines.size && !lines[idx].trim().startsWith("```")) {
+                codeLines.add(lines[idx])
+                idx++
+            }
+            if (idx < lines.size) idx++
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                border = BorderStroke(1.dp, extColors.hairline),
+            ) {
+                Text(
+                    text = codeLines.joinToString("\n"),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(10.dp),
+                )
+            }
+            continue
+        }
+        idx++
+        val orderedMatch = ORDERED_LIST_REGEX.matchEntire(trimmed)
         when {
             trimmed.isEmpty() -> Unit
             trimmed == "---" || trimmed == "***" || trimmed == "___" -> {
@@ -138,6 +165,21 @@ private fun MarkdownBodyLines(lines: List<String>) {
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(top = 4.dp),
                 )
+            }
+            orderedMatch != null -> {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "${orderedMatch.groupValues[1]}.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = extColors.brandWarm,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = parseInlineMarkdown(orderedMatch.groupValues[2]),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
             }
             trimmed.startsWith("- [ ] ") || trimmed.startsWith("* [ ] ") -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -209,6 +251,8 @@ private fun MarkdownBodyLines(lines: List<String>) {
         }
     }
 }
+
+private val ORDERED_LIST_REGEX = Regex("^(\\d+)\\.\\s+(.+)$")
 
 private fun splitMarkdownSections(markdown: String): List<MarkdownSection> {
     val result = mutableListOf<MarkdownSection>()

@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: #F6F2EA; color: #1F1C19;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { height: 100%; display: flex; flex-direction: column; position: relative; }
+  .bar { height: 36px; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #4A423A; font-weight: 600; }
+  .body { flex: 1; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+  .h-row { display: flex; align-items: center; justify-content: space-between; }
+  .ver {
+    font-size: 11px; font-weight: 600; color: #B87A4B;
+    background: #FFF6EB; border: 1px solid rgba(184,122,75,.35);
+    padding: 4px 8px; border-radius: 8px;
+  }
+  .card {
+    background: #FFFFFF; border: 1px solid #EAE2D5; border-radius: 12px; padding: 14px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  /* 还原未配置 surfaceContainerHigh 时弹窗/菜单发紫灰的问题 */
+  .m3-purple-dialog {
+    background: #ECE6F0; border: 1px solid #D0C5D8; border-radius: 16px; padding: 14px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .warm-dialog {
+    background: #FFFFFF; border: 1px solid #E5DAC8; border-radius: 16px; padding: 14px;
+    display: flex; flex-direction: column; gap: 8px; box-shadow: 0 8px 24px rgba(31,28,25,.08);
+  }
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .log-card {
+    background: #FFFFFF; border: 1px solid rgba(201,59,78,.35); border-radius: 10px; padding: 10px 12px;
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .mark-bad { outline: 2px dashed #C93B4E; outline-offset: 3px; border-radius: 14px; }
+  .tag {
+    position: absolute; background: rgba(201,59,78,.95); color: #fff;
+    font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 6px;
+    box-shadow: 0 4px 12px rgba(0,0,0,.22); line-height: 1.4;
+  }
+  .fix-hint {
+    margin-top: auto; border-radius: 10px; padding: 10px 12px;
+    background: #EDF5F0; border: 1px solid rgba(74,125,94,.35);
+    font-size: 11.5px; color: #264B34; line-height: 1.5;
+  }
+  .nav {
+    height: 62px; background: #FFFFFF; border-top: 1px solid #EAE2D5;
+    display: grid; grid-template-columns: repeat(4, 1fr); padding: 6px 16px;
+  }
+  .ni { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #6B6257; }
+  .ni.on { color: #B87A4B; font-weight: 600; }
+  .ni-pill { padding: 3px 16px; border-radius: 12px; font-size: 16px; }
+  .ni.on .ni-pill { background: #F3E6D6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar"><span>01:21</span><span>● ● ●</span><span>5G 56%</span></div>
+
+  <div class="body">
+    <div class="h-row">
+      <div style="font-size:20px;font-weight:700">设置（浅色 · 生成和纸走查）</div>
+      <span class="ver">v0.1.2 (3) · 63b17cc</span>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div><div style="font-size:14px;font-weight:600">深色模式</div><div style="font-size:11.5px;color:#6B6257">生成和纸</div></div>
+        <div style="width:44px;height:26px;border-radius:13px;background:#E5DAC8;border:1px solid #C9BFB2"></div>
+      </div>
+    </div>
+
+    <div style="font-size:13px;font-weight:700;margin-top:2px">弹窗与下拉菜单底色对比（M3 surfaceContainer 缺失走查）</div>
+    <div class="compare">
+      <div class="m3-purple-dialog mark-bad">
+        <div style="font-size:13px;font-weight:700;color:#1D1B20">当前：缺 surfaceContainerHigh</div>
+        <div style="font-size:11.5px;color:#49454F;line-height:1.5">
+          AlertDialog / DropdownMenu / 开关轨道在深浅双主题下都会回退为 M3 默认冷紫灰（#ECE6F0 / #2B2930），破坏和纸暖调。
+        </div>
+      </div>
+      <div class="warm-dialog">
+        <div style="font-size:13px;font-weight:700;color:#1F1C19">修复后：完整 5 级暖色阶</div>
+        <div style="font-size:11.5px;color:#6B6257;line-height:1.5">
+          补齐 surfaceContainerLowest~Highest（深色 #100E0C→#2D2823，浅色 #FFFFFF→#EDE6DA），弹窗菜单彻底暖色一致。
+        </div>
+      </div>
+    </div>
+
+    <div style="font-size:13px;font-weight:700;margin-top:4px">请求日志卡片（Mock 失败态走查）</div>
+    <div class="log-card">
+      <div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:600">
+        <span style="color:#C93B4E">✗ chat_stream · OpenAI 主力</span>
+        <span style="color:#6B6257;font-size:11px">502 · 1840ms</span>
+      </div>
+      <div style="font-size:11px;color:#6B6257">gpt-4o-mini · 2026-12-06 00:40:12 UTC</div>
+      <div style="font-size:12px;color:#1F1C19">HTTP 502: Upstream gateway timeout（点开可一键复制脱敏日志）</div>
+    </div>
+
+    <div class="fix-hint">
+      <b>拟修改方案：</b><br/>
+      • <b>#6</b> 在 <code>Theme.kt</code> 补全深浅双主题全部 5 级 <code>surfaceContainer*</code>，消除弹窗/菜单/Switch/Slider 残余冷紫灰<br/>
+      • <b>#7</b> 请求日志时间格式化为本地时区（如 <code>00:40:12</code>），不再直接暴露冰冷的 <code>UTC</code> 字符串
+    </div>
+  </div>
+
+  <div class="nav">
+    <div class="ni"><div class="ni-pill">▤</div><span>记录</span></div>
+    <div class="ni"><div class="ni-pill">◻</div><span>拍照</span></div>
+    <div class="ni"><div class="ni-pill">🎙</div><span>录音</span></div>
+    <div class="ni on"><div class="ni-pill">≡</div><span>设置</span></div>
+  </div>
+
+  <div class="tag" style="left:28px; top:376px;">#6 缺 surfaceContainer 导致弹窗/菜单冒出 M3 紫灰</div>
+  <div class="tag" style="left:368px; top:612px;">#7 日志时间戳应显示本地时间而非 UTC</div>
+</div>
+</body>
+</html>

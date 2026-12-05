@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: #141210; color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { height: 100%; display: flex; flex-direction: column; position: relative; }
+  .bar { height: 36px; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #D7CFC3; font-weight: 600; }
+  .body { flex: 1; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
+  .h1 { font-size: 18px; font-weight: 700; }
+  .card {
+    border-radius: 12px; padding: 14px; background: #1F1C18;
+    border: 1px solid rgba(244,239,230,.1); display: flex; flex-direction: column; gap: 10px;
+  }
+  .card.rec { border-color: #E25B40; }
+  .card.done { background: #27211B; border-color: rgba(217,167,115,.45); }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .btn {
+    flex: 1; height: 46px; border-radius: 12px; display: flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 600; gap: 6px;
+  }
+  .btn.pri { background: #EFE9DE; color: #161412; }
+  .btn.out { border: 1px solid rgba(244,239,230,.22); color: #F4EFE6; }
+  .btn.red { background: #E25B40; color: #fff; }
+  .input {
+    flex: 1; height: 46px; border-radius: 10px; border: 1px solid rgba(244,239,230,.18);
+    padding: 0 12px; display: flex; align-items: center; font-size: 12.5px; color: #9C9387;
+  }
+  .chips { display: flex; gap: 6px; }
+  .chip { height: 30px; padding: 0 10px; border-radius: 8px; font-size: 11.5px; border: 1px solid rgba(244,239,230,.15); color: #CFC6B9; display: inline-flex; align-items: center; }
+  .chip.on { background: #2E251D; color: #D9A773; border-color: rgba(217,167,115,.45); font-weight: 600; }
+  .mark-bad { outline: 2px dashed #E05263; outline-offset: 3px; border-radius: 12px; }
+  .tag {
+    position: absolute; background: rgba(224,82,99,.95); color: #fff;
+    font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 6px;
+    box-shadow: 0 4px 12px rgba(0,0,0,.45); line-height: 1.4;
+  }
+  .fix-hint {
+    margin-top: auto; border-radius: 10px; padding: 10px 12px;
+    background: #1C241E; border: 1px solid rgba(136,179,151,.35);
+    font-size: 11.5px; color: #C5DFCD; line-height: 1.5;
+  }
+  .nav {
+    height: 62px; background: #1F1C18; border-top: 1px solid rgba(244,239,230,.08);
+    display: grid; grid-template-columns: repeat(4, 1fr); padding: 6px 16px;
+  }
+  .ni { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #9C9387; }
+  .ni.on { color: #D9A773; font-weight: 600; }
+  .ni-pill { padding: 3px 16px; border-radius: 12px; font-size: 16px; }
+  .ni.on .ni-pill { background: #2E251D; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar"><span>01:21</span><span>● ● ●</span><span>5G 56%</span></div>
+  <div class="body">
+    <div class="h1">录音进行中 &amp; 停止后操作态走查（Mock）</div>
+
+    <!-- 录音进行中 -->
+    <div class="card rec">
+      <div style="display:flex;justify-content:space-between;font-size:12.5px">
+        <span style="color:#E25B40;font-weight:700">● 录音中</span>
+        <span style="color:#88B397">已存 1 段</span>
+      </div>
+      <div style="font-size:32px;font-weight:500">04:18</div>
+      <div class="row">
+        <div class="input">重点备注（可选）</div>
+        <div class="btn pri" style="flex:0 0 112px">🔖 标重点</div>
+      </div>
+      <div style="font-size:12px;color:#D9A773">• [02:08] 退热药间隔 &nbsp; • [03:45] 复诊时间</div>
+      <div class="row">
+        <div class="btn out">❚❚ 暂停</div>
+        <div class="btn red">■ 停止</div>
+      </div>
+    </div>
+
+    <!-- 停止后操作态 -->
+    <div class="card done mark-bad">
+      <div style="font-size:14px;font-weight:700;color:#D9A773">小海獭已将全部 2 个录音分片稳稳收好！</div>
+      <div style="font-size:12px;color:#CFC6B9">可选择「仅保存」留待有网时再解读，或现在就发起 AI 分段转写与结论汇总。</div>
+      <div class="chips">
+        <span class="chip on">OpenAI 主力</span>
+        <span class="chip">Gemini 备用</span>
+      </div>
+      <div class="row">
+        <div class="btn out">仅保存</div>
+        <div class="btn pri">立即解读</div>
+      </div>
+    </div>
+
+    <!-- 图文拍照多图态 -->
+    <div class="card">
+      <div style="font-size:14px;font-weight:700">图文多图态（已选 3/8 张）</div>
+      <div class="row">
+        <div style="width:68px;height:68px;border-radius:9px;background:#EAE5DC;color:#444;display:flex;align-items:center;justify-content:center;font-size:11px">图 1</div>
+        <div style="width:68px;height:68px;border-radius:9px;background:#EAE5DC;color:#444;display:flex;align-items:center;justify-content:center;font-size:11px">图 2</div>
+        <div style="width:68px;height:68px;border-radius:9px;background:#EAE5DC;color:#444;display:flex;align-items:center;justify-content:center;font-size:11px">图 3</div>
+      </div>
+      <div class="row">
+        <div class="btn out">仅保存</div>
+        <div class="btn pri">立即解读</div>
+      </div>
+    </div>
+
+    <div class="fix-hint">
+      <b>拟修改方案：</b><br/>
+      • <b>#8</b> 停止后文案精简为「已保存 2 段录音」；配置 ≥2 个接口时直接显示接口切换芯片，支持当下选源解读<br/>
+      • <b>#9</b> 录音进行中底部导航栏「录音」高亮朱印红，未录音时恢复正常暖色（修复 #1）
+    </div>
+  </div>
+
+  <div class="nav">
+    <div class="ni"><div class="ni-pill">▤</div><span>记录</span></div>
+    <div class="ni"><div class="ni-pill">◻</div><span>拍照</span></div>
+    <div class="ni on"><div class="ni-pill" style="color:#E25B40">🎙</div><span style="color:#E25B40">录音中</span></div>
+    <div class="ni"><div class="ni-pill">≡</div><span>设置</span></div>
+  </div>
+
+  <div class="tag" style="left:362px; top:380px;">#8 停止后文案偏长，且缺多接口直选</div>
+</div>
+</body>
+</html>

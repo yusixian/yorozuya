@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: #141210; color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { height: 100%; display: flex; flex-direction: column; position: relative; }
+  .bar {
+    height: 36px; padding: 0 20px; display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; color: #D7CFC3; font-weight: 600;
+  }
+  .split { flex: 1; display: grid; grid-template-columns: 248px 1fr; min-height: 0; border-top: 1px solid rgba(244,239,230,.08); }
+  .left {
+    padding: 12px; border-right: 1px solid rgba(244,239,230,.08);
+    display: flex; flex-direction: column; gap: 10px; background: #161411;
+  }
+  .head { display: flex; align-items: center; justify-content: space-between; }
+  .brand { display: flex; align-items: center; gap: 8px; }
+  .av { width: 28px; height: 28px; border-radius: 8px; background: #3A2E24; border: 1px solid rgba(217,167,115,.4); display: flex; align-items: center; justify-content: center; font-size: 13px; }
+  .search { height: 38px; border-radius: 10px; border: 1px solid rgba(244,239,230,.12); background: #1F1C18; padding: 0 10px; display: flex; align-items: center; font-size: 12px; color: #9C9387; }
+  .filters { display: flex; gap: 5px; }
+  .chip {
+    height: 30px; padding: 0 10px; border-radius: 8px; font-size: 11.5px;
+    border: 1px solid rgba(244,239,230,.14); color: #9C9387;
+    display: inline-flex; align-items: center; white-space: nowrap;
+  }
+  .chip.on { background: #2E251D; color: #D9A773; border-color: rgba(217,167,115,.45); font-weight: 600; }
+  .card { border-radius: 11px; padding: 10px; background: #1F1C18; border: 1px solid rgba(244,239,230,.08); }
+  .card.sel { background: #27211B; border-color: #D9A773; }
+  .right { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .h1 { font-size: 19px; font-weight: 700; }
+  .sub { font-size: 12px; color: #9C9387; }
+  .timer-box {
+    border-radius: 12px; padding: 14px; background: #1F1C18; border: 1px solid rgba(244,239,230,.1);
+  }
+  .timer-top { display: flex; justify-content: space-between; font-size: 12px; }
+  .timer-num { font-size: 36px; font-weight: 500; margin-top: 6px; letter-spacing: .02em; }
+  .btn-rec {
+    height: 50px; border-radius: 14px; background: #E25B40; color: #fff;
+    display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 14px; font-weight: 600;
+  }
+  .nav {
+    height: 62px; background: #1F1C18; border-top: 1px solid rgba(244,239,230,.08);
+    display: grid; grid-template-columns: repeat(4, 1fr); padding: 6px 16px;
+  }
+  .ni { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #9C9387; }
+  .ni.on { color: #D9A773; font-weight: 600; }
+  .ni-pill { padding: 3px 16px; border-radius: 12px; font-size: 16px; }
+  .ni.on .ni-pill { background: #2E251D; }
+  /* 还原当前 P0 Bug：Color.Unspecified 导致的纯黑图标 */
+  .black-bug { color: #000000 !important; }
+  .mark-bad { outline: 2px dashed #E05263; outline-offset: 3px; border-radius: 8px; }
+  .tag {
+    position: absolute; background: rgba(224,82,99,.95); color: #fff;
+    font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 6px;
+    box-shadow: 0 4px 12px rgba(0,0,0,.45); line-height: 1.4;
+  }
+  .fix-hint {
+    margin-top: auto; border-radius: 10px; padding: 10px 12px;
+    background: #1C241E; border: 1px solid rgba(136,179,151,.35);
+    font-size: 11.5px; color: #C5DFCD; line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar"><span>01:21</span><span>● ● ●</span><span>5G 56%</span></div>
+  <div class="split">
+    <div class="left">
+      <div class="head">
+        <div class="brand"><div class="av">🦦</div><div><div style="font-size:15px;font-weight:700">万事屋</div><div style="font-size:10.5px;color:#88B397">1 个接口</div></div></div>
+        <span style="color:#D9A773">◧</span>
+      </div>
+      <div class="search">搜索...</div>
+      <div class="filters mark-bad">
+        <span class="chip on">全部</span><span class="chip">图文</span><span class="chip">录音</span><span class="chip">待处理</span>
+      </div>
+      <div class="card sel">
+        <div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:600"><span>租房/合同避坑</span><span style="color:#88B397;font-size:11px">已完成</span></div>
+        <div style="font-size:11px;color:#9C9387;margin-top:3px">图文 · 1 项</div>
+      </div>
+    </div>
+
+    <div class="right">
+      <div><div class="h1">长录音</div><div class="sub">每 4 分钟自动分段保存，后台不中断</div></div>
+
+      <div class="timer-box mark-bad">
+        <div class="timer-top"><span style="color:#D9A773">准备就绪</span><span style="color:#88B397">已安全落盘 0 片</span></div>
+        <div class="timer-num">00:00</div>
+      </div>
+
+      <div style="font-size:12.5px;font-weight:600">解读场景预设</div>
+      <div class="filters mark-bad" style="overflow:hidden">
+        <span class="chip">公文/账单划重点</span>
+        <span class="chip">医嘱/药品说明</span>
+        <span class="chip">租房/合同避坑</span>
+      </div>
+
+      <div class="search" style="height:46px">录音标题（可选，如：区役所住民税窗口）</div>
+      <div class="btn-rec mark-bad">● 一键开始后台稳录</div>
+
+      <div class="fix-hint">
+        <b>拟修改方案：</b><br/>
+        • <b>#1</b> 底部/Rail 录音图标去掉 <code>Color.Unspecified</code>，改为 <code>LocalContentColor.current</code><br/>
+        • <b>#2</b> 录音页把默认选中的「通用长录音」置顶到第 1 个，避免看不见选中态<br/>
+        • <b>#3</b> 待机时隐藏「已安全落盘 0 片」；按钮精简为「开始录音」；左栏「待处理」改为 2 字「待办」防大字号截断
+      </div>
+    </div>
+  </div>
+
+  <div class="nav">
+    <div class="ni"><div class="ni-pill">▤</div><span>记录</span></div>
+    <div class="ni"><div class="ni-pill">◻</div><span>拍照</span></div>
+    <div class="ni on mark-bad"><div class="ni-pill black-bug">●</div><span>录音</span></div>
+    <div class="ni"><div class="ni-pill">≡</div><span>设置</span></div>
+  </div>
+
+  <div class="tag" style="left:16px; top:188px;">#3-c 「待处理」3字在放大字号时易截断 → 改「待办」</div>
+  <div class="tag" style="left:392px; top:126px;">#3-a 未录时显示「已安全落盘 0 片」多余</div>
+  <div class="tag" style="left:360px; top:308px;">#2 默认选中项排第4被裁出屏幕，看似未选中</div>
+  <div class="tag" style="left:415px; top:436px;">#3-b 文案偏长 → 改「开始录音」</div>
+  <div class="tag" style="left:318px; top:846px;">#1 [P0 Bug] Color.Unspecified 导致麦克风变纯黑</div>
+</div>
+</body>
+</html>
