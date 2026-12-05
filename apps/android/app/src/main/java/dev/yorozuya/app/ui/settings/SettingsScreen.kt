@@ -1,5 +1,7 @@
 package dev.yorozuya.app.ui.settings
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -134,6 +137,12 @@ fun SettingsScreen(
     var showUpdateConfigDialog by remember { mutableStateOf(false) }
     var checkingUpdate by remember { mutableStateOf(false) }
     var localHasToken by remember(hasGithubToken) { mutableStateOf(hasGithubToken) }
+    val effectiveRepoSlug = preferences.updateRepoSlug.ifBlank { BuildConfig.REPO_SLUG }
+    fun openExternalUrl(url: String) {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
     var updateInfo by remember { mutableStateOf<ReleaseUpdateInfo?>(null) }
     var updateStatusMsg by remember { mutableStateOf<String?>(null) }
     var downloadProgress by remember { mutableStateOf<Float?>(null) }
@@ -187,7 +196,7 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = preferences.updateRepoSlug.ifBlank { "未配置更新仓库" },
+                                text = effectiveRepoSlug.ifBlank { "未配置更新仓库" },
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             Text(
@@ -206,7 +215,7 @@ fun SettingsScreen(
                             Button(
                                 enabled = !checkingUpdate && downloadProgress == null,
                                 onClick = {
-                                    if (preferences.updateRepoSlug.isBlank()) {
+                                    if (effectiveRepoSlug.isBlank()) {
                                         showUpdateConfigDialog = true
                                         return@Button
                                     }
@@ -217,7 +226,7 @@ fun SettingsScreen(
                                         downloadedApkFile = null
                                         try {
                                             val res = appUpdater.checkLatestRelease(
-                                                repoSlug = preferences.updateRepoSlug,
+                                                repoSlug = effectiveRepoSlug,
                                                 currentVersionName = BuildConfig.VERSION_NAME,
                                                 githubToken = getGithubToken(),
                                             )
@@ -974,6 +983,107 @@ fun SettingsScreen(
             }
         }
 
+        // 5. 关于与 GitHub 仓库入口
+        item {
+            SettingsCard(title = "关于") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("万事屋 Yorozuya", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = "版本 v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${BuildConfig.GIT_SHA}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = extColors.hairline)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            if (effectiveRepoSlug.isNotBlank()) {
+                                openExternalUrl("https://github.com/$effectiveRepoSlug")
+                            } else {
+                                showUpdateConfigDialog = true
+                            }
+                        }
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("GitHub 仓库", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            text = effectiveRepoSlug.ifBlank { "尚未配置仓库，点击设置" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                        contentDescription = "打开 GitHub 仓库",
+                        tint = extColors.brandWarm,
+                    )
+                }
+
+                if (effectiveRepoSlug.isNotBlank()) {
+                    HorizontalDivider(color = extColors.hairline)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { openExternalUrl("https://github.com/$effectiveRepoSlug/releases") }
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Releases 发布页", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                text = "查看历史版本更新日志与 APK 安装包",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                            contentDescription = "打开 Releases",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = extColors.hairline)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { openExternalUrl("https://github.com/settings/personal-access-tokens/new") }
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("创建只读更新 Token", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            text = "前往 GitHub 生成仅含 Contents: Read 权限的 PAT",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                        contentDescription = "创建 GitHub Token",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
         item { Spacer(modifier = Modifier.height(72.dp)) }
     }
 
@@ -1019,8 +1129,8 @@ fun SettingsScreen(
 
     if (showUpdateConfigDialog) {
         UpdateConfigDialog(
-            initialRepo = preferences.updateRepoSlug,
-            hasExistingToken = hasGithubToken,
+            initialRepo = effectiveRepoSlug,
+            hasExistingToken = localHasToken,
             onDismiss = { showUpdateConfigDialog = false },
             onSave = { repo, token ->
                 onSaveUpdateConfig(repo, token)
