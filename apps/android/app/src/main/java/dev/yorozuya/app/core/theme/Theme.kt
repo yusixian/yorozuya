@@ -24,8 +24,13 @@ import dev.yorozuya.app.core.data.prefs.UiDensity
 
 @Immutable
 data class YorozuyaExtendedColors(
+    val isDark: Boolean,
     val brandWarm: Color,
     val highlightSurface: Color,
+    val detailCanvas: Color,
+    val cardSurface: Color,
+    val inputSurface: Color,
+    val recessedSurface: Color,
     val hairline: Color,
     val recording: Color,
     val warning: Color,
@@ -40,17 +45,27 @@ data class YorozuyaSpacing(
 )
 
 private val DarkExtendedColors = YorozuyaExtendedColors(
+    isDark = true,
     brandWarm = YoruBrandWarm,
     highlightSurface = YoruHighlight,
-    hairline = YoruHairline,
-    recording = SemanticRecordDark,
+    detailCanvas = Color(0xFF161411),
+    cardSurface = Color(0xFF1D1A17),
+    inputSurface = Color(0xFF1B1815),
+    recessedSurface = Color(0xFF13110F),
+    hairline = Color(0x12F4EFE6), // rgba(244,239,230,0.07)
+    recording = Color(0xFFD96846),
     warning = SemanticWarningDark,
     success = SemanticSuccessDark,
 )
 
 private val LightExtendedColors = YorozuyaExtendedColors(
+    isDark = false,
     brandWarm = WashiBrandWarm,
     highlightSurface = WashiHighlight,
+    detailCanvas = Color(0xFFFAF7F2),
+    cardSurface = Color(0xFFFFFFFF),
+    inputSurface = Color(0xFFF3EDE3),
+    recessedSurface = Color(0xFFECE5D8),
     hairline = WashiHairline,
     recording = SemanticRecordLight,
     warning = SemanticWarningLight,

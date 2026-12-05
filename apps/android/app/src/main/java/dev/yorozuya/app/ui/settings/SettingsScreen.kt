@@ -32,12 +32,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -70,12 +76,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.yorozuya.app.BuildConfig
 import dev.yorozuya.app.core.ai.AiClient
 import dev.yorozuya.app.core.ai.AiConnectionTestResult
@@ -102,16 +111,20 @@ import dev.yorozuya.app.core.theme.LocalYorozuyaSpacing
 import dev.yorozuya.app.core.util.CrashDiagnostics
 import dev.yorozuya.app.core.util.TimeUtil
 import dev.yorozuya.app.core.util.UuidV7
+import dev.yorozuya.app.ui.components.YorozuyaGhostButton
+import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
+import dev.yorozuya.app.ui.components.YorozuyaSectionLabel
+import dev.yorozuya.app.ui.components.YorozuyaSegmentedBar
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private enum class SettingsCategory(val label: String) {
-    APPEARANCE("外观与显示"),
-    PROVIDERS("接口与重命名"),
-    SPEECH("离线语音字幕"),
-    PRESETS("场景预设"),
-    TRASH("回收站"),
-    ABOUT("关于与更新"),
+private enum class SettingsCategory(val label: String, val icon: ImageVector) {
+    APPEARANCE("外观与显示", Icons.Outlined.Tune),
+    PROVIDERS("接口与重命名", Icons.Outlined.VpnKey),
+    SPEECH("离线语音字幕", Icons.Outlined.GraphicEq),
+    PRESETS("场景预设", Icons.Outlined.AutoAwesome),
+    TRASH("回收站", Icons.Outlined.DeleteOutline),
+    ABOUT("关于与更新", Icons.Outlined.Info),
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -199,11 +212,12 @@ fun SettingsScreen(
     LazyColumn(
         modifier = listModifier
             .fillMaxSize()
-            .padding(horizontal = spacing.screenPadding),
-        verticalArrangement = Arrangement.spacedBy(spacing.itemGap),
+            .background(extColors.detailCanvas)
+            .padding(horizontal = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(14.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -211,20 +225,45 @@ fun SettingsScreen(
             ) {
                 Text(
                     text = selectedCategory.label,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
                     color = MaterialTheme.colorScheme.onBackground,
                 )
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = extColors.highlightSurface,
-                    border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.35f)),
-                ) {
-                    Text(
-                        text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${BuildConfig.GIT_SHA}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = extColors.brandWarm,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
+                when (selectedCategory) {
+                    SettingsCategory.PROVIDERS -> {
+                        YorozuyaIvoryButton(
+                            text = "添加接口",
+                            icon = Icons.Outlined.Add,
+                            height = 32.dp,
+                            onClick = { showNewProviderDialog = true },
+                        )
+                    }
+                    SettingsCategory.TRASH -> {
+                        if (trashRecords.isNotEmpty()) {
+                            YorozuyaGhostButton(
+                                text = "清空回收站",
+                                height = 30.dp,
+                                textColor = extColors.recording,
+                                borderColor = extColors.recording.copy(alpha = 0.35f),
+                                onClick = { confirmEmptyTrash = true },
+                            )
+                        }
+                    }
+                    else -> {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = extColors.brandWarm.copy(alpha = 0.14f),
+                        ) {
+                            Text(
+                                text = "v${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                color = extColors.brandWarm,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -695,19 +734,24 @@ fun SettingsScreen(
                 HorizontalDivider(color = extColors.hairline)
 
                 val percent = (preferences.fontScale * 100f).roundToInt()
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("字体大小", style = MaterialTheme.typography.titleSmall)
-                    Text("$percent%", style = MaterialTheme.typography.labelLarge, color = extColors.brandWarm)
+                val fontSteps = listOf(0.9f to "90%", 1.0f to "100%", 1.1f to "110%", 1.2f to "120%")
+                val closestFontIdx = fontSteps.indices.minByOrNull { kotlin.math.abs(fontSteps[it].first - preferences.fontScale) } ?: 1
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("全局字号缩放", style = MaterialTheme.typography.bodyMedium)
+                        Text("$percent%", style = MaterialTheme.typography.labelSmall, color = extColors.brandWarm)
+                    }
+                    YorozuyaSegmentedBar(
+                        options = fontSteps.map { it.second },
+                        selectedIndex = closestFontIdx,
+                        onSelect = { idx -> onSetFontScale(fontSteps[idx].first) },
+                    )
                 }
-                Slider(
-                    value = preferences.fontScale,
-                    onValueChange = { onSetFontScale((it * 20f).roundToInt() / 20f) },
-                    valueRange = 0.9f..1.3f,
-                    steps = 7,
-                )
+
+                HorizontalDivider(color = extColors.hairline)
 
                 Row(
                     modifier = Modifier
@@ -1285,73 +1329,85 @@ fun SettingsScreen(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         if (maxWidth >= 540.dp) {
-            // 折叠屏展开 / 平板：左侧 204dp 极简分类栏 + 右侧精细设置详情（对齐 fold-v2-settings）
+            // 1:1 对齐 fold-v2-settings：左侧 216dp #141210 极简图标分类栏 + 右侧 #161411 沉静详情页
             Row(modifier = Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
-                        .width(204.dp)
+                        .width(216.dp)
                         .fillMaxHeight()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(horizontal = 12.dp, vertical = 14.dp)
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(horizontal = 12.dp, vertical = 16.dp)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Text(
-                        text = "设置中心",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 8.dp),
+                        text = "设置",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.padding(start = 10.dp, bottom = 10.dp),
                     )
-                    Text(
-                        text = "万事屋偏好配置",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                    Spacer(Modifier.height(8.dp))
 
                     SettingsCategory.entries.forEach { cat ->
                         val active = selectedCategory == cat
                         val badge = categoryBadge(cat)
-                        Surface(
+                        val isWarmBadge = cat == SettingsCategory.SPEECH || cat == SettingsCategory.ABOUT
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { selectedCategory = cat },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (active) extColors.highlightSurface else Color.Transparent,
-                            border = if (active) BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.35f)) else null,
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(
+                                    if (active) extColors.brandWarm.copy(alpha = 0.14f) else Color.Transparent,
+                                )
+                                .clickable { selectedCategory = cat }
+                                .padding(horizontal = 11.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                modifier = Modifier.weight(1f),
                             ) {
+                                Icon(
+                                    imageVector = cat.icon,
+                                    contentDescription = null,
+                                    tint = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
                                 Text(
                                     text = cat.label,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                    ),
+                                    color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                if (badge != null) {
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = if (active) {
-                                            extColors.brandWarm.copy(alpha = 0.18f)
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                                        },
-                                    ) {
-                                        Text(
-                                            text = badge,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            }
+                            if (badge != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(
+                                            if (active || isWarmBadge) {
+                                                extColors.brandWarm.copy(alpha = 0.18f)
+                                            } else if (extColors.isDark) {
+                                                Color(0x12F4EFE6)
+                                            } else {
+                                                Color(0x141F1C19)
+                                            },
                                         )
-                                    }
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = badge,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        color = if (active || isWarmBadge) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }
@@ -1360,14 +1416,23 @@ fun SettingsScreen(
                     Spacer(Modifier.weight(1f))
                     HorizontalDivider(
                         color = extColors.hairline,
-                        modifier = Modifier.padding(vertical = 8.dp),
+                        modifier = Modifier.padding(vertical = 10.dp),
                     )
-                    Text(
-                        text = "Yorozuya v${BuildConfig.VERSION_NAME}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    )
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "万事屋 Yorozuya",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                        )
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME} · GitHub 自动更新",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        )
+                    }
                 }
 
                 VerticalDivider(color = extColors.hairline)
@@ -1375,47 +1440,53 @@ fun SettingsScreen(
                 detailListContent(Modifier.weight(1f))
             }
         } else {
-            // 手机 / 外屏：顶部横向胶囊分类栏 + 详情列表
-            Column(modifier = Modifier.fillMaxSize()) {
+            // 手机 / 外屏：无边框顶部胶囊分类栏 + 详情列表
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background),
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = spacing.screenPadding, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SettingsCategory.entries.forEach { cat ->
                         val active = selectedCategory == cat
                         val badge = categoryBadge(cat)
-                        Surface(
+                        Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { selectedCategory = cat },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (active) extColors.highlightSurface else MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(
-                                1.dp,
-                                if (active) extColors.brandWarm.copy(alpha = 0.45f) else extColors.hairline,
-                            ),
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    if (active) extColors.brandWarm.copy(alpha = 0.16f) else Color.Transparent,
+                                )
+                                .clickable { selectedCategory = cat }
+                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
+                            Icon(
+                                imageVector = cat.icon,
+                                contentDescription = null,
+                                tint = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = cat.label,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                ),
+                                color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (badge != null) {
                                 Text(
-                                    text = cat.label,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    text = badge,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                     color = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                if (badge != null) {
-                                    Text(
-                                        text = badge,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
                             }
                         }
                     }
@@ -1787,19 +1858,26 @@ private fun SettingsCard(
     title: String,
     content: @Composable () -> Unit,
 ) {
-    val spacing = LocalYorozuyaSpacing.current
     val extColors = LocalYorozuyaColors.current
-    Card(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, extColors.hairline),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(spacing.cardPadding),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        YorozuyaSectionLabel(text = title)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = extColors.cardSurface,
+            border = BorderStroke(1.dp, extColors.hairline),
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 15.dp, vertical = 13.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                content()
+            }
         }
     }
 }
@@ -2105,58 +2183,6 @@ private fun PromptPresetEditorDialog(
             TextButton(onClick = onDismiss) { Text("取消") }
         },
     )
-}
-
-@Composable
-private fun YorozuyaSegmentedBar(
-    options: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val extColors = LocalYorozuyaColors.current
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.background,
-        border = BorderStroke(1.dp, extColors.hairline),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            options.forEachIndexed { index, label ->
-                val active = index == selectedIndex
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onSelect(index) },
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (active) extColors.highlightSurface else Color.Transparent,
-                    border = if (active) BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.4f)) else null,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 36.dp)
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
-    }
 }
 
 private fun remainingTrashDays(deletedAtIso: String?, retentionDays: Long = 30L): Int {

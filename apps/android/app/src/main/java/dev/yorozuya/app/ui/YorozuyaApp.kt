@@ -16,6 +16,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -48,7 +50,10 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.HomeWork
+import androidx.compose.material.icons.outlined.MedicalServices
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MicNone
 import androidx.compose.material.icons.outlined.PhotoCamera
@@ -103,8 +108,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.yorozuya.app.R
 import dev.yorozuya.app.core.data.prefs.UserPreferences
 import dev.yorozuya.app.core.di.AppContainer
@@ -125,6 +133,9 @@ import dev.yorozuya.app.tools.vision.VisionToolScreen
 import dev.yorozuya.app.ui.adaptive.FoldableLayoutMode
 import dev.yorozuya.app.ui.adaptive.layoutModeForWidth
 import dev.yorozuya.app.ui.adaptive.rememberFoldablePosture
+import dev.yorozuya.app.ui.components.YorozuyaGhostIconButton
+import dev.yorozuya.app.ui.components.YorozuyaPillTabs
+import dev.yorozuya.app.ui.components.YorozuyaSearchField
 import dev.yorozuya.app.ui.detail.RecordDetailPane
 import dev.yorozuya.app.ui.settings.SettingsScreen
 import kotlinx.coroutines.launch
@@ -474,6 +485,7 @@ fun YorozuyaApp(
                                     activeSection = activeSection,
                                     selectedRecord = if (selectedRecordId != null) selectedRecord else null,
                                     records = filteredRecords,
+                                    allRecords = records,
                                     searchQuery = searchQuery,
                                     recordFilter = recordFilter,
                                     providerCount = providers.size,
@@ -508,16 +520,18 @@ fun YorozuyaApp(
                     }
 
                     FoldableLayoutMode.MEDIUM -> {
+                        val showRecordSidebar = sidebarExpanded && activeSection == ActiveSection.RECORDS
                         Column(modifier = Modifier.fillMaxSize()) {
                             Row(modifier = Modifier.weight(1f)) {
                                 AnimatedVisibility(
-                                    visible = sidebarExpanded,
-                                    enter = expandHorizontally(),
-                                    exit = shrinkHorizontally(),
+                                    visible = showRecordSidebar,
+                                    enter = expandHorizontally(animationSpec = tween(180)),
+                                    exit = shrinkHorizontally(animationSpec = tween(160)),
                                 ) {
                                     Row(modifier = Modifier.fillMaxHeight()) {
                                         RecordListPane(
                                             records = filteredRecords,
+                                            allRecords = records,
                                             selectedRecordId = selectedRecord?.id,
                                             searchQuery = searchQuery,
                                             recordFilter = recordFilter,
@@ -535,7 +549,7 @@ fun YorozuyaApp(
                                             onQuickJumpAudio = quickJumpAudio,
                                             onCollapseSidebar = { sidebarExpanded = false },
                                             modifier = Modifier
-                                                .width(252.dp)
+                                                .width(268.dp)
                                                 .fillMaxHeight(),
                                         )
                                         VerticalDivider(color = extColors.hairline)
@@ -547,7 +561,7 @@ fun YorozuyaApp(
                                         .weight(1f)
                                         .fillMaxHeight(),
                                 ) {
-                                    val expandSidebarButton: (@Composable () -> Unit)? = if (!sidebarExpanded) {
+                                    val expandSidebarButton: (@Composable () -> Unit)? = if (activeSection == ActiveSection.RECORDS && !sidebarExpanded) {
                                         {
                                             SidebarExpandButton(
                                                 count = filteredRecords.size,
@@ -582,30 +596,33 @@ fun YorozuyaApp(
                     }
 
                     FoldableLayoutMode.EXPANDED -> {
+                        val showRecordSidebar = sidebarExpanded && activeSection == ActiveSection.RECORDS
                         Row(modifier = Modifier.fillMaxSize()) {
                             val railItemColors = NavigationRailItemDefaults.colors(
                                 selectedIconColor = extColors.brandWarm,
                                 selectedTextColor = extColors.brandWarm,
-                                indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                                indicatorColor = extColors.brandWarm.copy(alpha = 0.16f),
                                 unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             NavigationRail(
                                 modifier = Modifier.width(68.dp),
-                                containerColor = MaterialTheme.colorScheme.surface,
+                                containerColor = MaterialTheme.colorScheme.background,
                             ) {
                                 Spacer(Modifier.height(8.dp))
-                                IconButton(
-                                    onClick = { sidebarExpanded = !sidebarExpanded },
-                                    modifier = Modifier.defaultMinSize(48.dp, 48.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = if (sidebarExpanded) Icons.AutoMirrored.Outlined.MenuOpen else Icons.Outlined.Menu,
-                                        contentDescription = if (sidebarExpanded) "收起列表" else "展开列表",
-                                        tint = extColors.brandWarm,
-                                    )
+                                if (activeSection == ActiveSection.RECORDS) {
+                                    IconButton(
+                                        onClick = { sidebarExpanded = !sidebarExpanded },
+                                        modifier = Modifier.defaultMinSize(48.dp, 48.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (sidebarExpanded) Icons.AutoMirrored.Outlined.MenuOpen else Icons.Outlined.Menu,
+                                            contentDescription = if (sidebarExpanded) "收起列表" else "展开列表",
+                                            tint = extColors.brandWarm,
+                                        )
+                                    }
+                                    Spacer(Modifier.height(4.dp))
                                 }
-                                Spacer(Modifier.height(4.dp))
                                 NavigationRailItem(
                                     selected = activeSection == ActiveSection.RECORDS,
                                     onClick = { activeSection = ActiveSection.RECORDS },
@@ -661,13 +678,14 @@ fun YorozuyaApp(
                             VerticalDivider(color = extColors.hairline)
 
                             AnimatedVisibility(
-                                visible = sidebarExpanded,
-                                enter = expandHorizontally(),
-                                exit = shrinkHorizontally(),
+                                visible = showRecordSidebar,
+                                enter = expandHorizontally(animationSpec = tween(180)),
+                                exit = shrinkHorizontally(animationSpec = tween(160)),
                             ) {
                                 Row(modifier = Modifier.fillMaxHeight()) {
                                     RecordListPane(
                                         records = filteredRecords,
+                                        allRecords = records,
                                         selectedRecordId = selectedRecord?.id,
                                         searchQuery = searchQuery,
                                         recordFilter = recordFilter,
@@ -685,7 +703,7 @@ fun YorozuyaApp(
                                         onQuickJumpAudio = quickJumpAudio,
                                         onCollapseSidebar = { sidebarExpanded = false },
                                         modifier = Modifier
-                                            .width(264.dp)
+                                            .width(268.dp)
                                             .fillMaxHeight(),
                                     )
                                     VerticalDivider(color = extColors.hairline)
@@ -725,73 +743,71 @@ private fun YorozuyaBottomNavBar(
     onSelect: (ActiveSection) -> Unit,
 ) {
     val extColors = LocalYorozuyaColors.current
-    val itemColors = NavigationBarItemDefaults.colors(
-        selectedIconColor = extColors.brandWarm,
-        selectedTextColor = extColors.brandWarm,
-        indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
-        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    val items = listOf(
+        Triple(ActiveSection.RECORDS, "记录", Pair(Icons.Rounded.Bookmarks, Icons.Outlined.Bookmarks)),
+        Triple(ActiveSection.VISION, "拍照", Pair(Icons.Rounded.PhotoCamera, Icons.Outlined.PhotoCamera)),
+        Triple(ActiveSection.AUDIO, if (isRecordingNow) "录音中" else "录音", Pair(Icons.Rounded.Mic, Icons.Outlined.MicNone)),
+        Triple(ActiveSection.SETTINGS, "设置", Pair(Icons.Rounded.Tune, Icons.Outlined.Tune)),
     )
 
-    NavigationBar(
-        containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp,
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(58.dp)
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        NavigationBarItem(
-            selected = activeSection == ActiveSection.RECORDS,
-            onClick = { onSelect(ActiveSection.RECORDS) },
-            colors = itemColors,
-            icon = {
-                Icon(
-                    if (activeSection == ActiveSection.RECORDS) Icons.Rounded.Bookmarks else Icons.Outlined.Bookmarks,
-                    contentDescription = "记录",
-                )
-            },
-            label = { Text("记录", style = MaterialTheme.typography.labelSmall) },
-        )
-        NavigationBarItem(
-            selected = activeSection == ActiveSection.VISION,
-            onClick = { onSelect(ActiveSection.VISION) },
-            colors = itemColors,
-            icon = {
-                Icon(
-                    if (activeSection == ActiveSection.VISION) Icons.Rounded.PhotoCamera else Icons.Outlined.PhotoCamera,
-                    contentDescription = "拍照",
-                )
-            },
-            label = { Text("拍照", style = MaterialTheme.typography.labelSmall) },
-        )
-        NavigationBarItem(
-            selected = activeSection == ActiveSection.AUDIO,
-            onClick = { onSelect(ActiveSection.AUDIO) },
-            colors = itemColors,
-            icon = {
-                Icon(
-                    if (activeSection == ActiveSection.AUDIO) Icons.Rounded.Mic else Icons.Outlined.MicNone,
-                    contentDescription = "录音",
-                    tint = if (isRecordingNow) extColors.recording else LocalContentColor.current,
-                )
-            },
-            label = {
+        items.forEach { (section, label, icons) ->
+            val selected = activeSection == section
+            val isLiveAudioTab = section == ActiveSection.AUDIO && isRecordingNow
+            val activeTint = if (isLiveAudioTab) extColors.recording else extColors.brandWarm
+            val pillBg = if (isLiveAudioTab) {
+                extColors.recording.copy(alpha = 0.16f)
+            } else {
+                extColors.brandWarm.copy(alpha = 0.16f)
+            }
+            val contentTint = when {
+                selected -> activeTint
+                isLiveAudioTab -> extColors.recording
+                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onSelect(section) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (selected) pillBg else Color.Transparent)
+                        .padding(horizontal = 16.dp, vertical = 3.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (selected) icons.first else icons.second,
+                        contentDescription = label,
+                        tint = contentTint,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    text = if (isRecordingNow) "录音中" else "录音",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isRecordingNow) extColors.recording else LocalContentColor.current,
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.5.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    ),
+                    color = contentTint,
+                    maxLines = 1,
                 )
-            },
-        )
-        NavigationBarItem(
-            selected = activeSection == ActiveSection.SETTINGS,
-            onClick = { onSelect(ActiveSection.SETTINGS) },
-            colors = itemColors,
-            icon = {
-                Icon(
-                    if (activeSection == ActiveSection.SETTINGS) Icons.Rounded.Tune else Icons.Outlined.Tune,
-                    contentDescription = "设置",
-                )
-            },
-            label = { Text("设置", style = MaterialTheme.typography.labelSmall) },
-        )
+            }
+        }
     }
 }
 
@@ -819,6 +835,7 @@ private fun CompactShellBody(
     activeSection: ActiveSection,
     selectedRecord: CaptureRecord?,
     records: List<CaptureRecord>,
+    allRecords: List<CaptureRecord>,
     searchQuery: String,
     recordFilter: RecordFilter,
     providerCount: Int,
@@ -860,6 +877,7 @@ private fun CompactShellBody(
         else -> {
             RecordListPane(
                 records = records,
+                allRecords = allRecords,
                 selectedRecordId = null,
                 searchQuery = searchQuery,
                 recordFilter = recordFilter,
@@ -883,6 +901,7 @@ private fun CompactShellBody(
 @Composable
 private fun RecordListPane(
     records: List<CaptureRecord>,
+    allRecords: List<CaptureRecord> = records,
     selectedRecordId: String?,
     searchQuery: String,
     recordFilter: RecordFilter,
@@ -911,6 +930,10 @@ private fun RecordListPane(
     var isAiRenaming by remember { mutableStateOf(false) }
     var renameError by remember { mutableStateOf<String?>(null) }
 
+    val audioCount = remember(allRecords) { allRecords.count { it.toolType == RecordToolType.AUDIO } }
+    val visionCount = remember(allRecords) { allRecords.count { it.toolType == RecordToolType.VISION } }
+    val pendingCount = remember(allRecords) { allRecords.count { it.status != RecordStatus.READY } }
+
     LaunchedEffect(records) {
         val validIds = records.map { it.id }.toSet()
         selectedIds = selectedIds.intersect(validIds)
@@ -920,12 +943,13 @@ private fun RecordListPane(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = spacing.screenPadding),
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // 品牌头行：小海獭 + 万事屋 + 印章式接口角标 + 极简幽灵操作钮（对齐 fold-v2-workspace .brand-row）
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 52.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -938,25 +962,44 @@ private fun RecordListPane(
                     contentDescription = "万事屋小海獭",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(8.dp)),
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .border(1.dp, extColors.brandWarm.copy(alpha = 0.35f), RoundedCornerShape(9.dp)),
                 )
-                Column {
+                Text(
+                    text = "万事屋",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(5.dp))
+                        .border(
+                            1.dp,
+                            if (providerCount > 0) extColors.brandWarm.copy(alpha = 0.38f) else extColors.warning.copy(alpha = 0.45f),
+                            RoundedCornerShape(5.dp),
+                        )
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                ) {
                     Text(
-                        text = "万事屋",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                        text = if (providerCount > 0) "$providerCount 个接口" else "未配接口",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (providerCount > 0) extColors.success else extColors.brandWarm,
+                        text = if (providerCount > 0) "$providerCount 接口" else "未配接口",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                        color = if (providerCount > 0) extColors.brandWarm else extColors.warning,
                     )
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 if (records.isNotEmpty()) {
-                    IconButton(
+                    YorozuyaGhostIconButton(
+                        icon = Icons.Outlined.Checklist,
+                        contentDescription = if (selectionMode) "退出多选" else "批量管理",
+                        active = selectionMode,
                         onClick = {
                             if (selectionMode) {
                                 selectionMode = false
@@ -965,26 +1008,16 @@ private fun RecordListPane(
                                 selectionMode = true
                             }
                         },
-                        modifier = Modifier.defaultMinSize(40.dp, 40.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Checklist,
-                            contentDescription = if (selectionMode) "退出多选" else "批量管理",
-                            tint = if (selectionMode) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                        size = 30.dp,
+                    )
                 }
                 if (onCollapseSidebar != null) {
-                    IconButton(
+                    YorozuyaGhostIconButton(
+                        icon = Icons.AutoMirrored.Outlined.MenuOpen,
+                        contentDescription = "收起侧栏",
                         onClick = onCollapseSidebar,
-                        modifier = Modifier.defaultMinSize(40.dp, 40.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.MenuOpen,
-                            contentDescription = "收起侧栏",
-                            tint = extColors.brandWarm,
-                        )
-                    }
+                        size = 30.dp,
+                    )
                 }
             }
         }
@@ -996,9 +1029,7 @@ private fun RecordListPane(
         ) {
             val allSelected = records.isNotEmpty() && selectedIds.size == records.size
             Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(10.dp),
                 color = extColors.highlightSurface,
                 border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.4f)),
@@ -1051,71 +1082,76 @@ private fun RecordListPane(
             }
         }
 
-        OutlinedTextField(
+        // 36dp 轻量圆角搜索框（替代臃肿 M3 OutlinedTextField）
+        YorozuyaSearchField(
             value = searchQuery,
             onValueChange = onSearchChange,
-            placeholder = { Text("搜索...", style = MaterialTheme.typography.bodySmall) },
-            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            singleLine = true,
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 8.dp),
+            placeholder = "搜索记录、重点或字幕...",
         )
 
-        // 对齐 Anjian fold-v2-workspace 原型：快捷工具 2×2 便携入口（带场景预设联动）
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            listOf(
+        // 2×2 快捷工具网格（完全不截断，1:1 对齐 fold-v2-workspace .tools）
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val row1 = listOf(
                 Triple("实时同传", Icons.Outlined.MicNone) { onQuickJumpAudio() },
-                Triple("公文账单", Icons.Outlined.PhotoCamera) { onQuickJumpVision("公文") },
-                Triple("医嘱药品", Icons.Outlined.PhotoCamera) { onQuickJumpVision("医嘱") },
-                Triple("租房合同", Icons.Outlined.PhotoCamera) { onQuickJumpVision("租房") },
-            ).forEach { (label, icon, action) ->
-                Surface(
-                    onClick = action,
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, extColors.hairline),
+                Triple("公文账单", Icons.Outlined.Description) { onQuickJumpVision("公文") },
+            )
+            val row2 = listOf(
+                Triple("医嘱药品", Icons.Outlined.MedicalServices) { onQuickJumpVision("医嘱") },
+                Triple("租房合同", Icons.Outlined.HomeWork) { onQuickJumpVision("租房") },
+            )
+            listOf(row1, row2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = extColors.brandWarm,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(label, style = MaterialTheme.typography.labelMedium)
+                    pair.forEach { (label, icon, action) ->
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(extColors.inputSurface)
+                                .border(1.dp, extColors.hairline, RoundedCornerShape(10.dp))
+                                .clickable(onClick = action)
+                                .padding(horizontal = 9.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = extColors.brandWarm,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp),
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            RecordFilter.entries.forEach { f ->
-                FilterChip(
-                    selected = recordFilter == f,
-                    onClick = { onFilterChange(f) },
-                    label = { Text(f.label, style = MaterialTheme.typography.labelMedium) },
-                    modifier = Modifier.defaultMinSize(minHeight = 36.dp),
-                )
+        // 无边框胶囊筛选（对齐 fold-v2-workspace .tabs）
+        val filterEntries = RecordFilter.entries
+        val filterLabels = remember(allRecords.size, audioCount, visionCount, pendingCount) {
+            filterEntries.map { f ->
+                when (f) {
+                    RecordFilter.ALL -> "全部 ${allRecords.size}"
+                    RecordFilter.VISION -> "图文 $visionCount"
+                    RecordFilter.AUDIO -> "录音 $audioCount"
+                    RecordFilter.PENDING -> if (pendingCount > 0) "待办 $pendingCount" else "待办"
+                }
             }
         }
+        YorozuyaPillTabs(
+            labels = filterLabels,
+            selectedIndex = filterEntries.indexOf(recordFilter).coerceAtLeast(0),
+            onSelect = { idx -> onFilterChange(filterEntries[idx]) },
+        )
 
         if (records.isEmpty()) {
             Box(
@@ -1134,7 +1170,7 @@ private fun RecordListPane(
                         contentDescription = "小海獭",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(64.dp)
+                            .size(56.dp)
                             .clip(RoundedCornerShape(16.dp)),
                     )
                     Text("暂无记录", style = MaterialTheme.typography.titleSmall, color = extColors.brandWarm)
@@ -1143,20 +1179,20 @@ private fun RecordListPane(
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(spacing.itemGap),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 items(records, key = { it.id }) { rec ->
                     val isChecked = rec.id in selectedIds
                     val isSelected = if (selectionMode) isChecked else rec.id == selectedRecordId
-                    val cardBg by animateColorAsState(
-                        targetValue = if (isSelected) extColors.highlightSurface else Color.Transparent,
+                    val rowBg by animateColorAsState(
+                        targetValue = if (isSelected) extColors.brandWarm.copy(alpha = 0.10f) else Color.Transparent,
                         animationSpec = tween(160),
-                        label = "recordCardBg",
+                        label = "recordRowBg",
                     )
-                    val cardBorder by animateColorAsState(
-                        targetValue = if (isSelected) extColors.brandWarm.copy(alpha = 0.36f) else Color.Transparent,
+                    val rowBorder by animateColorAsState(
+                        targetValue = if (isSelected) extColors.brandWarm.copy(alpha = 0.28f) else Color.Transparent,
                         animationSpec = tween(160),
-                        label = "recordCardBorder",
+                        label = "recordRowBorder",
                     )
                     val dismissState = rememberSwipeToDismissBoxState(
                         confirmValueChange = { target ->
@@ -1188,44 +1224,53 @@ private fun RecordListPane(
                             val isLeftSwipe = dir == SwipeToDismissBoxValue.EndToStart
                             val bgColor by animateColorAsState(
                                 targetValue = when {
-                                    isLeftSwipe -> MaterialTheme.colorScheme.errorContainer
-                                    isRightSwipe -> extColors.highlightSurface
-                                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f)
+                                    isLeftSwipe -> extColors.recording.copy(alpha = 0.18f)
+                                    isRightSwipe -> extColors.brandWarm.copy(alpha = 0.16f)
+                                    else -> Color.Transparent
                                 },
-                                animationSpec = tween(150),
+                                animationSpec = tween(140),
                                 label = "swipeBg",
                             )
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(10.dp))
                                     .background(bgColor)
-                                    .padding(horizontal = 16.dp),
+                                    .padding(horizontal = 14.dp),
                                 contentAlignment = if (isLeftSwipe) Alignment.CenterEnd else Alignment.CenterStart,
                             ) {
                                 if (isRightSwipe) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     ) {
-                                        Icon(Icons.Outlined.Edit, contentDescription = "重命名", tint = extColors.brandWarm, modifier = Modifier.size(18.dp))
-                                        Text("重命名", style = MaterialTheme.typography.labelMedium, color = extColors.brandWarm)
+                                        Icon(Icons.Outlined.Edit, contentDescription = "重命名", tint = extColors.brandWarm, modifier = Modifier.size(15.dp))
+                                        Text("重命名", style = MaterialTheme.typography.labelSmall, color = extColors.brandWarm)
                                     }
                                 } else if (isLeftSwipe) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     ) {
-                                        Text("删除", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onErrorContainer)
-                                        Icon(Icons.Outlined.Delete, contentDescription = "删除", tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(18.dp))
+                                        Text("回收站", style = MaterialTheme.typography.labelSmall, color = extColors.recording)
+                                        Icon(Icons.Outlined.Delete, contentDescription = "回收站", tint = extColors.recording, modifier = Modifier.size(15.dp))
                                     }
                                 }
                             }
                         },
                     ) {
-                        Card(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(rowBg)
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(1.dp, rowBorder, RoundedCornerShape(10.dp))
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                                 .combinedClickable(
                                     onClick = {
                                         if (selectionMode) {
@@ -1240,21 +1285,17 @@ private fun RecordListPane(
                                         selectedIds = selectedIds + rec.id
                                     },
                                 ),
-                            colors = CardDefaults.cardColors(containerColor = cardBg),
-                            border = if (isSelected) BorderStroke(width = 1.dp, color = cardBorder) else null,
-                            shape = RoundedCornerShape(10.dp),
                         ) {
-                            Column {
-                                if (!isSelected) {
-                                    HorizontalDivider(color = extColors.hairline.copy(alpha = 0.65f))
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 8.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(9.dp),
-                                ) {
+                            if (!isSelected) {
+                                HorizontalDivider(color = extColors.hairline)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                            ) {
                                 AnimatedVisibility(
                                     visible = selectionMode,
                                     enter = expandHorizontally(animationSpec = tween(160)) + fadeIn(animationSpec = tween(140)),
@@ -1265,20 +1306,22 @@ private fun RecordListPane(
                                         onCheckedChange = { checked ->
                                             selectedIds = if (checked) selectedIds + rec.id else selectedIds - rec.id
                                         },
-                                        modifier = Modifier.size(24.dp),
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
-                                // 对齐 Anjian flow-home 高密信息行：左侧类型小图标 + 标题/时间 + 1 行核心摘要
                                 if (!selectionMode) {
                                     Box(
                                         modifier = Modifier
-                                            .size(30.dp)
+                                            .padding(top = 1.dp)
+                                            .size(26.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(
                                                 if (isSelected) {
                                                     extColors.brandWarm.copy(alpha = 0.18f)
+                                                } else if (extColors.isDark) {
+                                                    Color(0x0DF4EFE6)
                                                 } else {
-                                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                                    Color(0x0D1F1C19)
                                                 },
                                             ),
                                         contentAlignment = Alignment.Center,
@@ -1287,11 +1330,11 @@ private fun RecordListPane(
                                             imageVector = if (rec.toolType == RecordToolType.AUDIO) {
                                                 Icons.Outlined.MicNone
                                             } else {
-                                                Icons.Outlined.PhotoCamera
+                                                Icons.Outlined.Description
                                             },
                                             contentDescription = null,
                                             tint = if (isSelected) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp),
+                                            modifier = Modifier.size(14.dp),
                                         )
                                     }
                                 }
@@ -1306,7 +1349,11 @@ private fun RecordListPane(
                                     ) {
                                         Text(
                                             text = rec.title,
-                                            style = MaterialTheme.typography.titleSmall,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f),
@@ -1314,8 +1361,8 @@ private fun RecordListPane(
                                         Spacer(Modifier.width(6.dp))
                                         Text(
                                             text = RecordSummaryExtractor.formatCompactDateOrTime(rec.updatedAt),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                                         )
                                     }
                                     Row(
@@ -1327,7 +1374,7 @@ private fun RecordListPane(
                                             text = remember(rec.id, rec.updatedAt, rec.analyses.size) {
                                                 RecordSummaryExtractor.extractOneLineSummary(rec)
                                             },
-                                            style = MaterialTheme.typography.bodySmall,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -1337,20 +1384,36 @@ private fun RecordListPane(
                                             Spacer(Modifier.width(6.dp))
                                             Text(
                                                 text = statusBadgeText(rec.status),
-                                                style = MaterialTheme.typography.labelSmall,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                                 color = statusBadgeColor(rec.status),
                                             )
                                         }
                                     }
+                                    if (rec.marks.isNotEmpty()) {
+                                        Text(
+                                            text = "⚑ ${rec.marks.size} 个重点标记",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = extColors.brandWarm,
+                                        )
+                                    }
                                 }
-                            }
                             }
                         }
                     }
                 }
-                item { Spacer(modifier = Modifier.height(16.dp)) }
+                item { Spacer(modifier = Modifier.height(8.dp)) }
             }
         }
+
+        // 底部轻手势提示（对齐 fold-v2-workspace .hint-bar）
+        HorizontalDivider(color = extColors.hairline)
+        Text(
+            text = "长按多选 · 右滑重命名 · 左滑移入回收站",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 
     renamingRecord?.let { target ->

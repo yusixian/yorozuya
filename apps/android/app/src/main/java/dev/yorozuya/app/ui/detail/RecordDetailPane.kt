@@ -69,12 +69,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import dev.yorozuya.app.core.model.AnalysisStatus
 import dev.yorozuya.app.core.model.CaptureRecord
@@ -87,7 +91,10 @@ import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.core.theme.LocalYorozuyaSpacing
 import dev.yorozuya.app.core.util.RecordSummaryExtractor
 import dev.yorozuya.app.core.util.TimeUtil
+import dev.yorozuya.app.ui.components.YorozuyaGhostIconButton
+import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
 import dev.yorozuya.app.ui.components.YorozuyaMarkdown
+import dev.yorozuya.app.ui.components.YorozuyaTextField
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -164,21 +171,23 @@ fun RecordDetailPane(
     }
 
     val analysisAndFollowUpColumn: @Composable (Modifier) -> Unit = { colMod ->
-        Column(modifier = colMod) {
-            // 紧凑单行顶栏：标题 + 重跑 + 更多菜单（切源/换预设/分享/删除）
+        Column(modifier = colMod.background(extColors.detailCanvas)) {
+            // 沉静单行顶栏：标题/元信息 + 象牙白胶囊重跑 + 32dp 幽灵菜单（对齐 fold-v2-workspace .d-head）
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 52.dp)
-                    .padding(horizontal = spacing.screenPadding, vertical = 6.dp),
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 leadingHeaderAction?.invoke()
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = record.title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 16.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -196,9 +205,10 @@ fun RecordDetailPane(
                         }.joinToString(" · ")
                     }
                     if (metaLine.isNotBlank()) {
+                        Spacer(Modifier.height(2.dp))
                         Text(
                             text = metaLine,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -206,8 +216,11 @@ fun RecordDetailPane(
                     }
                 }
                 if (activePreset != null) {
-                    Button(
+                    YorozuyaIvoryButton(
+                        text = if (latestAnalysis == null) "解读" else "重跑",
+                        icon = if (latestAnalysis == null) Icons.Outlined.AutoAwesome else Icons.Outlined.Refresh,
                         enabled = !isRunning,
+                        height = 32.dp,
                         onClick = {
                             scope.launch {
                                 isRunning = true
@@ -217,30 +230,15 @@ fun RecordDetailPane(
                                 isRunning = false
                             }
                         },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.defaultMinSize(minHeight = 36.dp),
-                    ) {
-                        Icon(
-                            if (latestAnalysis == null) Icons.Outlined.AutoAwesome else Icons.Outlined.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = if (latestAnalysis == null) "解读" else "重跑",
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                        )
-                    }
+                    )
                 }
                 Box {
-                    IconButton(
+                    YorozuyaGhostIconButton(
+                        icon = Icons.Outlined.MoreVert,
+                        contentDescription = "更多操作",
                         onClick = { moreMenuExpanded = true },
-                        modifier = Modifier.defaultMinSize(40.dp, 40.dp),
-                    ) {
-                        Icon(Icons.Outlined.MoreVert, contentDescription = "更多操作")
-                    }
+                        size = 32.dp,
+                    )
                     DropdownMenu(
                         expanded = moreMenuExpanded,
                         onDismissRequest = { moreMenuExpanded = false },
@@ -319,8 +317,8 @@ fun RecordDetailPane(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(spacing.screenPadding),
-                verticalArrangement = Arrangement.spacedBy(spacing.itemGap),
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 audioPlaybackSlot?.invoke(record)
 
@@ -441,17 +439,27 @@ fun RecordDetailPane(
                             RecordSummaryExtractor.splitCoreSummary(latestAnalysis.markdown)
                         }
                         if (split.coreTitle != null && !split.coreBody.isNullOrBlank()) {
-                            // 对齐 Anjian flow-detail 原型：核心结论与行动项暖色便利贴高亮卡
+                            // 1:1 对齐 fold-v2-workspace .sticky：暖琥珀柔和渐变便利贴卡
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .animateContentSize(),
-                                shape = RoundedCornerShape(14.dp),
-                                color = extColors.highlightSurface,
-                                border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.42f)),
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color.Transparent,
+                                border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.34f)),
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(spacing.cardPadding),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(
+                                                    extColors.brandWarm.copy(alpha = if (extColors.isDark) 0.13f else 0.16f),
+                                                    extColors.brandWarm.copy(alpha = if (extColors.isDark) 0.05f else 0.07f),
+                                                ),
+                                            ),
+                                        )
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Row(
@@ -575,55 +583,75 @@ fun RecordDetailPane(
                 }
 
                 if (latestAnalysis != null) {
-                    HorizontalDivider(color = extColors.hairline)
                     val messages = record.followUps.filter { it.analysisId == latestAnalysis.id }
-                    messages.forEach { msg ->
-                        val isUser = msg.role == FollowUpRole.USER
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isUser) extColors.highlightSurface else MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, extColors.hairline),
-                        ) {
-                            Column(modifier = Modifier.padding(spacing.cardPadding)) {
-                                Text(
-                                    text = if (isUser) "你" else "助手",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isUser) extColors.brandWarm else extColors.success,
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                if (isUser) {
-                                    Text(msg.content, style = MaterialTheme.typography.bodyMedium)
-                                } else {
-                                    YorozuyaMarkdown(markdown = msg.content)
+                    if (messages.isNotEmpty()) {
+                        HorizontalDivider(color = extColors.hairline)
+                        messages.forEach { msg ->
+                            val isUser = msg.role == FollowUpRole.USER
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isUser) extColors.highlightSurface else extColors.cardSurface,
+                                border = BorderStroke(1.dp, extColors.hairline),
+                            ) {
+                                Column(modifier = Modifier.padding(13.dp)) {
+                                    Text(
+                                        text = if (isUser) "你" else "小海獭",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isUser) extColors.brandWarm else extColors.success,
+                                    )
+                                    Spacer(Modifier.height(3.dp))
+                                    if (isUser) {
+                                        Text(msg.content, style = MaterialTheme.typography.bodyMedium)
+                                    } else {
+                                        YorozuyaMarkdown(markdown = msg.content)
+                                    }
                                 }
                             }
                         }
                     }
+                }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = followUpInput,
-                            onValueChange = { followUpInput = it },
-                            placeholder = {
-                                Text(
-                                    text = if (audioChunks.isNotEmpty()) "继续问小海獭关于这段录音的细节..." else "继续问小海獭关于这份内容的细节...",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(24.dp),
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(
-                            enabled = !isRunning && followUpInput.isNotBlank(),
-                            onClick = {
+                Spacer(Modifier.height(12.dp))
+            }
+
+            // 固定底部胶囊追问栏（1:1 对齐 fold-v2-workspace .followup）
+            if (latestAnalysis != null) {
+                HorizontalDivider(color = extColors.hairline)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    YorozuyaTextField(
+                        value = followUpInput,
+                        onValueChange = { followUpInput = it },
+                        placeholder = if (audioChunks.isNotEmpty()) {
+                            "继续问小海獭关于这段录音的细节..."
+                        } else {
+                            "继续问小海獭关于这份内容的细节..."
+                        },
+                        singleLine = true,
+                        minHeight = 40.dp,
+                        cornerRadius = 999.dp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    val canSend = !isRunning && followUpInput.isNotBlank()
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (canSend) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                                },
+                            )
+                            .clickable(enabled = canSend) {
                                 val q = followUpInput.trim()
                                 followUpInput = ""
                                 scope.launch {
@@ -633,31 +661,16 @@ fun RecordDetailPane(
                                     isRunning = false
                                 }
                             },
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (!isRunning && followUpInput.isNotBlank()) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceVariant
-                                    },
-                                ),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.ArrowUpward,
-                                contentDescription = "发送追问",
-                                tint = if (!isRunning && followUpInput.isNotBlank()) {
-                                    MaterialTheme.colorScheme.onPrimary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ArrowUpward,
+                            contentDescription = "发送追问",
+                            tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                 }
-
-                Spacer(Modifier.height(24.dp))
             }
         }
     }
