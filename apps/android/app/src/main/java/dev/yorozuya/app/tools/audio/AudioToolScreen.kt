@@ -233,12 +233,12 @@ fun AudioToolScreen(
         verticalArrangement = Arrangement.spacedBy(spacing.itemGap),
     ) {
         Text(
-            text = "后台长时稳录与解读",
+            text = "长录音",
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onBackground,
         )
         Text(
-            text = "M4A 16kHz 32kbps · 每 4 分钟自动无缝切片落盘防丢 · 折叠或息屏不中断。",
+            text = "每 4 分钟自动分段保存，后台不中断",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

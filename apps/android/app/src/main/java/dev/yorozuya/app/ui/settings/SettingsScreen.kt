@@ -127,15 +127,15 @@ fun SettingsScreen(
         item {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "设置与 BYOK 配置中心",
+                text = "设置",
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground,
             )
         }
 
-        // 1. 外观、密度与阅读缩放
+        // 1. 外观与阅读
         item {
-            SettingsCard(title = "外观与阅读密度") {
+            SettingsCard(title = "外观") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -144,9 +144,9 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("深色模式（深夜咖啡 / 生成和纸）", style = MaterialTheme.typography.bodyLarge)
+                        Text("深色模式", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            text = if (preferences.darkTheme) "当前：深夜咖啡（护眼默认）" else "当前：生成和纸（日间浅色）",
+                            text = if (preferences.darkTheme) "深夜咖啡" else "生成和纸",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -156,7 +156,7 @@ fun SettingsScreen(
 
                 HorizontalDivider(color = extColors.hairline)
 
-                Text("UI 密度", style = MaterialTheme.typography.titleSmall)
+                Text("界面密度", style = MaterialTheme.typography.titleSmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     UiDensity.entries.forEach { d ->
                         FilterChip(
@@ -175,7 +175,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("全局字号缩放", style = MaterialTheme.typography.titleSmall)
+                    Text("字体大小", style = MaterialTheme.typography.titleSmall)
                     Text("$percent%", style = MaterialTheme.typography.labelLarge, color = extColors.brandWarm)
                 }
                 Slider(
@@ -193,9 +193,9 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("细密合同/小字高清档（2560px）", style = MaterialTheme.typography.bodyMedium)
+                        Text("高清小字模式", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "默认 2048px 省流量；开启后压缩上限提至 2560px",
+                            text = "细密合同/药袋提升至 2560px",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -205,7 +205,7 @@ fun SettingsScreen(
             }
         }
 
-        // 2. BYOK Provider 配置中心
+        // 2. 模型接口
         item {
             Row(
                 modifier = Modifier
@@ -214,21 +214,14 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("BYOK 模型提供商", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "密钥仅存于 Android Keystore AES-GCM，支持多源切换与不稳定兜底",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Text("模型接口", style = MaterialTheme.typography.titleMedium)
                 Button(
                     onClick = { showNewProviderDialog = true },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = 44.dp),
                 ) {
                     Icon(Icons.Outlined.Add, contentDescription = null)
                     Spacer(Modifier.width(4.dp))
-                    Text("新增")
+                    Text("添加")
                 }
             }
         }
@@ -248,7 +241,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Outlined.Security, contentDescription = null, tint = extColors.brandWarm)
                         Text(
-                            text = "尚未配置 API 提供商。点右上角「新增」填入你的 OpenAI 兼容或 Gemini Base URL 与 Key；断网时仍可正常录音和保存照片。",
+                            text = "添加 API 后即可解读，离线仍可录音和存图。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -298,7 +291,7 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
-                                    text = if (hasSecret(profile)) "Keystore 已加密托管" else "未录入 Key",
+                                    text = if (hasSecret(profile)) "Key 已加密" else "未填 Key",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (hasSecret(profile)) extColors.success else extColors.warning,
                                 )
@@ -365,7 +358,7 @@ fun SettingsScreen(
             }
         }
 
-        // 3. Prompt 预设管理（内置 6 套 SSOT + 本地自定义）
+        // 3. 场景预设
         item {
             Row(
                 modifier = Modifier
@@ -374,14 +367,7 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("场景 Prompt 预设（${presets.size}）", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "内置 6 套源自 SSOT 规范；可复制或新建个人场景预设",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Text("场景预设（${presets.size}）", style = MaterialTheme.typography.titleMedium)
                 OutlinedButton(
                     onClick = {
                         editingPreset = PromptPreset(
@@ -399,11 +385,11 @@ fun SettingsScreen(
                             version = 1,
                         )
                     },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = 44.dp),
                 ) {
                     Icon(Icons.Outlined.Add, contentDescription = null)
                     Spacer(Modifier.width(4.dp))
-                    Text("新建预设")
+                    Text("新建")
                 }
             }
         }
@@ -428,7 +414,7 @@ fun SettingsScreen(
                         ) {
                             Text(preset.title, style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = if (preset.isBuiltin) "内置 SSOT" else "自定义",
+                                text = if (preset.isBuiltin) "内置" else "自定义",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (preset.isBuiltin) extColors.brandWarm else extColors.success,
                             )
@@ -487,21 +473,14 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "API 请求日志（${requestLogs.size} 条 · 失败 $failedCount）",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        text = "自动记录每次拉模型/测活/流式解读/追问/STT 耗时与状态码（已脱敏，不含 Key）",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Text(
+                    text = if (failedCount > 0) "请求日志（${requestLogs.size} · 失败 $failedCount）" else "请求日志（${requestLogs.size}）",
+                    style = MaterialTheme.typography.titleMedium,
+                )
                 if (requestLogs.isNotEmpty()) {
                     TextButton(
                         onClick = onClearRequestLogs,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 44.dp),
                     ) {
                         Text("清空", color = MaterialTheme.colorScheme.error)
                     }
@@ -516,7 +495,7 @@ fun SettingsScreen(
                 FilterChip(
                     selected = onlyFailedLogs,
                     onClick = { onlyFailedLogs = true },
-                    label = { Text("仅失败 ($failedCount)") },
+                    label = { Text("失败 ($failedCount)") },
                 )
             }
         }
@@ -530,7 +509,7 @@ fun SettingsScreen(
                     border = BorderStroke(1.dp, extColors.hairline),
                 ) {
                     Text(
-                        text = if (onlyFailedLogs) "当前没有失败的请求记录。" else "暂无请求日志。点击上方「测试连通性」「拉取模型」或发起解读后会自动记录在这里。",
+                        text = if (onlyFailedLogs) "没有失败记录" else "暂无请求记录",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(spacing.cardPadding),
