@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "title": "yorozuya（万事屋）最终完整原型（手机 + 折叠屏竖/横）",
+  "title": "yorozuya（万事屋）最终完整原型（√2:1 折叠屏竖/横 + 外屏）",
   "activePage": "foldable",
   "pages": [
     {
@@ -9,11 +9,11 @@
     },
     {
       "id": "flows",
-      "name": "2. 手机 / 外屏 5 屏最终版"
+      "name": "2. 手机 / 外屏 5 屏"
     },
     {
       "id": "foldable",
-      "name": "3. 折叠屏竖持 & 横屏最终版"
+      "name": "3. 小米 18 Fold（√2:1 竖持 & 横屏真实 dp）"
     }
   ],
   "boards": {
@@ -123,45 +123,45 @@
       "page": "foldable",
       "x": 0,
       "y": 0,
-      "w": 780,
-      "h": 920,
-      "title": "1 · 折叠屏竖持首页（Master-Detail 高密双栏）"
+      "w": 680,
+      "h": 960,
+      "title": "1 · 展开竖持首页（680×960 · √2:1 真实 dp 与安全区）"
     },
     "fold-recording": {
       "file": "pages/foldable/fold-recording.html",
       "page": "foldable",
-      "x": 860,
+      "x": 760,
       "y": 0,
-      "w": 780,
-      "h": 920,
-      "title": "2 · 折叠屏竖持稳录态（左控右记 · 切片 + 重点）"
-    },
-    "fold-camera": {
-      "file": "pages/foldable/fold-camera.html",
-      "page": "foldable",
-      "x": 1720,
-      "y": 0,
-      "w": 780,
-      "h": 920,
-      "title": "3 · 折叠屏竖持多图确认（左大原图检验 + 右 Prompt）"
+      "w": 680,
+      "h": 960,
+      "title": "2 · 展开竖持稳录态（680×960 · 左控右记）"
     },
     "fold-settings": {
       "file": "pages/foldable/fold-settings.html",
       "page": "foldable",
-      "x": 2580,
+      "x": 1520,
       "y": 0,
-      "w": 780,
-      "h": 920,
-      "title": "4 · 折叠屏设置中心（密度/字号/外观/BYOK）"
+      "w": 680,
+      "h": 960,
+      "title": "3 · 展开竖持设置中心（680×960 · 密度/字号/主题/BYOK）"
     },
     "fold-landscape": {
       "file": "pages/foldable/fold-landscape.html",
       "page": "foldable",
       "x": 0,
-      "y": 1160,
-      "w": 920,
-      "h": 780,
-      "title": "横屏 · 折叠屏旋转工作台（左工具 Rail + 中高密流 + 右全解读）"
+      "y": 1200,
+      "w": 960,
+      "h": 680,
+      "title": "横屏 1 · 三栏极密工作台（960×680 · 1:√2 真实安全区）"
+    },
+    "fold-camera": {
+      "file": "pages/foldable/fold-camera.html",
+      "page": "foldable",
+      "x": 1040,
+      "y": 1200,
+      "w": 960,
+      "h": 680,
+      "title": "横屏 2 · 多图文档确认（960×680 · 左原图检验 + 右 Prompt）"
     }
   },
   "groups": {
@@ -174,16 +174,16 @@
       "boards": ["art-dark", "art-light"]
     },
     "f1": {
-      "title": "手机 / 折叠屏外屏最终版（390×844 · 无撞色新配色 + 全部 UX 改进）",
+      "title": "手机 / 折叠屏外屏（390×844）",
       "boards": ["flow-home", "flow-recording", "flow-camera", "flow-detail", "flow-byok"]
     },
     "fold-g1": {
-      "title": "小米 18 Fold / iPhone Duo 展开竖持（780×920 · 高密双栏）",
-      "boards": ["fold-home", "fold-recording", "fold-camera", "fold-settings"]
+      "title": "小米 18 Fold / iPhone Duo 展开竖持（680×960 ≈ √2:1 · 真实状态栏与手势条）",
+      "boards": ["fold-home", "fold-recording", "fold-settings"]
     },
     "fold-g2": {
-      "title": "折叠屏旋转横屏（920×780 · 三栏极密工作台）",
-      "boards": ["fold-landscape"]
+      "title": "折叠屏旋转横屏（960×680 ≈ √2:1 · 三栏工作台 & 文档确认）",
+      "boards": ["fold-landscape", "fold-camera"]
     }
   },
   "notes": {
@@ -209,11 +209,20 @@
       "x": 0,
       "y": -320,
       "size": 72,
-      "text": "yorozuya — 折叠屏最终版（竖持双栏 + 横屏三栏）"
+      "text": "yorozuya — √2:1 折叠屏真实工程比例（680×960 竖 / 960×680 横）"
+    },
+    "dp-note": {
+      "page": "foldable",
+      "kind": "sticky",
+      "x": 2280,
+      "y": 0,
+      "w": 340,
+      "color": "#f6e5d0",
+      "text": "真实 dp 可落地规范：\n• 比例：680×960 (1:1.412 ≈ √2:1) 与横屏 960×680\n• 安全区：顶栏系统状态栏 36dp（含折叠屏三点多任务指示）+ 底部手势条 24dp\n• 字号底线：正文 13sp / 摘要 12sp / 辅助标签 ≥11sp（无 9px 微缩字）\n• 触控底线：常规键 ≥40dp，应急录音键 44~48dp"
     }
   },
   "focus": {
-    "target": "fold-g2",
-    "at": "2026-12-05T14:50:00Z"
+    "target": "fold-g1",
+    "at": "2026-12-05T14:54:00Z"
   }
 }
