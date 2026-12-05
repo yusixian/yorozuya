@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -343,6 +344,7 @@ fun YorozuyaApp(
                                 recordFilter = recordFilter,
                                 providerCount = providers.size,
                                 showSettingsButton = true,
+                                isSettingsActive = activeSection == ActiveSection.SETTINGS,
                                 showFloatingActions = true,
                                 onSearchChange = { searchQuery = it },
                                 onFilterChange = { recordFilter = it },
@@ -352,29 +354,42 @@ fun YorozuyaApp(
                                 },
                                 onOpenVision = { activeSection = ActiveSection.VISION },
                                 onOpenAudio = { activeSection = ActiveSection.AUDIO },
-                                onOpenSettings = { activeSection = ActiveSection.SETTINGS },
+                                onOpenSettings = {
+                                    activeSection = if (activeSection == ActiveSection.SETTINGS) {
+                                        ActiveSection.RECORDS
+                                    } else {
+                                        ActiveSection.SETTINGS
+                                    }
+                                },
                                 modifier = Modifier
                                     .width(276.dp)
                                     .fillMaxHeight(),
                             )
                             VerticalDivider(color = extColors.hairline)
-                            Box(
+                            Column(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight(),
                             ) {
-                                RightWorkspaceContent(
+                                MediumTopSectionBar(
                                     activeSection = activeSection,
-                                    selectedRecord = selectedRecord,
-                                    isTabletop = posture.isTabletop,
-                                    visionContent = visionContent,
-                                    audioContent = audioContent,
-                                    settingsContent = settingsContent,
-                                    detailContent = { rec -> detailContent(rec, false) },
-                                    onOpenVision = { activeSection = ActiveSection.VISION },
-                                    onOpenAudio = { activeSection = ActiveSection.AUDIO },
-                                    onOpenSettings = { activeSection = ActiveSection.SETTINGS },
+                                    onSelect = { activeSection = it },
                                 )
+                                HorizontalDivider(color = extColors.hairline)
+                                Box(modifier = Modifier.weight(1f)) {
+                                    RightWorkspaceContent(
+                                        activeSection = activeSection,
+                                        selectedRecord = selectedRecord,
+                                        isTabletop = posture.isTabletop,
+                                        visionContent = visionContent,
+                                        audioContent = audioContent,
+                                        settingsContent = settingsContent,
+                                        detailContent = { rec -> detailContent(rec, false) },
+                                        onOpenVision = { activeSection = ActiveSection.VISION },
+                                        onOpenAudio = { activeSection = ActiveSection.AUDIO },
+                                        onOpenSettings = { activeSection = ActiveSection.SETTINGS },
+                                    )
+                                }
                             }
                         }
                     }
@@ -560,6 +575,30 @@ private fun CompactSubHeader(
 }
 
 @Composable
+private fun MediumTopSectionBar(
+    activeSection: ActiveSection,
+    onSelect: (ActiveSection) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ActiveSection.entries.forEach { section ->
+            FilterChip(
+                selected = activeSection == section,
+                onClick = { onSelect(section) },
+                label = { Text(section.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
+                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun RecordListPane(
     records: List<CaptureRecord>,
     selectedRecordId: String?,
@@ -567,6 +606,7 @@ private fun RecordListPane(
     recordFilter: RecordFilter,
     providerCount: Int,
     showSettingsButton: Boolean,
+    isSettingsActive: Boolean = false,
     showFloatingActions: Boolean,
     onSearchChange: (String) -> Unit,
     onFilterChange: (RecordFilter) -> Unit,
@@ -594,12 +634,12 @@ private fun RecordListPane(
             ) {
                 Column {
                     Text(
-                        text = "万事屋 Yorozuya",
+                        text = "万事屋",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
-                        text = if (providerCount > 0) "已配 $providerCount 个 BYOK 源 · 本地优先" else "本地离线可用 · 去设置配 BYOK",
+                        text = if (providerCount > 0) "已配 $providerCount 个接口" else "未配置接口",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (providerCount > 0) extColors.success else extColors.brandWarm,
                     )
@@ -609,7 +649,11 @@ private fun RecordListPane(
                         onClick = onOpenSettings,
                         modifier = Modifier.defaultMinSize(48.dp, 48.dp),
                     ) {
-                        Icon(Icons.Outlined.Settings, contentDescription = "打开设置")
+                        Icon(
+                            Icons.Outlined.Settings,
+                            contentDescription = "设置",
+                            tint = if (isSettingsActive) extColors.brandWarm else MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 }
             }
@@ -617,7 +661,7 @@ private fun RecordListPane(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = onSearchChange,
-                placeholder = { Text("搜账单、药名、合同或录音...", style = MaterialTheme.typography.bodySmall) },
+                placeholder = { Text("搜索记录...", style = MaterialTheme.typography.bodySmall) },
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
@@ -655,9 +699,9 @@ private fun RecordListPane(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.padding(16.dp),
                     ) {
-                        Text("小海獭口袋空空的", style = MaterialTheme.typography.titleMedium, color = extColors.brandWarm)
+                        Text("还没有记录", style = MaterialTheme.typography.titleMedium, color = extColors.brandWarm)
                         Text(
-                            text = "点下方「长录音」或「拍照解读」立刻开始记录日本生活资料，断网也会稳稳存在本地。",
+                            text = "点下方开始录音或拍照，离线也会先存好",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -705,7 +749,11 @@ private fun RecordListPane(
                                     )
                                 }
                                 Text(
-                                    text = "${if (rec.toolType == RecordToolType.AUDIO) "录音" else "图文"} · ${rec.mediaItems.size} 个媒体 · ${rec.marks.size} 个重点",
+                                    text = buildString {
+                                        append(if (rec.toolType == RecordToolType.AUDIO) "录音" else "图文")
+                                        append(" · ${rec.mediaItems.size} 项")
+                                        if (rec.marks.isNotEmpty()) append(" · ${rec.marks.size} 重点")
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -723,7 +771,7 @@ private fun RecordListPane(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(horizontal = spacing.screenPadding, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Button(
                     onClick = onOpenAudio,
@@ -732,13 +780,14 @@ private fun RecordListPane(
                         contentColor = Color.White,
                     ),
                     shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .defaultMinSize(minHeight = 52.dp),
+                        .defaultMinSize(minHeight = 50.dp),
                 ) {
-                    Icon(Icons.Outlined.Mic, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("长录音", style = MaterialTheme.typography.labelLarge)
+                    Icon(Icons.Outlined.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("录音", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                 }
                 Button(
                     onClick = onOpenVision,
@@ -747,13 +796,14 @@ private fun RecordListPane(
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
                     shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .defaultMinSize(minHeight = 52.dp),
+                        .defaultMinSize(minHeight = 50.dp),
                 ) {
-                    Icon(Icons.Outlined.PhotoCamera, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("拍照解读", style = MaterialTheme.typography.labelLarge)
+                    Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("拍照", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -811,12 +861,12 @@ private fun EmptyWorkspaceWelcome(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = if (isTabletop) "万事屋 · 半折桌面待命" else "万事屋工作台已就绪",
+                text = if (isTabletop) "半折桌面模式" else "今天想查什么？",
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Text(
-                text = "支持多图公文/药袋/合同/菜单解读与后台分片长录音。所有数据默认本地落盘，BYOK 密钥由 Keystore 加密守护。",
+                text = "拍照看账单/药袋/合同/菜单，或随时开启后台长录音。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -831,7 +881,7 @@ private fun EmptyWorkspaceWelcome(
                 ) {
                     Icon(Icons.Outlined.Mic, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("开始长录音")
+                    Text("开始录音")
                 }
                 Button(
                     onClick = onOpenVision,
@@ -839,7 +889,7 @@ private fun EmptyWorkspaceWelcome(
                 ) {
                     Icon(Icons.Outlined.PhotoCamera, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("拍照 / 选图解读")
+                    Text("拍照解读")
                 }
                 Button(
                     onClick = onOpenSettings,
@@ -851,7 +901,7 @@ private fun EmptyWorkspaceWelcome(
                 ) {
                     Icon(Icons.Outlined.Settings, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("配 BYOK")
+                    Text("设置")
                 }
             }
         }

@@ -200,12 +200,12 @@ fun VisionToolScreen(
         verticalArrangement = Arrangement.spacedBy(spacing.itemGap),
     ) {
         Text(
-            text = "拍照 / 多图文档解读",
+            text = "图文解读",
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onBackground,
         )
         Text(
-            text = "连拍或相册多选（最多 8 张），端侧自动修正旋转并智能压缩（当前上限 ${if (highResSmallText) "2560px 小字高清" else "2048px"}）。",
+            text = "最多 8 张，自动校正压缩",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
