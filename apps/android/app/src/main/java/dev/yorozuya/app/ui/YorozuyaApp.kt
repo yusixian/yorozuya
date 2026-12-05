@@ -114,6 +114,7 @@ import dev.yorozuya.app.core.model.RecordToolType
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.core.theme.LocalYorozuyaSpacing
 import dev.yorozuya.app.core.theme.YorozuyaTheme
+import dev.yorozuya.app.core.util.RecordSummaryExtractor
 import dev.yorozuya.app.core.update.AppUpdater
 import dev.yorozuya.app.core.work.PendingAnalysisScheduler
 import dev.yorozuya.app.tools.audio.AudioPlaybackBar
@@ -454,6 +455,8 @@ fun YorozuyaApp(
                                     onBatchDeleteRecords = batchDeleteRecords,
                                     onAutoRenameRecord = autoRenameRecord,
                                     onManualRenameRecord = manualRenameRecord,
+                                    onQuickJumpVision = { activeSection = ActiveSection.VISION },
+                                    onQuickJumpAudio = { activeSection = ActiveSection.AUDIO },
                                     onCloseDetail = { selectedRecordId = null },
                                     visionContent = visionContent,
                                     audioContent = audioContent,
@@ -497,6 +500,8 @@ fun YorozuyaApp(
                                             onBatchDeleteRecords = batchDeleteRecords,
                                             onAutoRenameRecord = autoRenameRecord,
                                             onManualRenameRecord = manualRenameRecord,
+                                            onQuickJumpVision = { activeSection = ActiveSection.VISION },
+                                            onQuickJumpAudio = { activeSection = ActiveSection.AUDIO },
                                             onCollapseSidebar = { sidebarExpanded = false },
                                             modifier = Modifier
                                                 .width(252.dp)
@@ -645,6 +650,8 @@ fun YorozuyaApp(
                                         onBatchDeleteRecords = batchDeleteRecords,
                                         onAutoRenameRecord = autoRenameRecord,
                                         onManualRenameRecord = manualRenameRecord,
+                                        onQuickJumpVision = { activeSection = ActiveSection.VISION },
+                                        onQuickJumpAudio = { activeSection = ActiveSection.AUDIO },
                                         onCollapseSidebar = { sidebarExpanded = false },
                                         modifier = Modifier
                                             .width(264.dp)
@@ -790,6 +797,8 @@ private fun CompactShellBody(
     onBatchDeleteRecords: (Set<String>) -> Unit,
     onAutoRenameRecord: suspend (String) -> Result<String>,
     onManualRenameRecord: (String, String) -> Unit,
+    onQuickJumpVision: () -> Unit,
+    onQuickJumpAudio: () -> Unit,
     onCloseDetail: () -> Unit,
     visionContent: @Composable () -> Unit,
     audioContent: @Composable () -> Unit,
@@ -830,6 +839,8 @@ private fun CompactShellBody(
                 onBatchDeleteRecords = onBatchDeleteRecords,
                 onAutoRenameRecord = onAutoRenameRecord,
                 onManualRenameRecord = onManualRenameRecord,
+                onQuickJumpVision = onQuickJumpVision,
+                onQuickJumpAudio = onQuickJumpAudio,
                 onCollapseSidebar = null,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -851,6 +862,8 @@ private fun RecordListPane(
     onBatchDeleteRecords: (Set<String>) -> Unit = {},
     onAutoRenameRecord: suspend (String) -> Result<String> = { Result.failure(UnsupportedOperationException()) },
     onManualRenameRecord: (String, String) -> Unit = { _, _ -> },
+    onQuickJumpVision: () -> Unit = {},
+    onQuickJumpAudio: () -> Unit = {},
     onCollapseSidebar: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -1018,6 +1031,43 @@ private fun RecordListPane(
                 .padding(bottom = 8.dp),
         )
 
+        // 对齐 Anjian flow-home 原型：快捷工具胶囊行
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf(
+                Triple("一键录音", Icons.Outlined.MicNone, onQuickJumpAudio),
+                Triple("公文账单", Icons.Outlined.PhotoCamera, onQuickJumpVision),
+                Triple("医嘱药品", Icons.Outlined.PhotoCamera, onQuickJumpVision),
+                Triple("租房合同", Icons.Outlined.PhotoCamera, onQuickJumpVision),
+            ).forEach { (label, icon, action) ->
+                Surface(
+                    onClick = action,
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, extColors.hairline),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = extColors.brandWarm,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(label, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1181,9 +1231,36 @@ private fun RecordListPane(
                                         modifier = Modifier.size(24.dp),
                                     )
                                 }
+                                // 对齐 Anjian flow-home 高密信息行：左侧类型小图标 + 标题/时间 + 1 行核心摘要
+                                if (!selectionMode) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(
+                                                if (isSelected) {
+                                                    extColors.brandWarm.copy(alpha = 0.18f)
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                                },
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = if (rec.toolType == RecordToolType.AUDIO) {
+                                                Icons.Outlined.MicNone
+                                            } else {
+                                                Icons.Outlined.PhotoCamera
+                                            },
+                                            contentDescription = null,
+                                            tint = if (isSelected) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -1197,21 +1274,37 @@ private fun RecordListPane(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f),
                                         )
+                                        Spacer(Modifier.width(6.dp))
                                         Text(
-                                            text = statusBadgeText(rec.status),
+                                            text = RecordSummaryExtractor.formatCompactDateOrTime(rec.updatedAt),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = statusBadgeColor(rec.status),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    Text(
-                                        text = buildString {
-                                            append(if (rec.toolType == RecordToolType.AUDIO) "录音" else "图文")
-                                            append(" · ${rec.mediaItems.size} 项")
-                                            if (rec.marks.isNotEmpty()) append(" · ${rec.marks.size} 重点")
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = remember(rec.id, rec.updatedAt, rec.analyses.size) {
+                                                RecordSummaryExtractor.extractOneLineSummary(rec)
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (rec.status != RecordStatus.READY) {
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = statusBadgeText(rec.status),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = statusBadgeColor(rec.status),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
