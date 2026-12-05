@@ -1,5 +1,6 @@
 package dev.yorozuya.app.ui
 
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -25,7 +26,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.GraphicEq
@@ -50,6 +50,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,7 +76,7 @@ import dev.yorozuya.app.tools.vision.VisionToolScreen
 import dev.yorozuya.app.ui.adaptive.FoldableLayoutMode
 import dev.yorozuya.app.ui.adaptive.layoutModeForWidth
 import dev.yorozuya.app.ui.adaptive.rememberFoldablePosture
-import dev.yorozuya.app.ui.components.YorozuyaMarkdown
+import dev.yorozuya.app.ui.detail.RecordDetailPane
 import dev.yorozuya.app.ui.settings.SettingsScreen
 import kotlinx.coroutines.launch
 
@@ -94,7 +95,13 @@ private enum class RecordFilter(val label: String) {
 }
 
 @Composable
-fun YorozuyaApp(container: AppContainer) {
+fun YorozuyaApp(
+    container: AppContainer,
+    incomingSharedImages: List<Uri> = emptyList(),
+    onConsumeSharedImages: () -> Unit = {},
+    incomingSharedAudio: Uri? = null,
+    onConsumeSharedAudio: () -> Unit = {},
+) {
     val prefs by container.userPreferences.preferencesFlow.collectAsState(initial = UserPreferences())
     val records by container.repository.observeRecords().collectAsState(initial = emptyList())
     val providers by container.repository.observeProviders().collectAsState(initial = emptyList())
@@ -106,6 +113,18 @@ fun YorozuyaApp(container: AppContainer) {
     var selectedRecordId by rememberSaveable { mutableStateOf<String?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var recordFilter by rememberSaveable { mutableStateOf(RecordFilter.ALL) }
+
+    LaunchedEffect(incomingSharedImages) {
+        if (incomingSharedImages.isNotEmpty()) {
+            activeSection = ActiveSection.VISION
+        }
+    }
+    LaunchedEffect(incomingSharedAudio) {
+        if (incomingSharedAudio != null) {
+            activeSection = ActiveSection.AUDIO
+            onConsumeSharedAudio()
+        }
+    }
 
     val filteredRecords = remember(records, searchQuery, recordFilter) {
         records.filter { rec ->
@@ -150,6 +169,33 @@ fun YorozuyaApp(container: AppContainer) {
                 val layoutMode = layoutModeForWidth(maxWidth)
                 val extColors = LocalYorozuyaColors.current
 
+                val visionContent: @Composable () -> Unit = {
+                    VisionToolScreen(
+                        presets = presets,
+                        providers = providers,
+                        highResSmallText = prefs.highResSmallText,
+                        incomingSharedUris = incomingSharedImages,
+                        onConsumeSharedUris = onConsumeSharedImages,
+                        imagePreprocessor = container.imagePreprocessor,
+                        onSaveRecord = { record, preset, note, provider, analyzeNow ->
+                            container.repository.saveRecord(record)
+                            selectedRecordId = record.id
+                            activeSection = ActiveSection.RECORDS
+                            if (analyzeNow) {
+                                scope.launch {
+                                    container.analysisOrchestrator.analyzeRecord(
+                                        recordId = record.id,
+                                        preset = preset,
+                                        userNote = note,
+                                        providerOverride = provider,
+                                    )
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
                 val settingsContent: @Composable () -> Unit = {
                     SettingsScreen(
                         preferences = prefs,
@@ -180,6 +226,38 @@ fun YorozuyaApp(container: AppContainer) {
                     )
                 }
 
+                val detailContent: @Composable (CaptureRecord, Boolean) -> Unit = { record, isExpanded ->
+                    RecordDetailPane(
+                        record = record,
+                        mediaRootDir = container.mediaRootDir,
+                        presets = presets,
+                        providers = providers,
+                        isExpanded = isExpanded,
+                        onRerunAnalysis = { rec, preset, provider ->
+                            container.analysisOrchestrator.analyzeRecord(
+                                recordId = rec.id,
+                                preset = preset,
+                                providerOverride = provider,
+                            ).map { Unit }
+                        },
+                        onSendFollowUp = { rec, analysisId, question, provider ->
+                            container.analysisOrchestrator.sendFollowUp(
+                                recordId = rec.id,
+                                analysisId = analysisId,
+                                question = question,
+                                providerOverride = provider,
+                            ).map { Unit }
+                        },
+                        onDeleteRecord = { recId ->
+                            scope.launch {
+                                container.repository.softDeleteRecord(recId)
+                                if (selectedRecordId == recId) selectedRecordId = null
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
                 when (layoutMode) {
                     FoldableLayoutMode.COMPACT -> {
                         CompactShell(
@@ -200,14 +278,15 @@ fun YorozuyaApp(container: AppContainer) {
                                 if (it != ActiveSection.RECORDS) selectedRecordId = null
                                 activeSection = it
                             },
+                            visionContent = visionContent,
                             settingsContent = settingsContent,
+                            detailContent = { rec -> detailContent(rec, false) },
                             isTabletop = posture.isTabletop,
                         )
                     }
 
                     FoldableLayoutMode.MEDIUM -> {
                         Row(modifier = Modifier.fillMaxSize()) {
-                            // 左侧 276dp 高密列表 + 单行横向工具胶囊 + 底部双键
                             RecordListPane(
                                 records = filteredRecords,
                                 selectedRecordId = selectedRecord?.id,
@@ -230,7 +309,6 @@ fun YorozuyaApp(container: AppContainer) {
                                     .fillMaxHeight(),
                             )
                             VerticalDivider(color = extColors.hairline)
-                            // 右侧 404dp+ 工作区（详情 / 图文 / 录音 / 设置）
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -239,9 +317,10 @@ fun YorozuyaApp(container: AppContainer) {
                                 RightWorkspaceContent(
                                     activeSection = activeSection,
                                     selectedRecord = selectedRecord,
-                                    isExpanded = false,
                                     isTabletop = posture.isTabletop,
+                                    visionContent = visionContent,
                                     settingsContent = settingsContent,
+                                    detailContent = { rec -> detailContent(rec, false) },
                                     onOpenVision = { activeSection = ActiveSection.VISION },
                                     onOpenAudio = { activeSection = ActiveSection.AUDIO },
                                     onOpenSettings = { activeSection = ActiveSection.SETTINGS },
@@ -252,7 +331,6 @@ fun YorozuyaApp(container: AppContainer) {
 
                     FoldableLayoutMode.EXPANDED -> {
                         Row(modifier = Modifier.fillMaxSize()) {
-                            // 左侧 64dp Navigation Rail
                             NavigationRail(
                                 modifier = Modifier.width(64.dp),
                                 containerColor = MaterialTheme.colorScheme.surface,
@@ -286,7 +364,6 @@ fun YorozuyaApp(container: AppContainer) {
                                 Spacer(Modifier.height(8.dp))
                             }
                             VerticalDivider(color = extColors.hairline)
-                            // 中栏 272dp 记录列表
                             RecordListPane(
                                 records = filteredRecords,
                                 selectedRecordId = selectedRecord?.id,
@@ -309,7 +386,6 @@ fun YorozuyaApp(container: AppContainer) {
                                     .fillMaxHeight(),
                             )
                             VerticalDivider(color = extColors.hairline)
-                            // 右栏原图/解读对照工作台
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -318,9 +394,10 @@ fun YorozuyaApp(container: AppContainer) {
                                 RightWorkspaceContent(
                                     activeSection = activeSection,
                                     selectedRecord = selectedRecord,
-                                    isExpanded = true,
                                     isTabletop = posture.isTabletop,
+                                    visionContent = visionContent,
                                     settingsContent = settingsContent,
+                                    detailContent = { rec -> detailContent(rec, true) },
                                     onOpenVision = { activeSection = ActiveSection.VISION },
                                     onOpenAudio = { activeSection = ActiveSection.AUDIO },
                                     onOpenSettings = { activeSection = ActiveSection.SETTINGS },
@@ -347,7 +424,9 @@ private fun CompactShell(
     onSelectRecord: (CaptureRecord) -> Unit,
     onCloseDetail: () -> Unit,
     onOpenSection: (ActiveSection) -> Unit,
+    visionContent: @Composable () -> Unit,
     settingsContent: @Composable () -> Unit,
+    detailContent: @Composable (CaptureRecord) -> Unit,
     isTabletop: Boolean,
 ) {
     when {
@@ -360,7 +439,7 @@ private fun CompactShell(
         activeSection == ActiveSection.VISION -> {
             Column(modifier = Modifier.fillMaxSize()) {
                 CompactSubHeader(title = "拍照 / 图文解读", onBack = { onOpenSection(ActiveSection.RECORDS) })
-                VisionToolScreen(modifier = Modifier.weight(1f))
+                Box(modifier = Modifier.weight(1f)) { visionContent() }
             }
         }
         activeSection == ActiveSection.AUDIO -> {
@@ -375,11 +454,7 @@ private fun CompactShell(
         selectedRecord != null -> {
             Column(modifier = Modifier.fillMaxSize()) {
                 CompactSubHeader(title = selectedRecord.title, onBack = onCloseDetail)
-                RecordDetailPane(
-                    record = selectedRecord,
-                    isExpanded = false,
-                    modifier = Modifier.weight(1f),
-                )
+                Box(modifier = Modifier.weight(1f)) { detailContent(selectedRecord) }
             }
         }
         else -> {
@@ -458,7 +533,6 @@ private fun RecordListPane(
                 .fillMaxSize()
                 .padding(horizontal = spacing.screenPadding),
         ) {
-            // 顶部品牌栏
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -488,7 +562,6 @@ private fun RecordListPane(
                 }
             }
 
-            // 搜索框
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = onSearchChange,
@@ -501,7 +574,6 @@ private fun RecordListPane(
                     .padding(bottom = 8.dp),
             )
 
-            // 单行横向工具筛选胶囊
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -593,7 +665,6 @@ private fun RecordListPane(
             }
         }
 
-        // 底部大拇指热区悬浮双键（朱印红录音 + 暖象牙/墨黑主操作键拍照）
         if (showFloatingActions) {
             Row(
                 modifier = Modifier
@@ -641,24 +712,21 @@ private fun RecordListPane(
 private fun RightWorkspaceContent(
     activeSection: ActiveSection,
     selectedRecord: CaptureRecord?,
-    isExpanded: Boolean,
     isTabletop: Boolean,
+    visionContent: @Composable () -> Unit,
     settingsContent: @Composable () -> Unit,
+    detailContent: @Composable (CaptureRecord) -> Unit,
     onOpenVision: () -> Unit,
     onOpenAudio: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     when (activeSection) {
         ActiveSection.SETTINGS -> settingsContent()
-        ActiveSection.VISION -> VisionToolScreen(modifier = Modifier.fillMaxSize())
+        ActiveSection.VISION -> visionContent()
         ActiveSection.AUDIO -> AudioToolScreen(modifier = Modifier.fillMaxSize())
         ActiveSection.RECORDS -> {
             if (selectedRecord != null) {
-                RecordDetailPane(
-                    record = selectedRecord,
-                    isExpanded = isExpanded,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                detailContent(selectedRecord)
             } else {
                 EmptyWorkspaceWelcome(
                     isTabletop = isTabletop,
@@ -733,39 +801,6 @@ private fun EmptyWorkspaceWelcome(
                     Text("配 BYOK")
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun RecordDetailPane(
-    record: CaptureRecord,
-    isExpanded: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val spacing = LocalYorozuyaSpacing.current
-    val latestAnalysis = record.analyses.firstOrNull()
-
-    Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(spacing.screenPadding),
-        verticalArrangement = Arrangement.spacedBy(spacing.itemGap),
-    ) {
-        Text(record.title, style = MaterialTheme.typography.titleLarge)
-        Text(
-            text = "状态：${statusBadgeText(record.status)} · 媒体数：${record.mediaItems.size} · 布局：${if (isExpanded) "三栏对照" else "详情视图"}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (latestAnalysis != null && latestAnalysis.markdown.isNotBlank()) {
-            YorozuyaMarkdown(markdown = latestAnalysis.markdown)
-        } else {
-            Text(
-                text = "当前记录已安全保存在本地，待发起 AI 解读。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }

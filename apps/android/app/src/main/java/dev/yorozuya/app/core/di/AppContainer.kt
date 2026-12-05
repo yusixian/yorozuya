@@ -1,9 +1,9 @@
 package dev.yorozuya.app.core.di
 
-import android.app.Application
 import android.content.Context
 import dev.yorozuya.app.core.ai.AiClient
 import dev.yorozuya.app.core.ai.AiClientRouter
+import dev.yorozuya.app.core.ai.AnalysisOrchestrator
 import dev.yorozuya.app.core.ai.GeminiNativeClient
 import dev.yorozuya.app.core.ai.OpenAiCompatibleClient
 import dev.yorozuya.app.core.data.db.YorozuyaDatabase
@@ -12,6 +12,7 @@ import dev.yorozuya.app.core.data.repository.YorozuyaRepository
 import dev.yorozuya.app.core.security.KeystoreSecretStore
 import dev.yorozuya.app.core.security.SecretStore
 import dev.yorozuya.app.core.spec.SpecAssetLoader
+import dev.yorozuya.app.tools.vision.ImagePreprocessor
 import java.io.File
 
 /**
@@ -38,6 +39,18 @@ class AppContainer(context: Context) {
             db = database,
             secretStore = secretStore,
             specAssetLoader = specAssetLoader,
+        )
+    }
+
+    val imagePreprocessor: ImagePreprocessor by lazy {
+        ImagePreprocessor(appContext, mediaRootDir)
+    }
+
+    val analysisOrchestrator: AnalysisOrchestrator by lazy {
+        AnalysisOrchestrator(
+            repository = repository,
+            aiClient = aiClient,
+            mediaRootDir = mediaRootDir,
         )
     }
 }
