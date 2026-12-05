@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
@@ -82,6 +83,8 @@ fun RecordDetailPane(
     isExpanded: Boolean,
     onRerunAnalysis: suspend (CaptureRecord, PromptPreset, ProviderProfile?) -> Result<Unit>,
     onSendFollowUp: suspend (CaptureRecord, String, String, ProviderProfile?) -> Result<Unit>,
+    onAutoRename: suspend (String) -> Result<String> = { Result.failure(UnsupportedOperationException()) },
+    onManualRename: (String, String) -> Unit = { _, _ -> },
     onDeleteRecord: (String) -> Unit,
     leadingHeaderAction: (@Composable () -> Unit)? = null,
     audioPlaybackSlot: (@Composable (CaptureRecord) -> Unit)? = null,
@@ -102,6 +105,8 @@ fun RecordDetailPane(
     var moreMenuExpanded by remember { mutableStateOf(false) }
     var providerPickerOpen by remember { mutableStateOf(false) }
     var presetPickerOpen by remember { mutableStateOf(false) }
+    var manualRenameOpen by remember { mutableStateOf(false) }
+    var isRenaming by remember { mutableStateOf(false) }
     var followUpInput by remember { mutableStateOf("") }
     var actionFeedback by remember { mutableStateOf<String?>(null) }
     var isRunning by remember { mutableStateOf(false) }
@@ -201,6 +206,31 @@ fun RecordDetailPane(
                         expanded = moreMenuExpanded,
                         onDismissRequest = { moreMenuExpanded = false },
                     ) {
+                        DropdownMenuItem(
+                            enabled = !isRenaming,
+                            text = { Text(if (isRenaming) "正在生成标题..." else "AI 智能重命名") },
+                            leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
+                            onClick = {
+                                moreMenuExpanded = false
+                                scope.launch {
+                                    isRenaming = true
+                                    actionFeedback = null
+                                    val res = onAutoRename(record.id)
+                                    res.onFailure { e ->
+                                        actionFeedback = "重命名失败：${e.message}"
+                                    }
+                                    isRenaming = false
+                                }
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("手动重命名") },
+                            leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                            onClick = {
+                                moreMenuExpanded = false
+                                manualRenameOpen = true
+                            },
+                        )
                         if (providers.isNotEmpty() && activePreset != null) {
                             DropdownMenuItem(
                                 text = { Text("切换接口重跑") },
@@ -561,6 +591,37 @@ fun RecordDetailPane(
             },
             confirmButton = {
                 TextButton(onClick = { presetPickerOpen = false }) { Text("取消") }
+            },
+        )
+    }
+
+    if (manualRenameOpen) {
+        var draftTitle by remember(record.id, record.title) { mutableStateOf(record.title) }
+        AlertDialog(
+            onDismissRequest = { manualRenameOpen = false },
+            title = { Text("重命名记录") },
+            text = {
+                OutlinedTextField(
+                    value = draftTitle,
+                    onValueChange = { draftTitle = it },
+                    label = { Text("标题") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = draftTitle.trim().isNotEmpty(),
+                    onClick = {
+                        onManualRename(record.id, draftTitle.trim())
+                        manualRenameOpen = false
+                    },
+                ) {
+                    Text("保存")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { manualRenameOpen = false }) { Text("取消") }
             },
         )
     }

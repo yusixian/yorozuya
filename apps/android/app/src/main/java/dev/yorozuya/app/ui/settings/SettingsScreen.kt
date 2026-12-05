@@ -105,6 +105,8 @@ fun SettingsScreen(
     onSetActiveAsrModel: (String) -> Unit = {},
     onSetLiveSubtitlesEnabled: (Boolean) -> Unit = {},
     onSetLiveTranslateEnabled: (Boolean) -> Unit = {},
+    onSetAutoRenameEnabled: (Boolean) -> Unit = {},
+    onSaveRenameModelConfig: (String, String) -> Unit = { _, _ -> },
     hasGithubToken: Boolean = false,
     getGithubToken: () -> String? = { null },
     onSaveUpdateConfig: (String, String?) -> Unit = { _, _ -> },
@@ -140,6 +142,7 @@ fun SettingsScreen(
     var testingProviderId by remember { mutableStateOf<String?>(null) }
 
     var showUpdateConfigDialog by remember { mutableStateOf(false) }
+    var showRenameConfigDialog by remember { mutableStateOf(false) }
     var checkingUpdate by remember { mutableStateOf(false) }
     var localHasToken by remember(hasGithubToken) { mutableStateOf(hasGithubToken) }
     val effectiveRepoSlug = preferences.updateRepoSlug.ifBlank { BuildConfig.REPO_SLUG }
@@ -549,6 +552,62 @@ fun SettingsScreen(
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // 0.6 会话自动重命名
+        item {
+            val renameProvider = providers.firstOrNull { it.id == preferences.renameProviderId }
+            val renameSummary = buildString {
+                append(renameProvider?.name ?: "跟随默认接口")
+                if (preferences.renameModelOverride.isNotBlank()) {
+                    append(" · ${preferences.renameModelOverride}")
+                }
+            }
+            SettingsCard(title = "会话自动重命名") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 46.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("解读完成后自动生成标题", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            text = "按内容自动概括 6～14 字中文标题，也可在详情右上角手动触发",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = preferences.autoRenameEnabled,
+                        onCheckedChange = onSetAutoRenameEnabled,
+                    )
+                }
+
+                HorizontalDivider(color = extColors.hairline)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("重命名模型", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = renameSummary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { showRenameConfigDialog = true },
+                        modifier = Modifier.defaultMinSize(minHeight = 38.dp),
+                    ) {
+                        Text("单独配置")
                     }
                 }
             }
@@ -1227,6 +1286,59 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { inspectingLog = null }) { Text("关闭") }
+            },
+        )
+    }
+
+    if (showRenameConfigDialog) {
+        var selectedPid by remember(preferences.renameProviderId) { mutableStateOf(preferences.renameProviderId) }
+        var modelInput by remember(preferences.renameModelOverride) { mutableStateOf(preferences.renameModelOverride) }
+        AlertDialog(
+            onDismissRequest = { showRenameConfigDialog = false },
+            title = { Text("配置重命名模型") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "可指定更轻快、便宜的接口或小模型专门用于生成会话标题：",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = selectedPid.isBlank(),
+                            onClick = { selectedPid = "" },
+                            label = { Text("跟随默认接口") },
+                        )
+                        providers.forEach { p ->
+                            FilterChip(
+                                selected = selectedPid == p.id,
+                                onClick = { selectedPid = p.id },
+                                label = { Text(p.name) },
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = modelInput,
+                        onValueChange = { modelInput = it },
+                        label = { Text("轻量模型名（可选，留空用该接口默认模型）") },
+                        placeholder = { Text("如 gpt-4o-mini / gemini-2.5-flash-lite") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSaveRenameModelConfig(selectedPid, modelInput)
+                        showRenameConfigDialog = false
+                    },
+                ) {
+                    Text("保存")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameConfigDialog = false }) { Text("取消") }
             },
         )
     }

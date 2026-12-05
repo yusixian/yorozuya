@@ -24,6 +24,9 @@ data class UserPreferences(
     val activeAsrModelId: String = "",
     val liveSubtitlesEnabled: Boolean = true,
     val liveTranslateEnabled: Boolean = true,
+    val autoRenameEnabled: Boolean = true,
+    val renameProviderId: String = "",
+    val renameModelOverride: String = "",
 )
 
 private val Context.yorozuyaPrefsDataStore by preferencesDataStore(name = "yorozuya_user_prefs")
@@ -43,6 +46,9 @@ class UserPreferencesRepository(
             activeAsrModelId = prefs[KEY_ACTIVE_ASR_MODEL_ID].orEmpty(),
             liveSubtitlesEnabled = prefs[KEY_LIVE_SUBTITLES_ENABLED] ?: true,
             liveTranslateEnabled = prefs[KEY_LIVE_TRANSLATE_ENABLED] ?: true,
+            autoRenameEnabled = prefs[KEY_AUTO_RENAME_ENABLED] ?: true,
+            renameProviderId = prefs[KEY_RENAME_PROVIDER_ID].orEmpty(),
+            renameModelOverride = prefs[KEY_RENAME_MODEL_OVERRIDE].orEmpty(),
         )
     }
 
@@ -78,6 +84,17 @@ class UserPreferencesRepository(
         context.yorozuyaPrefsDataStore.edit { it[KEY_LIVE_TRANSLATE_ENABLED] = enabled }
     }
 
+    suspend fun setAutoRenameEnabled(enabled: Boolean) {
+        context.yorozuyaPrefsDataStore.edit { it[KEY_AUTO_RENAME_ENABLED] = enabled }
+    }
+
+    suspend fun setRenameModelConfig(providerId: String, modelOverride: String) {
+        context.yorozuyaPrefsDataStore.edit {
+            it[KEY_RENAME_PROVIDER_ID] = providerId.trim()
+            it[KEY_RENAME_MODEL_OVERRIDE] = modelOverride.trim()
+        }
+    }
+
     private companion object {
         val KEY_DARK_THEME = booleanPreferencesKey("dark_theme")
         val KEY_DENSITY = stringPreferencesKey("ui_density")
@@ -87,5 +104,8 @@ class UserPreferencesRepository(
         val KEY_ACTIVE_ASR_MODEL_ID = stringPreferencesKey("active_asr_model_id")
         val KEY_LIVE_SUBTITLES_ENABLED = booleanPreferencesKey("live_subtitles_enabled")
         val KEY_LIVE_TRANSLATE_ENABLED = booleanPreferencesKey("live_translate_enabled")
+        val KEY_AUTO_RENAME_ENABLED = booleanPreferencesKey("auto_rename_enabled")
+        val KEY_RENAME_PROVIDER_ID = stringPreferencesKey("rename_provider_id")
+        val KEY_RENAME_MODEL_OVERRIDE = stringPreferencesKey("rename_model_override")
     }
 }

@@ -60,6 +60,7 @@ class AppContainer(context: Context) {
             repository = repository,
             aiClient = aiClient,
             mediaRootDir = mediaRootDir,
+            userPreferences = userPreferences,
         )
     }
 
