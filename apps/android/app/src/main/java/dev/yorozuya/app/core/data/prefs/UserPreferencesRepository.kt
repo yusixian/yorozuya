@@ -20,6 +20,7 @@ data class UserPreferences(
     val density: UiDensity = UiDensity.COMPACT,
     val fontScale: Float = 1.0f,
     val highResSmallText: Boolean = false,
+    val updateRepoSlug: String = "",
 )
 
 private val Context.yorozuyaPrefsDataStore by preferencesDataStore(name = "yorozuya_user_prefs")
@@ -35,6 +36,7 @@ class UserPreferencesRepository(
             density = density,
             fontScale = (prefs[KEY_FONT_SCALE] ?: 1.0f).coerceIn(0.9f, 1.3f),
             highResSmallText = prefs[KEY_HIGH_RES_SMALL_TEXT] ?: false,
+            updateRepoSlug = prefs[KEY_UPDATE_REPO_SLUG].orEmpty(),
         )
     }
 
@@ -54,10 +56,15 @@ class UserPreferencesRepository(
         context.yorozuyaPrefsDataStore.edit { it[KEY_HIGH_RES_SMALL_TEXT] = enabled }
     }
 
+    suspend fun setUpdateRepoSlug(slug: String) {
+        context.yorozuyaPrefsDataStore.edit { it[KEY_UPDATE_REPO_SLUG] = slug.trim() }
+    }
+
     private companion object {
         val KEY_DARK_THEME = booleanPreferencesKey("dark_theme")
         val KEY_DENSITY = stringPreferencesKey("ui_density")
         val KEY_FONT_SCALE = floatPreferencesKey("font_scale")
         val KEY_HIGH_RES_SMALL_TEXT = booleanPreferencesKey("high_res_small_text")
+        val KEY_UPDATE_REPO_SLUG = stringPreferencesKey("update_repo_slug")
     }
 }
