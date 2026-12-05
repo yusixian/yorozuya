@@ -133,6 +133,7 @@ fun SettingsScreen(
 
     var showUpdateConfigDialog by remember { mutableStateOf(false) }
     var checkingUpdate by remember { mutableStateOf(false) }
+    var localHasToken by remember(hasGithubToken) { mutableStateOf(hasGithubToken) }
     var updateInfo by remember { mutableStateOf<ReleaseUpdateInfo?>(null) }
     var updateStatusMsg by remember { mutableStateOf<String?>(null) }
     var downloadProgress by remember { mutableStateOf<Float?>(null) }
@@ -190,9 +191,9 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             Text(
-                                text = if (hasGithubToken) "只读 Token 已加密保存" else "私有仓库需配置只读 Token",
+                                text = if (localHasToken) "只读 Token 已加密保存" else "私有仓库需配置只读 Token",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (hasGithubToken) extColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (localHasToken) extColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -214,25 +215,30 @@ fun SettingsScreen(
                                         updateStatusMsg = null
                                         updateInfo = null
                                         downloadedApkFile = null
-                                        val res = appUpdater.checkLatestRelease(
-                                            repoSlug = preferences.updateRepoSlug,
-                                            currentVersionName = BuildConfig.VERSION_NAME,
-                                            githubToken = getGithubToken(),
-                                        )
-                                        res.fold(
-                                            onSuccess = { info ->
-                                                updateInfo = info
-                                                updateStatusMsg = if (info.isNewer) {
-                                                    "发现新版本 ${info.tagName}"
-                                                } else {
-                                                    "已是最新（${info.tagName}）"
-                                                }
-                                            },
-                                            onFailure = { e ->
-                                                updateStatusMsg = "检查失败：${e.message}"
-                                            },
-                                        )
-                                        checkingUpdate = false
+                                        try {
+                                            val res = appUpdater.checkLatestRelease(
+                                                repoSlug = preferences.updateRepoSlug,
+                                                currentVersionName = BuildConfig.VERSION_NAME,
+                                                githubToken = getGithubToken(),
+                                            )
+                                            res.fold(
+                                                onSuccess = { info ->
+                                                    updateInfo = info
+                                                    updateStatusMsg = if (info.isNewer) {
+                                                        "发现新版本 ${info.tagName}"
+                                                    } else {
+                                                        "已是最新（${info.tagName}）"
+                                                    }
+                                                },
+                                                onFailure = { e ->
+                                                    updateStatusMsg = "检查失败：${e.message ?: "网络超时或配置有误"}"
+                                                },
+                                            )
+                                        } catch (e: Exception) {
+                                            updateStatusMsg = "检查失败：${e.message ?: "未知异常"}"
+                                        } finally {
+                                            checkingUpdate = false
+                                        }
                                     }
                                 },
                                 modifier = Modifier.defaultMinSize(minHeight = 40.dp),
@@ -1018,6 +1024,7 @@ fun SettingsScreen(
             onDismiss = { showUpdateConfigDialog = false },
             onSave = { repo, token ->
                 onSaveUpdateConfig(repo, token)
+                if (!token.isNullOrBlank()) localHasToken = true
                 showUpdateConfigDialog = false
             },
         )

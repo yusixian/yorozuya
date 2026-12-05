@@ -40,8 +40,19 @@ class AppUpdater(
     private val httpClient: OkHttpClient = defaultClient(),
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) {
+    private val checkClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .callTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
+
     private val noRedirectClient: OkHttpClient by lazy {
         httpClient.newBuilder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .callTimeout(25, TimeUnit.SECONDS)
             .followRedirects(false)
             .followSslRedirects(false)
             .build()
@@ -52,22 +63,24 @@ class AppUpdater(
         currentVersionName: String,
         githubToken: String?,
     ): Result<ReleaseUpdateInfo> = withContext(Dispatchers.IO) {
-        val slug = repoSlug.trim().trim('/')
-        if (!slug.contains('/')) {
-            return@withContext Result.failure(IllegalArgumentException("仓库格式应为 owner/repo"))
-        }
-        val url = "${apiBaseUrl.trimEnd('/')}/repos/$slug/releases?per_page=10"
-        val reqBuilder = Request.Builder()
-            .url(url)
-            .get()
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28")
-        if (!githubToken.isNullOrBlank()) {
-            reqBuilder.header("Authorization", "Bearer ${githubToken.trim()}")
-        }
-
         try {
-            httpClient.newCall(reqBuilder.build()).execute().use { response ->
+            val slug = repoSlug.trim().trim('/')
+            if (!slug.contains('/')) {
+                return@withContext Result.failure(IllegalArgumentException("仓库格式应为 owner/repo"))
+            }
+            val cleanToken = githubToken?.replace(Regex("\\s+"), "").orEmpty()
+            val url = "${apiBaseUrl.trimEnd('/')}/repos/$slug/releases?per_page=10"
+            val reqBuilder = Request.Builder()
+                .url(url)
+                .get()
+                .header("User-Agent", "Yorozuya-Android")
+                .header("Accept", "application/vnd.github+json")
+                .header("X-GitHub-Api-Version", "2022-11-28")
+            if (cleanToken.isNotEmpty()) {
+                reqBuilder.header("Authorization", "Bearer $cleanToken")
+            }
+
+            checkClient.newCall(reqBuilder.build()).execute().use { response ->
                 val raw = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val hint = when (response.code) {
@@ -122,14 +135,16 @@ class AppUpdater(
         onProgress: (Float) -> Unit,
     ): Result<File> = withContext(Dispatchers.IO) {
         try {
+            val cleanToken = githubToken?.replace(Regex("\\s+"), "").orEmpty()
             // 第一步：带 Token 请求 GitHub Asset API 拿到 302 签名直链（或直接流式返回）
             val step1Req = Request.Builder()
                 .url(info.assetApiUrl)
                 .get()
+                .header("User-Agent", "Yorozuya-Android")
                 .header("Accept", "application/octet-stream")
                 .apply {
-                    if (!githubToken.isNullOrBlank()) {
-                        header("Authorization", "Bearer ${githubToken.trim()}")
+                    if (cleanToken.isNotEmpty()) {
+                        header("Authorization", "Bearer $cleanToken")
                     }
                 }
                 .build()
