@@ -62,7 +62,8 @@
       "required": [
         "vision",
         "audio",
-        "streaming"
+        "streaming",
+        "stt"
       ],
       "properties": {
         "vision": {
@@ -76,8 +77,30 @@
         "streaming": {
           "type": "boolean",
           "description": "Whether SSE streaming output is enabled."
+        },
+        "stt": {
+          "type": "boolean",
+          "description": "Whether the provider supports speech-to-text transcription (/v1/audio/transcriptions)."
         }
       }
+    },
+    "audioMode": {
+      "type": "string",
+      "enum": [
+        "native_inline",
+        "openai_input_audio",
+        "openai_stt_two_stage"
+      ],
+      "default": "openai_input_audio",
+      "description": "Audio transport strategy for this provider profile."
+    },
+    "sttModel": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 120,
+      "description": "Optional speech-to-text model name when audioMode is openai_stt_two_stage (e.g. 'whisper-1')."
     },
     "extraHeaders": {
       "type": "object",

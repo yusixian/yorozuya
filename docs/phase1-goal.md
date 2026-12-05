@@ -41,16 +41,16 @@
 
 ### M1 · SSOT 补齐 + 核心底座 + 折叠屏三态外壳 + BYOK 配置中心
 
-- [ ] 更新 `packages/spec/schemas/record.schema.json`：补充 `status`（`recording` / `pending` / `processing` / `ready` / `partial_error` / `error`）、`marks`（`id`, `offsetMs`, `label`, `createdAt`）、`mediaItems` 的 `chunkStatus` 与 `chunkTranscript`
-- [ ] 更新 `packages/spec/schemas/provider.schema.json`：补充 `capabilities.stt`、`audioMode`（`native_inline` / `openai_input_audio` / `openai_stt_two_stage`）与 `sttModel` 可选字段
-- [ ] 同步更新 `packages/spec/fixtures/sample-records.json`、`SpecModels.kt` 及 JSON 反序列化单元测试
-- [ ] 扩展 `AiClient.kt` 的 `AiRequest` 支持多轮 `history` 上下文、超时/取消与连通性测活/模型列表拉取接口
-- [ ] 接入核心依赖（Room + KSP、DataStore、WindowSizeClass / `androidx.window`、WorkManager、Media3 ExoPlayer、Coil、Markdown 渲染库、MockWebServer）
-- [ ] 落地 `YorozuyaApplication` + 显式 `AppContainer`、Room 数据库（Records / MediaItems / Marks / Analyses / FollowUps / ProviderProfiles / CustomPromptPresets）、DataStore 偏好存储与 `KeystoreSecretStore` 异常兜底
-- [ ] 补齐 `AndroidManifest.xml` 权限（含 `POST_NOTIFICATIONS`）、`FileProvider` 与配置变更保活策略
-- [ ] 实现折叠屏三态自适应主框架（Compact 单栏 + 底部大拇指悬浮双键 / Medium 左列表右详情双栏 / Expanded 64dp Rail + 列表 + 对照三栏），落实 Edge-to-Edge、48dp 触控热区、字号 ≥11sp 与双主题
-- [ ] 实现设置页：UI 密度（高密/适中/宽松）、全局字号缩放（90%~130%）、昼夜主题切换、多 Provider 管理（增删改、自定义 Base URL、拉取 `/v1/models` 或手填模型、自定义 Header、测活、设默认）与 Prompt 预设管理（内置 6 套只读/复制 + 自定义增删改）
-- [ ] **验收**：`./gradlew testDebugUnitTest assembleDebug` 全绿；模拟器实测外屏/展开/横屏三态与设置页各项持久化
+- [x] 更新 `packages/spec/schemas/record.schema.json`：补充 `status`（`recording` / `pending` / `processing` / `ready` / `partial_error` / `error`）、`marks`（`id`, `offsetMs`, `label`, `createdAt`）、`mediaItems` 的 `chunkStatus` 与 `chunkTranscript`
+- [x] 更新 `packages/spec/schemas/provider.schema.json`：补充 `capabilities.stt`、`audioMode`（`native_inline` / `openai_input_audio` / `openai_stt_two_stage`）与 `sttModel` 可选字段
+- [x] 同步更新 `packages/spec/fixtures/sample-records.json`、`SpecModels.kt` 及 JSON 反序列化单元测试
+- [x] 扩展 `AiClient.kt` 的 `AiRequest` 支持多轮 `history` 上下文、超时/取消与连通性测活/模型列表拉取接口
+- [x] 接入核心依赖（Room + KSP、DataStore、WindowSizeClass / `androidx.window`、WorkManager、Media3 ExoPlayer、Coil、Markdown 渲染库、MockWebServer）
+- [x] 落地 `YorozuyaApplication` + 显式 `AppContainer`、Room 数据库（Records / MediaItems / Marks / Analyses / FollowUps / ProviderProfiles / CustomPromptPresets）、DataStore 偏好存储与 `KeystoreSecretStore` 异常兜底
+- [x] 补齐 `AndroidManifest.xml` 权限（含 `POST_NOTIFICATIONS`）、`FileProvider` 与配置变更保活策略
+- [x] 实现折叠屏三态自适应主框架（Compact 单栏 + 底部大拇指悬浮双键 / Medium 左列表右详情双栏 / Expanded 64dp Rail + 列表 + 对照三栏），落实 Edge-to-Edge、48dp 触控热区、字号 ≥11sp 与双主题
+- [x] 实现设置页：UI 密度（高密/适中/宽松）、全局字号缩放（90%~130%）、昼夜主题切换、多 Provider 管理（增删改、自定义 Base URL、拉取 `/v1/models` 或手填模型、自定义 Header、测活、设默认）与 Prompt 预设管理（内置 6 套只读/复制 + 自定义增删改）
+- [x] **验收**：`./gradlew testDebugUnitTest assembleDebug` 全绿；模拟器实测外屏/展开/横屏三态与设置页各项持久化
 
 ### M2 · OpenAI 兼容 + Gemini 原生流式引擎 & 多图图文解读闭环
 

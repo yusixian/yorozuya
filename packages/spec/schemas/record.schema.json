@@ -9,9 +9,11 @@
     "id",
     "toolType",
     "title",
+    "status",
     "promptPresetId",
     "tags",
     "mediaItems",
+    "marks",
     "analyses",
     "followUps",
     "createdAt",
@@ -94,6 +96,58 @@
           "minimum": 1
         },
         "capturedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "chunkStatus": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "saved",
+            "processing",
+            "done",
+            "failed",
+            null
+          ],
+          "description": "Processing status for audio chunks (null for non-chunked media)."
+        },
+        "chunkTranscript": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Cached per-chunk transcript/notes so failed chunks can retry independently."
+        }
+      }
+    },
+    "recordMark": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "offsetMs",
+        "createdAt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuidV7"
+        },
+        "offsetMs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Elapsed recording timestamp in milliseconds."
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 120,
+          "description": "Optional short note attached to the bookmark."
+        },
+        "createdAt": {
           "type": "string",
           "format": "date-time"
         }
@@ -236,6 +290,18 @@
       "minLength": 1,
       "maxLength": 160
     },
+    "status": {
+      "type": "string",
+      "enum": [
+        "recording",
+        "pending",
+        "processing",
+        "ready",
+        "partial_error",
+        "error"
+      ],
+      "description": "Overall lifecycle status of the capture record."
+    },
     "promptPresetId": {
       "type": [
         "string",
@@ -255,6 +321,12 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/mediaItem"
+      }
+    },
+    "marks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/recordMark"
       }
     },
     "analyses": {

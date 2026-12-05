@@ -1,0 +1,152 @@
+package dev.yorozuya.app.core.data.db
+
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "capture_records")
+data class CaptureRecordEntity(
+    @PrimaryKey val id: String,
+    val toolType: String,
+    val title: String,
+    val status: String,
+    val promptPresetId: String?,
+    val tagsJson: String,
+    val createdAt: String,
+    val updatedAt: String,
+    val deletedAt: String? = null,
+)
+
+@Entity(
+    tableName = "media_items",
+    foreignKeys = [
+        ForeignKey(
+            entity = CaptureRecordEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["recordId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("recordId")],
+)
+data class MediaItemEntity(
+    @PrimaryKey val id: String,
+    val recordId: String,
+    val kind: String,
+    val mimeType: String,
+    val relativePath: String,
+    val sizeBytes: Long,
+    val sha256: String,
+    val durationMs: Long?,
+    val chunkIndex: Int?,
+    val width: Int?,
+    val height: Int?,
+    val capturedAt: String,
+    val chunkStatus: String?,
+    val chunkTranscript: String?,
+)
+
+@Entity(
+    tableName = "record_marks",
+    foreignKeys = [
+        ForeignKey(
+            entity = CaptureRecordEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["recordId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("recordId")],
+)
+data class RecordMarkEntity(
+    @PrimaryKey val id: String,
+    val recordId: String,
+    val offsetMs: Long,
+    val label: String?,
+    val createdAt: String,
+)
+
+@Entity(
+    tableName = "analysis_results",
+    foreignKeys = [
+        ForeignKey(
+            entity = CaptureRecordEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["recordId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("recordId")],
+)
+data class AnalysisResultEntity(
+    @PrimaryKey val id: String,
+    val recordId: String,
+    val providerProfileId: String,
+    val model: String,
+    val promptPresetId: String?,
+    val promptSnapshot: String,
+    val status: String,
+    val markdown: String,
+    val errorMessage: String?,
+    val inputTokens: Int?,
+    val outputTokens: Int?,
+    val latencyMs: Long?,
+    val createdAt: String,
+    val updatedAt: String,
+)
+
+@Entity(
+    tableName = "follow_up_messages",
+    foreignKeys = [
+        ForeignKey(
+            entity = CaptureRecordEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["recordId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("recordId"), Index("analysisId")],
+)
+data class FollowUpMessageEntity(
+    @PrimaryKey val id: String,
+    val recordId: String,
+    val analysisId: String,
+    val role: String,
+    val content: String,
+    val createdAt: String,
+)
+
+@Entity(tableName = "provider_profiles")
+data class ProviderProfileEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val protocol: String,
+    val baseUrl: String,
+    val defaultModel: String,
+    val secretRef: String,
+    val capVision: Boolean,
+    val capAudio: Boolean,
+    val capStreaming: Boolean,
+    val capStt: Boolean,
+    val audioMode: String,
+    val sttModel: String?,
+    val extraHeadersJson: String,
+    val isDefault: Boolean,
+    val createdAt: String,
+    val updatedAt: String,
+)
+
+@Entity(tableName = "custom_prompt_presets")
+data class CustomPromptPresetEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val subtitle: String,
+    val category: String,
+    val supportedToolsJson: String,
+    val iconKey: String,
+    val systemPrompt: String,
+    val userPromptTemplate: String,
+    val sortOrder: Int,
+    val version: Int,
+)
