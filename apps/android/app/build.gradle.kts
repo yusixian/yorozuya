@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -7,7 +9,7 @@ plugins {
 
 val generatedSpecAssetsDir = layout.buildDirectory.dir("generated/specAssets")
 
-val syncSpecPrompts by tasks.registering(Copy::class) {
+val syncSpecPrompts = tasks.register<Copy>("syncSpecPrompts") {
     description = "Copies packages/spec/presets/prompts.json (SSOT) into generated Android assets."
     from(rootProject.layout.projectDirectory.file("../../packages/spec/presets/prompts.json"))
     into(generatedSpecAssetsDir.map { it.dir("spec") })
@@ -44,10 +46,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     buildFeatures {
         compose = true
         buildConfig = true
@@ -57,6 +55,12 @@ android {
         getByName("main") {
             assets.srcDir(generatedSpecAssetsDir)
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 

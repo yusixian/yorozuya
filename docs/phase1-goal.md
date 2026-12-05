@@ -33,11 +33,11 @@
 
 ### M0 · 本地工具链与折叠屏模拟器闭环
 
-- [ ] 本机安装 `openjdk@17`、`gradle`、`android-commandlinetools`、Android 35 SDK（`platforms;android-35`、`build-tools;35.0.0`、`emulator`、`system-images;android-35;google_apis;arm64-v8a`）
-- [ ] 创建折叠屏模拟器 AVD（`Yorozuya_Foldable_API35`，支持外屏/展开/横屏切换）
-- [ ] 为 `apps/android/` 生成并提交 Gradle Wrapper（`gradlew`、`gradlew.bat`、`gradle/wrapper/`），配置本地 `local.properties`（已 gitignore）
-- [ ] 验证 `syncSpecPrompts` 任务将 `packages/spec/presets/prompts.json` 自动打包进生成 assets
-- [ ] `./gradlew assembleDebug` 零报错产出 Debug APK，并在折叠屏模拟器安装冷启动成功、无崩溃
+- [x] 本机安装 `openjdk@17`、`gradle`、`android-commandlinetools`、Android 35 SDK（`platforms;android-35`、`build-tools;35.0.0`、`emulator`、`system-images;android-35;google_apis;arm64-v8a`）
+- [x] 创建折叠屏模拟器 AVD（`Yorozuya_Foldable_API35`，支持外屏/展开/横屏切换）
+- [x] 为 `apps/android/` 生成并提交 Gradle Wrapper（`gradlew`、`gradlew.bat`、`gradle/wrapper/`），配置本地 `local.properties`（已 gitignore）
+- [x] 验证 `syncSpecPrompts` 任务将 `packages/spec/presets/prompts.json` 自动打包进生成 assets
+- [x] `./gradlew assembleDebug` 零报错产出 Debug APK，并在折叠屏模拟器安装冷启动成功、无崩溃
 
 ### M1 · SSOT 补齐 + 核心底座 + 折叠屏三态外壳 + BYOK 配置中心
 
