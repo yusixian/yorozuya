@@ -110,6 +110,7 @@ fun YorozuyaApp(
     val records by container.repository.observeRecords().collectAsState(initial = emptyList())
     val providers by container.repository.observeProviders().collectAsState(initial = emptyList())
     val presets by container.repository.observePromptPresets().collectAsState(initial = container.repository.getBuiltinPresets())
+    val requestLogs by container.repository.observeRequestLogs().collectAsState(initial = emptyList())
     val posture = rememberFoldablePosture()
     val scope = rememberCoroutineScope()
 
@@ -237,6 +238,7 @@ fun YorozuyaApp(
                         preferences = prefs,
                         providers = providers,
                         presets = presets,
+                        requestLogs = requestLogs,
                         aiClient = container.aiClient,
                         hasSecret = { container.repository.hasProviderApiKey(it) },
                         getSecret = { container.repository.getProviderApiKey(it) },
@@ -258,6 +260,9 @@ fun YorozuyaApp(
                         },
                         onDeleteCustomPreset = { id ->
                             scope.launch { container.repository.deleteCustomPromptPreset(id) }
+                        },
+                        onClearRequestLogs = {
+                            scope.launch { container.repository.clearRequestLogs() }
                         },
                     )
                 }

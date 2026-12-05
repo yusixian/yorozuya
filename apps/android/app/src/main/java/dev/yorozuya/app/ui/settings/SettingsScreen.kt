@@ -1,6 +1,7 @@
 package dev.yorozuya.app.ui.settings
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -52,10 +53,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yorozuya.app.core.ai.AiClient
 import dev.yorozuya.app.core.ai.AiConnectionTestResult
+import dev.yorozuya.app.core.data.db.RequestLogEntity
 import dev.yorozuya.app.core.data.prefs.UiDensity
 import dev.yorozuya.app.core.data.prefs.UserPreferences
 import dev.yorozuya.app.core.model.PromptCategory
@@ -79,6 +84,7 @@ fun SettingsScreen(
     preferences: UserPreferences,
     providers: List<ProviderProfile>,
     presets: List<PromptPreset>,
+    requestLogs: List<RequestLogEntity> = emptyList(),
     aiClient: AiClient,
     hasSecret: (ProviderProfile) -> Boolean,
     getSecret: (ProviderProfile) -> String?,
@@ -91,17 +97,25 @@ fun SettingsScreen(
     onDeleteProvider: (ProviderProfile) -> Unit,
     onSaveCustomPreset: (PromptPreset) -> Unit,
     onDeleteCustomPreset: (String) -> Unit,
+    onClearRequestLogs: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val spacing = LocalYorozuyaSpacing.current
     val extColors = LocalYorozuyaColors.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
 
     var editingProvider by remember { mutableStateOf<ProviderProfile?>(null) }
     var showNewProviderDialog by remember { mutableStateOf(false) }
     var editingPreset by remember { mutableStateOf<PromptPreset?>(null) }
+    var inspectingLog by remember { mutableStateOf<RequestLogEntity?>(null) }
+    var onlyFailedLogs by remember { mutableStateOf(false) }
     var testResultMap by remember { mutableStateOf<Map<String, AiConnectionTestResult>>(emptyMap()) }
     var testingProviderId by remember { mutableStateOf<String?>(null) }
+
+    val displayedLogs = remember(requestLogs, onlyFailedLogs) {
+        if (onlyFailedLogs) requestLogs.filter { !it.success } else requestLogs
+    }
 
     LazyColumn(
         modifier = modifier
@@ -462,7 +476,158 @@ fun SettingsScreen(
             }
         }
 
+        // 4. 请求日志（脱敏）
+        item {
+            val failedCount = requestLogs.count { !it.success }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "API 请求日志（${requestLogs.size} 条 · 失败 $failedCount）",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = "自动记录每次拉模型/测活/流式解读/追问/STT 耗时与状态码（已脱敏，不含 Key）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (requestLogs.isNotEmpty()) {
+                    TextButton(
+                        onClick = onClearRequestLogs,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("清空", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = !onlyFailedLogs,
+                    onClick = { onlyFailedLogs = false },
+                    label = { Text("全部 (${requestLogs.size})") },
+                )
+                FilterChip(
+                    selected = onlyFailedLogs,
+                    onClick = { onlyFailedLogs = true },
+                    label = { Text("仅失败 ($failedCount)") },
+                )
+            }
+        }
+
+        if (displayedLogs.isEmpty()) {
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, extColors.hairline),
+                ) {
+                    Text(
+                        text = if (onlyFailedLogs) "当前没有失败的请求记录。" else "暂无请求日志。点击上方「测试连通性」「拉取模型」或发起解读后会自动记录在这里。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(spacing.cardPadding),
+                    )
+                }
+            }
+        } else {
+            items(displayedLogs.take(50), key = { it.id }) { log ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { inspectingLog = log },
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (log.success) extColors.hairline else MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
+                    ),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(spacing.cardPadding),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "${if (log.success) "✓" else "✗"} ${log.operation} · ${log.providerName}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (log.success) extColors.success else MaterialTheme.colorScheme.error,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "${log.httpStatus ?: "NET"} · ${log.latencyMs}ms",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            text = "${log.model.orEmpty()} · ${log.createdAt.take(19).replace('T', ' ')} UTC",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = log.responseSummary,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
         item { Spacer(modifier = Modifier.height(72.dp)) }
+    }
+
+    inspectingLog?.let { log ->
+        val reportText = buildString {
+            appendLine("Time: ${log.createdAt}")
+            appendLine("Provider: ${log.providerName} (${log.protocol})")
+            appendLine("Operation: ${log.operation}")
+            appendLine("Model: ${log.model ?: "-"}")
+            appendLine("Endpoint: ${log.endpoint}")
+            appendLine("Status: ${if (log.success) "OK" else "FAIL"} (HTTP ${log.httpStatus ?: "N/A"}, ${log.latencyMs}ms)")
+            if (log.inputTokens != null || log.outputTokens != null) {
+                appendLine("Tokens: in=${log.inputTokens ?: 0}, out=${log.outputTokens ?: 0}")
+            }
+            appendLine("Request: ${log.requestSummary}")
+            appendLine("Response: ${log.responseSummary}")
+        }
+        AlertDialog(
+            onDismissRequest = { inspectingLog = null },
+            title = { Text("请求详情（已脱敏）") },
+            text = {
+                Text(
+                    text = reportText,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(reportText))
+                        inspectingLog = null
+                    },
+                ) {
+                    Text("复制日志")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { inspectingLog = null }) { Text("关闭") }
+            },
+        )
     }
 
     if (showNewProviderDialog || editingProvider != null) {

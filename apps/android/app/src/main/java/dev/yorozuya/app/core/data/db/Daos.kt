@@ -105,3 +105,21 @@ interface CustomPromptPresetDao {
     @Query("DELETE FROM custom_prompt_presets WHERE id = :id")
     suspend fun deleteById(id: String)
 }
+
+@Dao
+interface RequestLogDao {
+    @Query("SELECT * FROM request_logs ORDER BY createdAt DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 200): Flow<List<RequestLogEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(log: RequestLogEntity)
+
+    @Query(
+        "DELETE FROM request_logs WHERE id NOT IN " +
+            "(SELECT id FROM request_logs ORDER BY createdAt DESC LIMIT :keepCount)",
+    )
+    suspend fun pruneOldest(keepCount: Int = 200)
+
+    @Query("DELETE FROM request_logs")
+    suspend fun clearAll()
+}

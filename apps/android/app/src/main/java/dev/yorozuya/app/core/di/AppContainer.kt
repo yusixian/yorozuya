@@ -5,6 +5,7 @@ import dev.yorozuya.app.core.ai.AiClient
 import dev.yorozuya.app.core.ai.AiClientRouter
 import dev.yorozuya.app.core.ai.AnalysisOrchestrator
 import dev.yorozuya.app.core.ai.GeminiNativeClient
+import dev.yorozuya.app.core.ai.LoggingAiClient
 import dev.yorozuya.app.core.ai.OpenAiCompatibleClient
 import dev.yorozuya.app.core.data.db.YorozuyaDatabase
 import dev.yorozuya.app.core.data.prefs.UserPreferencesRepository
@@ -28,7 +29,12 @@ class AppContainer(context: Context) {
 
     val openAiClient: OpenAiCompatibleClient by lazy { OpenAiCompatibleClient() }
     val geminiClient: GeminiNativeClient by lazy { GeminiNativeClient() }
-    val aiClient: AiClient by lazy { AiClientRouter(openAiClient, geminiClient) }
+    val aiClient: AiClient by lazy {
+        LoggingAiClient(
+            delegate = AiClientRouter(openAiClient, geminiClient),
+            onLogRecorded = { log -> repository.recordRequestLog(log) },
+        )
+    }
 
     val mediaRootDir: File by lazy {
         File(appContext.filesDir, "media").apply { mkdirs() }
