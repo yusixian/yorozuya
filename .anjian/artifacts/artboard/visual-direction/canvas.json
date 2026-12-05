@@ -1,7 +1,7 @@
 {
   "version": 1,
   "title": "yorozuya（万事屋）最终完整原型（√2:1 折叠屏竖/横 + 外屏）",
-  "activePage": "audit-v012",
+  "activePage": "foldable-v2",
   "pages": [
     {
       "id": "overview",
@@ -22,6 +22,10 @@
     {
       "id": "audit-v012",
       "name": "5. v0.1.2 全状态走查（#1–#9 待修标红）"
+    },
+    {
+      "id": "foldable-v2",
+      "name": "6. 折叠屏美学重塑（680×960 · 全功能终版）"
     }
   ],
   "boards": {
@@ -233,36 +237,111 @@
       "w": 680,
       "h": 960,
       "title": "走查 4 · 录音进行中 / 停止选源 / 图文多图（#8 #9）"
+    },
+    "fold-v2-workspace": {
+      "file": "pages/foldable-v2/fold-v2-workspace.html",
+      "page": "foldable-v2",
+      "x": 0,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "1 · 折叠屏首页与详情（无边框高密行 + 便利贴 + 逐字稿 + 左滑回收站）"
+    },
+    "fold-v2-recording": {
+      "file": "pages/foldable-v2/fold-v2-recording.html",
+      "page": "foldable-v2",
+      "x": 760,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "2 · 折叠屏实时同传稳录台（左控海獭声波/防丢切片 + 右侧实时双语字幕）"
+    },
+    "fold-v2-camera": {
+      "file": "pages/foldable-v2/fold-v2-camera.html",
+      "page": "foldable-v2",
+      "x": 1520,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "3 · 折叠屏沉浸拍照多图确认（左大图缩放 + 右预设与暖白主操作）"
+    },
+    "fold-v2-settings": {
+      "file": "pages/foldable-v2/fold-v2-settings.html",
+      "page": "foldable-v2",
+      "x": 2280,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "4 · 折叠屏分栏设置中心（左导航栏 + 内嵌分段器 + 离线模型 + 30天回收站）"
     }
   },
   "groups": {
     "g1": {
       "title": "视觉方向对比（已选 A + D 融合）",
-      "boards": ["dir-a", "dir-b", "dir-c", "dir-d"]
+      "boards": [
+        "dir-a",
+        "dir-b",
+        "dir-c",
+        "dir-d"
+      ]
     },
     "g2": {
       "title": "小海獭 OC 原画",
-      "boards": ["art-dark", "art-light"]
+      "boards": [
+        "art-dark",
+        "art-light"
+      ]
     },
     "f1": {
       "title": "手机 / 折叠屏外屏（390×844）",
-      "boards": ["flow-home", "flow-recording", "flow-camera", "flow-detail", "flow-byok"]
+      "boards": [
+        "flow-home",
+        "flow-recording",
+        "flow-camera",
+        "flow-detail",
+        "flow-byok"
+      ]
     },
     "fold-g1": {
       "title": "小米 18 Fold / iPhone Duo 展开竖持（680×960 ≈ √2:1 · 真实状态栏与手势条）",
-      "boards": ["fold-home", "fold-recording", "fold-settings"]
+      "boards": [
+        "fold-home",
+        "fold-recording",
+        "fold-settings"
+      ]
     },
     "fold-g2": {
       "title": "折叠屏旋转横屏（960×680 ≈ √2:1 · 三栏工作台 & 文档确认）",
-      "boards": ["fold-landscape", "fold-camera"]
+      "boards": [
+        "fold-landscape",
+        "fold-camera"
+      ]
     },
     "review-g1": {
       "title": "v0.1.1 真机评修：现状痛点 vs 侧栏可收起 & 底部导航栏重构（680×960）",
-      "boards": ["review-current", "review-expanded", "review-collapsed"]
+      "boards": [
+        "review-current",
+        "review-expanded",
+        "review-collapsed"
+      ]
     },
     "audit-g1": {
       "title": "v0.1.2 全状态走查（4 块画板覆盖 #1–#9 待修项）",
-      "boards": ["audit-1", "audit-2", "audit-3", "audit-4"]
+      "boards": [
+        "audit-1",
+        "audit-2",
+        "audit-3",
+        "audit-4"
+      ]
+    },
+    "fold-v2-g1": {
+      "title": "折叠屏美学重塑（680×960 √2:1 · 延续手机端静谧克制品味）",
+      "boards": [
+        "fold-v2-workspace",
+        "fold-v2-recording",
+        "fold-v2-camera",
+        "fold-v2-settings"
+      ]
     }
   },
   "notes": {
@@ -323,10 +402,27 @@
       "y": -260,
       "size": 64,
       "text": "v0.1.2 全状态走查 — #1 至 #9 待修清单（可直接圈点评论）"
+    },
+    "fold-v2-title": {
+      "page": "foldable-v2",
+      "kind": "title",
+      "x": 0,
+      "y": -260,
+      "size": 64,
+      "text": "yorozuya — 折叠屏全功能美学重塑（680×960 终版）"
+    },
+    "fold-v2-sticky": {
+      "page": "foldable-v2",
+      "kind": "sticky",
+      "x": 3040,
+      "y": 0,
+      "w": 360,
+      "color": "#f6e5d0",
+      "text": "本次折叠屏美学重塑 5 大设计铁律：\n1. 告别厚重卡片框：左侧记录列表回归「无边框高密细线行」，只在选中态给 10% 暖琥珀光晕。\n2. 结束超长设置页：折叠屏设置改用「216dp 左侧分类栏 + 464dp 右侧详情」分栏，主题/密度用内嵌 Segmented 分段器。\n3. 实时同传双栏分工：左 272dp 沉静海獭声波 + 防丢切片卡，右 408dp 沉浸式双语字幕流。\n4. 防误删闭环：左滑只弹确认不秒删，移入 30 天自动清理回收站。\n5. 色彩极度克制：暖象牙白 #EFE9DE 做主按钮，焦糖琥珀 #D9A773 做重点锚点，朱印红 #D96846 仅留给实时录音。"
     }
   },
   "focus": {
-    "target": "audit-g1",
-    "at": "2026-12-06T01:24:00Z"
+    "target": "fold-v2-g1",
+    "at": "2026-12-06T03:24:00Z"
   }
 }
