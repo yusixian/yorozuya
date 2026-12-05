@@ -73,15 +73,15 @@
 
 ### M3 · 后台长时稳录闭环 + Tabletop 半折态
 
-- [ ] 实现 `AudioRecordingService`（`FOREGROUND_SERVICE_MICROPHONE`）+ 通知栏常驻控制（暂停/继续/标重点/停止）
-- [ ] 实现 M4A（16kHz, Mono, 32kbps）每 3~5 分钟自动无缝切片落盘 + SHA-256 校验，折叠/旋转/切后台不中断录音
-- [ ] 实现录音中一键 **Mark 标重点**（记录精确 `offsetMs` 与可选短备注），解读时自动将 Mark 时间点注入 Prompt
-- [ ] 停止录音后支持「仅保存 / 立即解读」；多切片采用「逐片处理并缓存 `chunkTranscript` + 全局汇总流式输出」，失败单片支持单独重试或切 Provider 补跑
-- [ ] 接入 `WorkManager` 断网恢复自动补跑队列（待处理/部分失败记录在网络恢复后可自动续跑）
-- [ ] 接入 `Media3 ExoPlayer` 实现多切片无缝拼接播放与倍速控制（0.75x / 1.0x / 1.25x / 1.5x / 2.0x），支持点击 Mark 时间点跳转
-- [ ] 基于 `androidx.window` 适配录音态半折 **Tabletop Mode** 布局（上半屏状态与实时 Mark 列表，下半屏大触控区操作键）
-- [ ] 编写单元测试：覆盖切片状态机、Mark 注入、单片重试与多切片汇总编排
-- [ ] **验收**：`./gradlew testDebugUnitTest assembleDebug` 全绿；模拟器实测录音→自动切片→打 Mark→切后台/折叠保活→仅保存/倍速回放→Mock 解读汇总
+- [x] 实现 `AudioRecordingService`（`FOREGROUND_SERVICE_MICROPHONE`）+ 通知栏常驻控制（暂停/继续/标重点/停止）
+- [x] 实现 M4A（16kHz, Mono, 32kbps）每 3~5 分钟自动无缝切片落盘 + SHA-256 校验，折叠/旋转/切后台不中断录音
+- [x] 实现录音中一键 **Mark 标重点**（记录精确 `offsetMs` 与可选短备注），解读时自动将 Mark 时间点注入 Prompt
+- [x] 停止录音后支持「仅保存 / 立即解读」；多切片采用「逐片处理并缓存 `chunkTranscript` + 全局汇总流式输出」，失败单片支持单独重试或切 Provider 补跑
+- [x] 接入 `WorkManager` 断网恢复自动补跑队列（待处理/部分失败记录在网络恢复后可自动续跑）
+- [x] 接入 `Media3 ExoPlayer` 实现多切片无缝拼接播放与倍速控制（0.75x / 1.0x / 1.25x / 1.5x / 2.0x），支持点击 Mark 时间点跳转
+- [x] 基于 `androidx.window` 适配录音态半折 **Tabletop Mode** 布局（上半屏状态与实时 Mark 列表，下半屏大触控区操作键）
+- [x] 编写单元测试：覆盖切片状态机、Mark 注入、单片重试与多切片汇总编排
+- [x] **验收**：`./gradlew testDebugUnitTest assembleDebug` 全绿；模拟器实测录音→自动切片→打 Mark→切后台/折叠保活→仅保存/倍速回放→Mock 解读汇总
 
 ---
 

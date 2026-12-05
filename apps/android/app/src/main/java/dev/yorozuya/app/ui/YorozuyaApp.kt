@@ -61,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yorozuya.app.core.data.prefs.UserPreferences
@@ -71,6 +72,8 @@ import dev.yorozuya.app.core.model.RecordToolType
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.core.theme.LocalYorozuyaSpacing
 import dev.yorozuya.app.core.theme.YorozuyaTheme
+import dev.yorozuya.app.core.work.PendingAnalysisScheduler
+import dev.yorozuya.app.tools.audio.AudioPlaybackBar
 import dev.yorozuya.app.tools.audio.AudioToolScreen
 import dev.yorozuya.app.tools.vision.VisionToolScreen
 import dev.yorozuya.app.ui.adaptive.FoldableLayoutMode
@@ -102,6 +105,7 @@ fun YorozuyaApp(
     incomingSharedAudio: Uri? = null,
     onConsumeSharedAudio: () -> Unit = {},
 ) {
+    val context = LocalContext.current
     val prefs by container.userPreferences.preferencesFlow.collectAsState(initial = UserPreferences())
     val records by container.repository.observeRecords().collectAsState(initial = emptyList())
     val providers by container.repository.observeProviders().collectAsState(initial = emptyList())
@@ -183,12 +187,44 @@ fun YorozuyaApp(
                             activeSection = ActiveSection.RECORDS
                             if (analyzeNow) {
                                 scope.launch {
-                                    container.analysisOrchestrator.analyzeRecord(
+                                    val res = container.analysisOrchestrator.analyzeRecord(
                                         recordId = record.id,
                                         preset = preset,
                                         userNote = note,
                                         providerOverride = provider,
                                     )
+                                    if (res.isFailure) {
+                                        PendingAnalysisScheduler.enqueueWhenConnected(context)
+                                    }
+                                }
+                            } else {
+                                PendingAnalysisScheduler.enqueueWhenConnected(context)
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                val audioContent: @Composable () -> Unit = {
+                    AudioToolScreen(
+                        presets = presets,
+                        providers = providers,
+                        isTabletop = posture.isTabletop,
+                        onFinishSaveOnly = { recordId ->
+                            selectedRecordId = recordId
+                            activeSection = ActiveSection.RECORDS
+                        },
+                        onFinishAnalyzeNow = { recordId, preset, provider ->
+                            selectedRecordId = recordId
+                            activeSection = ActiveSection.RECORDS
+                            scope.launch {
+                                val res = container.analysisOrchestrator.analyzeRecord(
+                                    recordId = recordId,
+                                    preset = preset,
+                                    providerOverride = provider,
+                                )
+                                if (res.isFailure) {
+                                    PendingAnalysisScheduler.enqueueWhenConnected(context)
                                 }
                             }
                         },
@@ -234,11 +270,15 @@ fun YorozuyaApp(
                         providers = providers,
                         isExpanded = isExpanded,
                         onRerunAnalysis = { rec, preset, provider ->
-                            container.analysisOrchestrator.analyzeRecord(
+                            val res = container.analysisOrchestrator.analyzeRecord(
                                 recordId = rec.id,
                                 preset = preset,
                                 providerOverride = provider,
-                            ).map { Unit }
+                            )
+                            if (res.isFailure) {
+                                PendingAnalysisScheduler.enqueueWhenConnected(context)
+                            }
+                            res.map { Unit }
                         },
                         onSendFollowUp = { rec, analysisId, question, provider ->
                             container.analysisOrchestrator.sendFollowUp(
@@ -253,6 +293,9 @@ fun YorozuyaApp(
                                 container.repository.softDeleteRecord(recId)
                                 if (selectedRecordId == recId) selectedRecordId = null
                             }
+                        },
+                        audioPlaybackSlot = { rec ->
+                            AudioPlaybackBar(record = rec, mediaRootDir = container.mediaRootDir)
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -279,6 +322,7 @@ fun YorozuyaApp(
                                 activeSection = it
                             },
                             visionContent = visionContent,
+                            audioContent = audioContent,
                             settingsContent = settingsContent,
                             detailContent = { rec -> detailContent(rec, false) },
                             isTabletop = posture.isTabletop,
@@ -319,6 +363,7 @@ fun YorozuyaApp(
                                     selectedRecord = selectedRecord,
                                     isTabletop = posture.isTabletop,
                                     visionContent = visionContent,
+                                    audioContent = audioContent,
                                     settingsContent = settingsContent,
                                     detailContent = { rec -> detailContent(rec, false) },
                                     onOpenVision = { activeSection = ActiveSection.VISION },
@@ -396,6 +441,7 @@ fun YorozuyaApp(
                                     selectedRecord = selectedRecord,
                                     isTabletop = posture.isTabletop,
                                     visionContent = visionContent,
+                                    audioContent = audioContent,
                                     settingsContent = settingsContent,
                                     detailContent = { rec -> detailContent(rec, true) },
                                     onOpenVision = { activeSection = ActiveSection.VISION },
@@ -425,6 +471,7 @@ private fun CompactShell(
     onCloseDetail: () -> Unit,
     onOpenSection: (ActiveSection) -> Unit,
     visionContent: @Composable () -> Unit,
+    audioContent: @Composable () -> Unit,
     settingsContent: @Composable () -> Unit,
     detailContent: @Composable (CaptureRecord) -> Unit,
     isTabletop: Boolean,
@@ -448,7 +495,7 @@ private fun CompactShell(
                     title = if (isTabletop) "长录音（半折桌面态）" else "长录音解读",
                     onBack = { onOpenSection(ActiveSection.RECORDS) },
                 )
-                AudioToolScreen(modifier = Modifier.weight(1f))
+                Box(modifier = Modifier.weight(1f)) { audioContent() }
             }
         }
         selectedRecord != null -> {
@@ -714,6 +761,7 @@ private fun RightWorkspaceContent(
     selectedRecord: CaptureRecord?,
     isTabletop: Boolean,
     visionContent: @Composable () -> Unit,
+    audioContent: @Composable () -> Unit,
     settingsContent: @Composable () -> Unit,
     detailContent: @Composable (CaptureRecord) -> Unit,
     onOpenVision: () -> Unit,
@@ -723,7 +771,7 @@ private fun RightWorkspaceContent(
     when (activeSection) {
         ActiveSection.SETTINGS -> settingsContent()
         ActiveSection.VISION -> visionContent()
-        ActiveSection.AUDIO -> AudioToolScreen(modifier = Modifier.fillMaxSize())
+        ActiveSection.AUDIO -> audioContent()
         ActiveSection.RECORDS -> {
             if (selectedRecord != null) {
                 detailContent(selectedRecord)
