@@ -1,7 +1,7 @@
 {
   "version": 1,
   "title": "yorozuya（万事屋）最终完整原型（√2:1 折叠屏竖/横 + 外屏）",
-  "activePage": "foldable",
+  "activePage": "v011-review",
   "pages": [
     {
       "id": "overview",
@@ -14,6 +14,10 @@
     {
       "id": "foldable",
       "name": "3. 小米 18 Fold（√2:1 竖持 & 横屏真实 dp）"
+    },
+    {
+      "id": "v011-review",
+      "name": "4. v0.1.1 现状诊断 & 侧栏收起/导航重构"
     }
   ],
   "boards": {
@@ -162,6 +166,33 @@
       "w": 960,
       "h": 680,
       "title": "横屏 2 · 多图文档确认（960×680 · 左原图检验 + 右 Prompt）"
+    },
+    "review-current": {
+      "file": "pages/v011-review/review-current.html",
+      "page": "v011-review",
+      "x": 0,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "现状诊断 · v0.1.1 真机 4 大痛点标红"
+    },
+    "review-expanded": {
+      "file": "pages/v011-review/review-expanded-sidebar.html",
+      "page": "v011-review",
+      "x": 760,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "重构方案 · 展开态（可收起侧栏 + 底部导航栏 + 暖色选中）"
+    },
+    "review-collapsed": {
+      "file": "pages/v011-review/review-collapsed-focus.html",
+      "page": "v011-review",
+      "x": 1520,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "重构方案 · 收起态（全宽 680dp 沉浸阅读 + 顶栏一键唤出列表）"
     }
   },
   "groups": {
@@ -184,6 +215,10 @@
     "fold-g2": {
       "title": "折叠屏旋转横屏（960×680 ≈ √2:1 · 三栏工作台 & 文档确认）",
       "boards": ["fold-landscape", "fold-camera"]
+    },
+    "review-g1": {
+      "title": "v0.1.1 真机评修：现状痛点 vs 侧栏可收起 & 底部导航栏重构（680×960）",
+      "boards": ["review-current", "review-expanded", "review-collapsed"]
     }
   },
   "notes": {
@@ -219,10 +254,27 @@
       "w": 340,
       "color": "#f6e5d0",
       "text": "真实 dp 可落地规范：\n• 比例：680×960 (1:1.412 ≈ √2:1) 与横屏 960×680\n• 安全区：顶栏系统状态栏 36dp（含折叠屏三点多任务指示）+ 底部手势条 24dp\n• 字号底线：正文 13sp / 摘要 12sp / 辅助标签 ≥11sp（无 9px 微缩字）\n• 触控底线：常规键 ≥40dp，应急录音键 44~48dp"
+    },
+    "review-title": {
+      "page": "v011-review",
+      "kind": "title",
+      "x": 0,
+      "y": -260,
+      "size": 64,
+      "text": "v0.1.1 真机评修 — 侧栏收起 · 导航栏 · 暖色系修复"
+    },
+    "review-sticky": {
+      "page": "v011-review",
+      "kind": "sticky",
+      "x": 2280,
+      "y": 0,
+      "w": 340,
+      "color": "#f6e5d0",
+      "text": "本次 5 项集中改动（可直接圈点评论）：\n1. 真正底部 4 Tab 导航栏（记录 / 拍照 / 录音 / 设置），彻底删掉顶部那排丑 FilterChip\n2. 左侧列表支持一键收起/展开（收起后全宽 680dp 沉浸阅读）\n3. 修复 M3 默认冷紫灰选中态，统一改为暖炭墨 + 烤杏仁棕\n4. 详情页操作按钮收进顶栏（重跑 + 更多菜单 + 分享），多出 120dp 阅读区\n5. Markdown 补齐引用块（左侧暖线）与细分割线渲染"
     }
   },
   "focus": {
-    "target": "fold-g1",
-    "at": "2026-12-05T14:54:00Z"
+    "target": "review-g1",
+    "at": "2026-12-06T00:44:00Z"
   }
 }

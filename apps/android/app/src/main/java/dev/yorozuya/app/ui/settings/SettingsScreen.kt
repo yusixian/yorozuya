@@ -126,11 +126,29 @@ fun SettingsScreen(
     ) {
         item {
             Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "设置",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "设置",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = extColors.highlightSurface,
+                    border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.35f)),
+                ) {
+                    Text(
+                        text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${BuildConfig.GIT_SHA}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = extColors.brandWarm,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
         }
 
         // 1. 外观与阅读
@@ -567,15 +585,7 @@ fun SettingsScreen(
             }
         }
 
-        item {
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = "万事屋 Yorozuya · v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.height(60.dp))
-        }
+        item { Spacer(modifier = Modifier.height(72.dp)) }
     }
 
     inspectingLog?.let { log ->
