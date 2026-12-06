@@ -196,12 +196,12 @@ fun AudioPlaybackBar(
                 // 细进度轨道（点击定位）+ 底部等宽时间戳
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(14.dp)
+                            .height(10.dp)
                             .pointerInput(totalMs, audioChunks) {
                                 detectTapGestures { offset ->
                                     if (size.width > 0 && totalMs > 0L) {
