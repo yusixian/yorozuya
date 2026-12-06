@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -793,7 +794,7 @@ internal fun SandboxedMicroAppPane(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(320.dp)
+                    .heightIn(max = 320.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(extColors.recessedSurface)
                     .verticalScroll(rememberScrollState())
@@ -1061,6 +1062,7 @@ internal fun PocketToolIterateDialog(
     YorozuyaDialog(
         title = "优化「${tool.title}」",
         subtitle = "原地更新，保留本地存档",
+        scrollableBody = true,
         onDismissRequest = { if (!running) onDismiss() },
         actions = {
             YorozuyaGhostButton("取消", height = 36.dp, enabled = !running, onClick = onDismiss)

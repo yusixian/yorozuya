@@ -129,6 +129,7 @@ fun ProviderModelPickerDialog(
     YorozuyaDialog(
         title = title,
         subtitle = "自动调用 Provider 接口拉取并缓存模型列表，告别手填",
+        scrollableBody = true,
         onDismissRequest = onDismiss,
         actions = {
             if (selectedModel.isNotBlank()) {

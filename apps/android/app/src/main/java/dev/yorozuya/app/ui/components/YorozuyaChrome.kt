@@ -85,6 +85,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -932,6 +933,7 @@ fun YorozuyaDialog(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val extColors = LocalYorozuyaColors.current
+    val compactHeight = LocalConfiguration.current.screenHeightDp < 540
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
     val dialogAlpha by animateFloatAsState(
@@ -951,7 +953,7 @@ fun YorozuyaDialog(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 24.dp),
+                .padding(horizontal = 24.dp, vertical = if (compactHeight) 12.dp else 24.dp),
             contentAlignment = Alignment.Center,
         ) {
             Surface(
@@ -973,7 +975,12 @@ fun YorozuyaDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
+                            .padding(
+                                start = 18.dp,
+                                end = 16.dp,
+                                top = if (compactHeight) 12.dp else 16.dp,
+                                bottom = if (compactHeight) 10.dp else 12.dp,
+                            ),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1001,12 +1008,13 @@ fun YorozuyaDialog(
                     }
                     HorizontalDivider(color = extColors.hairline)
 
-                    // 主体内容
+                    // 主体内容：使用 weight(1f, fill = false) 优先保障顶部标题栏与底部操作按钮始终可见，
+                    // 横屏/分屏/软键盘弹出时由主体区域自适应剩余高度并滚动，不再将底部按钮挤出屏幕。
                     val bodyMod = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 460.dp)
+                        .weight(1f, fill = false)
                         .then(if (scrollableBody) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                        .padding(horizontal = 18.dp, vertical = 14.dp)
+                        .padding(horizontal = 18.dp, vertical = if (compactHeight) 10.dp else 14.dp)
                     Column(
                         modifier = bodyMod,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1019,7 +1027,7 @@ fun YorozuyaDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(extColors.recessedSurface.copy(alpha = 0.55f))
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = 16.dp, vertical = if (compactHeight) 10.dp else 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                         verticalAlignment = Alignment.CenterVertically,
                         content = actions,

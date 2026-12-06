@@ -2844,7 +2844,7 @@ internal fun QuickSettingsOverlay(
     ) {
         Surface(
             modifier = Modifier
-                .padding(horizontal = 18.dp)
+                .padding(horizontal = 18.dp, vertical = 16.dp)
                 .widthIn(max = 420.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -3290,7 +3290,7 @@ internal fun WordPickerOverlay(
     ) {
         Surface(
             modifier = Modifier
-                .padding(horizontal = 18.dp)
+                .padding(horizontal = 18.dp, vertical = 16.dp)
                 .widthIn(max = 420.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -3330,6 +3330,7 @@ internal fun WordPickerOverlay(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .weight(1f, fill = false)
                         .heightIn(max = 240.dp)
                         .verticalScroll(rememberScrollState()),
                 ) {

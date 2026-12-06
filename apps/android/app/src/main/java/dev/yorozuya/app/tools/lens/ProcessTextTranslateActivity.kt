@@ -121,7 +121,7 @@ class ProcessTextTranslateActivity : ComponentActivity() {
                 ) {
                     Surface(
                         modifier = Modifier
-                            .padding(horizontal = 20.dp)
+                            .padding(horizontal = 20.dp, vertical = 16.dp)
                             .widthIn(max = 420.dp)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -178,6 +178,7 @@ class ProcessTextTranslateActivity : ComponentActivity() {
 
                             Column(
                                 modifier = Modifier
+                                    .weight(1f, fill = false)
                                     .heightIn(max = 320.dp)
                                     .verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),

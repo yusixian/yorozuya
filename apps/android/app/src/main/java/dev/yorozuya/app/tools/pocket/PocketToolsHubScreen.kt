@@ -969,6 +969,7 @@ fun PocketToolManagerDialog(
     YorozuyaDialog(
         title = "管理小工具",
         subtitle = "排序前 3 项会置顶到首页快捷位",
+        scrollableBody = true,
         onDismissRequest = onDismiss,
         actions = {
             if (config.dismissedBuiltinCustomIds.isNotEmpty()) {
@@ -982,10 +983,7 @@ fun PocketToolManagerDialog(
         },
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(420.dp)
-                .verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             YorozuyaCard(padding = 12.dp) {

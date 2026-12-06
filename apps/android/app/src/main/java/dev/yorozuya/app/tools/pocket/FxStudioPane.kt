@@ -527,6 +527,7 @@ internal fun FxStudioPane(
         YorozuyaDialog(
             title = "数据源与汇率校准",
             subtitle = "可随时切换现价与历史数据源进行交叉核对；如需固定换汇成本记账，也可手动锁定。",
+            scrollableBody = true,
             onDismissRequest = { showLockDialog = false },
             actions = {
                 if (config.fxManualLockEnabled) {
@@ -1770,6 +1771,7 @@ private fun FxTimeRangeDialog(
 
     YorozuyaDialog(
         title = "选择时间范围",
+        scrollableBody = true,
         onDismissRequest = onDismiss,
         actions = {
             YorozuyaGhostButton(

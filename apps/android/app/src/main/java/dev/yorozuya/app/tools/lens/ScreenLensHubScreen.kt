@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -573,6 +575,7 @@ private fun LensHeroControlCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LensSettingsBlocks(
     config: ScreenLensConfig,
@@ -729,19 +732,22 @@ private fun LensSettingsBlocks(
                     OcrEngineRadioDot(selected = isPaddleSelected, activeColor = extColors.brandWarm)
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "高精度引擎（PP-OCRv5）",
+                                text = "PP-OCRv5 高精度",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                             OcrEnginePill(
-                                text = "推荐 · 默认",
+                                text = "推荐",
                                 fg = extColors.brandWarm,
                                 bg = extColors.brandWarm.copy(alpha = 0.14f),
                             )
@@ -782,13 +788,14 @@ private fun LensSettingsBlocks(
                         ) {
                             Text(
                                 text = when (ocrModelState) {
-                                    is OcrModelInstallState.Installed -> "PP-OCRv5 离线识字包已就绪（${String.format(java.util.Locale.US, "%.1f", ocrModelState.sizeBytes / (1024f * 1024f))} MB）"
+                                    is OcrModelInstallState.Installed -> "离线识字包已就绪 · ${String.format(java.util.Locale.US, "%.1f", ocrModelState.sizeBytes / (1024f * 1024f))} MB"
                                     is OcrModelInstallState.Downloading -> "正在下载 ${ocrModelState.stepLabel} · ${(ocrModelState.progress * 100).toInt()}%"
                                     is OcrModelInstallState.Error -> "下载失败，请重试"
-                                    OcrModelInstallState.NotInstalled -> "PP-OCRv5 离线识字包 · 约 ${OcrModelManager.APPROX_TOTAL_MB_TEXT}"
+                                    OcrModelInstallState.NotInstalled -> "离线识字包 · 约 ${OcrModelManager.APPROX_TOTAL_MB_TEXT}"
                                 },
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = if (isPaddleInstalled) extColors.success else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
                             )
                             Text(
                                 text = when (ocrModelState) {
@@ -892,16 +899,19 @@ private fun LensSettingsBlocks(
                 OcrEngineRadioDot(selected = isMlKitSelected, activeColor = extColors.brandWarm)
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "内置轻量引擎（ML Kit）",
+                            text = "ML Kit 内置轻量",
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                         OcrEnginePill(
                             text = "免下载",
@@ -1953,6 +1963,8 @@ private fun OcrEnginePill(
                 fontWeight = FontWeight.Bold,
             ),
             color = fg,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
