@@ -44,6 +44,13 @@
         "medical",
         "housing",
         "dining",
+        "email",
+        "shopping",
+        "appliance",
+        "forms",
+        "delivery",
+        "transit",
+        "app_ui",
         "audio_general",
         "freeform"
       ]

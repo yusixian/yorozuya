@@ -30,12 +30,33 @@ class SpecModelsSerializationTest {
         val catalog = json.decodeFromString<PromptPresetCatalog>(raw)
 
         assertEquals("1.0.0", catalog.schemaVersion)
-        assertEquals(6, catalog.presets.size)
+        assertEquals(13, catalog.presets.size)
+        assertEquals("freeform-ask", catalog.presets.first().id)
+        val ids = catalog.presets.map { it.id }.toSet()
+        assertEquals(catalog.presets.size, ids.size)
+        listOf(
+            "freeform-ask",
+            "japanese-email-reply",
+            "official-doc-bill",
+            "medical-rx-guide",
+            "housing-contract-check",
+            "restaurant-menu-order",
+            "product-label-guide",
+            "appliance-panel-guide",
+            "form-filling-guide",
+            "delivery-notice-guide",
+            "transit-ticket-guide",
+            "app-screen-guide",
+            "general-long-audio",
+        ).forEach { expectedId ->
+            assertTrue("Missing builtin preset: $expectedId", expectedId in ids)
+        }
         catalog.presets.forEach { preset ->
             assertTrue(preset.isBuiltin)
             assertEquals("markdown", preset.outputContract.format)
             assertEquals("## 核心结论与行动项", preset.outputContract.firstHeading)
             assertTrue(preset.supportedTools.isNotEmpty())
+            assertTrue("Builtin sortOrder should stay below custom range: ${preset.id}", preset.sortOrder < 100)
         }
     }
 
