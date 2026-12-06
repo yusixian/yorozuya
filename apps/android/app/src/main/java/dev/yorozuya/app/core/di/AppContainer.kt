@@ -84,6 +84,7 @@ class AppContainer(context: Context) {
         AppUpdateManager(
             updatesDir = updatesDir,
             updater = appUpdater,
+            installedApkFile = runCatching { appContext.applicationInfo?.sourceDir?.let(::File) }.getOrNull(),
         )
     }
 

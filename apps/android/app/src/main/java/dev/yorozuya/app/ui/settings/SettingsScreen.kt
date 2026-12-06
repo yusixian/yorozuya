@@ -415,10 +415,10 @@ fun SettingsScreen(
                         info != null && info.isNewer && ds is ApkDownloadState.Ready ->
                             "可安装" to extColors.success
                         info != null && info.isNewer -> {
-                            val sizeSuffix = if (info.assetSizeBytes > 0L) {
-                                " · ${AppUpdater.formatBytes(info.assetSizeBytes)}"
-                            } else {
-                                ""
+                            val sizeSuffix = when {
+                                info.hasDeltaPatch -> " · 增量 ${AppUpdater.formatBytes(info.deltaAssetSizeBytes)}"
+                                info.assetSizeBytes > 0L -> " · ${AppUpdater.formatBytes(info.assetSizeBytes)}"
+                                else -> ""
                             }
                             "${info.tagName}$sizeSuffix" to extColors.brandWarm
                         }
@@ -522,10 +522,14 @@ fun SettingsScreen(
                         exit = YorozuyaMotion.drawerExit,
                     ) {
                         if (info != null && info.isNewer) {
-                            val sizeLabel = if (info.assetSizeBytes > 0L) {
-                                " · ${AppUpdater.formatBytes(info.assetSizeBytes)}"
-                            } else {
-                                ""
+                            val sizeLabel = when {
+                                info.hasDeltaPatch && info.assetSizeBytes > 0L ->
+                                    " · 增量 ${AppUpdater.formatBytes(info.deltaAssetSizeBytes)}（原 ${AppUpdater.formatBytes(info.assetSizeBytes)}）"
+                                info.hasDeltaPatch ->
+                                    " · 增量 ${AppUpdater.formatBytes(info.deltaAssetSizeBytes)}"
+                                info.assetSizeBytes > 0L ->
+                                    " · ${AppUpdater.formatBytes(info.assetSizeBytes)}"
+                                else -> ""
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 if (info.notes.isBlank()) {

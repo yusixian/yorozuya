@@ -89,6 +89,7 @@ data class AppUpdateUiState(
 class AppUpdateManager(
     private val updatesDir: File,
     private val updater: AppUpdater = AppUpdater(),
+    private val installedApkFile: File? = null,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var checkJob: Job? = null
@@ -155,6 +156,7 @@ class AppUpdateManager(
                     repoSlug = repoSlug,
                     currentVersionName = currentVersionName,
                     githubToken = githubToken,
+                    installedApkFile = installedApkFile,
                 )
                 applyCheckResult(res)
             } catch (e: CancellationException) {
@@ -239,13 +241,14 @@ class AppUpdateManager(
             }
 
             val initialBytes = updater.getPartialBytes(updatesDir, info)
+            val expectedTotal = info.effectiveDownloadSizeBytes
             _state.update {
                 it.copy(
                     releaseInfo = info,
                     downloadState = ApkDownloadState.Downloading(
                         tagName = info.tagName,
                         downloadedBytes = initialBytes,
-                        totalBytes = info.assetSizeBytes,
+                        totalBytes = expectedTotal,
                         speedBytesPerSec = 0L,
                     ),
                 )
@@ -256,13 +259,15 @@ class AppUpdateManager(
                     updatesDir = updatesDir,
                     info = info,
                     githubToken = githubToken,
+                    installedApkFile = installedApkFile,
                     onProgress = { snap ->
                         _state.update { cur ->
+                            val resolvedTotal = if (snap.totalBytes > 0L) snap.totalBytes else expectedTotal
                             val nextDownload = if (snap.retryAttempt > 0) {
                                 ApkDownloadState.Reconnecting(
                                     tagName = info.tagName,
                                     downloadedBytes = snap.downloadedBytes,
-                                    totalBytes = snap.totalBytes.coerceAtLeast(info.assetSizeBytes),
+                                    totalBytes = resolvedTotal,
                                     attempt = snap.retryAttempt,
                                     maxRetries = snap.maxRetries,
                                     waitSec = snap.retryWaitSec,
@@ -271,7 +276,7 @@ class AppUpdateManager(
                                 ApkDownloadState.Downloading(
                                     tagName = info.tagName,
                                     downloadedBytes = snap.downloadedBytes,
-                                    totalBytes = snap.totalBytes.coerceAtLeast(info.assetSizeBytes),
+                                    totalBytes = resolvedTotal,
                                     speedBytesPerSec = snap.speedBytesPerSec,
                                 )
                             }
@@ -298,7 +303,7 @@ class AppUpdateManager(
                                 downloadState = ApkDownloadState.Failed(
                                     tagName = info.tagName,
                                     downloadedBytes = partial,
-                                    totalBytes = info.assetSizeBytes,
+                                    totalBytes = expectedTotal,
                                     message = e.message ?: "下载中断，请重试",
                                 ),
                             )
@@ -313,7 +318,7 @@ class AppUpdateManager(
                             ApkDownloadState.Paused(
                                 tagName = info.tagName,
                                 downloadedBytes = partial,
-                                totalBytes = info.assetSizeBytes,
+                                totalBytes = expectedTotal,
                             )
                         } else {
                             ApkDownloadState.Idle
@@ -340,7 +345,7 @@ class AppUpdateManager(
                         ApkDownloadState.Paused(
                             tagName = info.tagName,
                             downloadedBytes = partial,
-                            totalBytes = info.assetSizeBytes,
+                            totalBytes = info.effectiveDownloadSizeBytes,
                         )
                     } else {
                         ApkDownloadState.Idle
@@ -368,7 +373,7 @@ class AppUpdateManager(
             ApkDownloadState.Paused(
                 tagName = info.tagName,
                 downloadedBytes = partial,
-                totalBytes = info.assetSizeBytes,
+                totalBytes = info.effectiveDownloadSizeBytes,
             )
         } else {
             ApkDownloadState.Idle
