@@ -190,9 +190,9 @@ fun YorozuyaApp(
     var recordFilter by rememberSaveable { mutableStateOf(RecordFilter.ALL) }
     var sidebarExpanded by rememberSaveable { mutableStateOf(true) }
 
-    val navigateToSection: (ActiveSection) -> Unit = { target ->
+    val navigateToSection: (ActiveSection, Boolean) -> Unit = { target, clearRecordOnSameTab ->
         if (target == activeSection) {
-            if (target == ActiveSection.RECORDS) {
+            if (clearRecordOnSameTab && target == ActiveSection.RECORDS) {
                 selectedRecordId = null
             }
         } else {
@@ -208,6 +208,11 @@ fun YorozuyaApp(
         }
     }
 
+    val openRecord: (String) -> Unit = { recordId ->
+        selectedRecordId = recordId
+        navigateToSection(ActiveSection.RECORDS, false)
+    }
+
     val isRecordingNow = recState.phase == RecordingPhase.RECORDING || recState.phase == RecordingPhase.PAUSED
 
     LaunchedEffect(openScreenLensRequest) {
@@ -219,12 +224,12 @@ fun YorozuyaApp(
 
     LaunchedEffect(incomingSharedImages) {
         if (incomingSharedImages.isNotEmpty()) {
-            navigateToSection(ActiveSection.VISION)
+            navigateToSection(ActiveSection.VISION, false)
         }
     }
     LaunchedEffect(incomingSharedAudio) {
         if (incomingSharedAudio != null) {
-            navigateToSection(ActiveSection.AUDIO)
+            navigateToSection(ActiveSection.AUDIO, false)
             onConsumeSharedAudio()
         }
     }
@@ -307,8 +312,7 @@ fun YorozuyaApp(
                         imagePreprocessor = container.imagePreprocessor,
                         onSaveRecord = { record, preset, note, provider, analyzeNow ->
                             container.repository.saveRecord(record)
-                            selectedRecordId = record.id
-                            navigateToSection(ActiveSection.RECORDS)
+                            openRecord(record.id)
                             if (analyzeNow) {
                                 scope.launch {
                                     val res = container.analysisOrchestrator.analyzeRecord(
@@ -343,15 +347,13 @@ fun YorozuyaApp(
                             scope.launch { container.userPreferences.setLiveTranslateEnabled(it) }
                         },
                         onOpenSpeechModelsSettings = {
-                            navigateToSection(ActiveSection.SETTINGS)
+                            navigateToSection(ActiveSection.SETTINGS, false)
                         },
                         onFinishSaveOnly = { recordId ->
-                            selectedRecordId = recordId
-                            navigateToSection(ActiveSection.RECORDS)
+                            openRecord(recordId)
                         },
                         onFinishAnalyzeNow = { recordId, preset, provider ->
-                            selectedRecordId = recordId
-                            navigateToSection(ActiveSection.RECORDS)
+                            openRecord(recordId)
                             scope.launch {
                                 val res = container.analysisOrchestrator.analyzeRecord(
                                     recordId = recordId,
@@ -514,10 +516,10 @@ fun YorozuyaApp(
                                 it.title.contains(presetKeyword, ignoreCase = true)
                         }?.id
                     }
-                    navigateToSection(ActiveSection.VISION)
+                    navigateToSection(ActiveSection.VISION, false)
                 }
                 val quickJumpAudio: () -> Unit = {
-                    navigateToSection(ActiveSection.AUDIO)
+                    navigateToSection(ActiveSection.AUDIO, false)
                 }
                 val openScreenLens: () -> Unit = {
                     showScreenLensHub = true
@@ -558,10 +560,7 @@ fun YorozuyaApp(
                                     providerCount = providers.size,
                                     onSearchChange = { searchQuery = it },
                                     onFilterChange = { recordFilter = it },
-                                    onSelectRecord = {
-                                        selectedRecordId = it.id
-                                        navigateToSection(ActiveSection.RECORDS)
-                                    },
+                                    onSelectRecord = { openRecord(it.id) },
                                     onBatchDeleteRecords = batchDeleteRecords,
                                     onAutoRenameRecord = autoRenameRecord,
                                     onManualRenameRecord = manualRenameRecord,
@@ -582,7 +581,7 @@ fun YorozuyaApp(
                                 isRecordingNow = isRecordingNow,
                                 onSelect = {
                                     if (it != ActiveSection.RECORDS) selectedRecordId = null
-                                    navigateToSection(it)
+                                    navigateToSection(it, true)
                                 },
                             )
                         }
@@ -609,10 +608,7 @@ fun YorozuyaApp(
                                             providerCount = providers.size,
                                             onSearchChange = { searchQuery = it },
                                             onFilterChange = { recordFilter = it },
-                                            onSelectRecord = {
-                                                selectedRecordId = it.id
-                                                navigateToSection(ActiveSection.RECORDS)
-                                            },
+                                            onSelectRecord = { openRecord(it.id) },
                                             onBatchDeleteRecords = batchDeleteRecords,
                                             onAutoRenameRecord = autoRenameRecord,
                                             onManualRenameRecord = manualRenameRecord,
@@ -648,14 +644,17 @@ fun YorozuyaApp(
                                     RightWorkspaceContent(
                                         activeSection = activeSection,
                                         selectedRecord = selectedRecord,
+                                        findRecordById = { id ->
+                                            if (id == null) null else records.firstOrNull { it.id == id }
+                                        },
                                         isTabletop = posture.isTabletop,
                                         expandSidebarButton = expandSidebarButton,
                                         visionContent = visionContent,
                                         audioContent = audioContent,
                                         settingsContent = settingsContent,
                                         detailContent = { rec -> detailContent(rec, false, expandSidebarButton) },
-                                        onOpenVision = { navigateToSection(ActiveSection.VISION) },
-                                        onOpenAudio = { navigateToSection(ActiveSection.AUDIO) },
+                                        onOpenVision = { navigateToSection(ActiveSection.VISION, false) },
+                                        onOpenAudio = { navigateToSection(ActiveSection.AUDIO, false) },
                                     )
                                 }
                             }
@@ -663,7 +662,7 @@ fun YorozuyaApp(
                             YorozuyaBottomNavBar(
                                 activeSection = activeSection,
                                 isRecordingNow = isRecordingNow,
-                                onSelect = { navigateToSection(it) },
+                                onSelect = { navigateToSection(it, true) },
                             )
                         }
                     }
@@ -677,7 +676,7 @@ fun YorozuyaApp(
                                 showSidebarToggle = activeSection == ActiveSection.RECORDS,
                                 sidebarExpanded = sidebarExpanded,
                                 onToggleSidebar = { sidebarExpanded = !sidebarExpanded },
-                                onSelect = { navigateToSection(it) },
+                                onSelect = { navigateToSection(it, true) },
                             )
                             VerticalDivider(color = extColors.hairline)
 
@@ -698,10 +697,7 @@ fun YorozuyaApp(
                                         providerCount = providers.size,
                                         onSearchChange = { searchQuery = it },
                                         onFilterChange = { recordFilter = it },
-                                        onSelectRecord = {
-                                            selectedRecordId = it.id
-                                            navigateToSection(ActiveSection.RECORDS)
-                                        },
+                                        onSelectRecord = { openRecord(it.id) },
                                         onBatchDeleteRecords = batchDeleteRecords,
                                         onAutoRenameRecord = autoRenameRecord,
                                         onManualRenameRecord = manualRenameRecord,
@@ -726,14 +722,17 @@ fun YorozuyaApp(
                                 RightWorkspaceContent(
                                     activeSection = activeSection,
                                     selectedRecord = selectedRecord,
+                                    findRecordById = { id ->
+                                        if (id == null) null else records.firstOrNull { it.id == id }
+                                    },
                                     isTabletop = posture.isTabletop,
                                     expandSidebarButton = null,
                                     visionContent = visionContent,
                                     audioContent = audioContent,
                                     settingsContent = settingsContent,
                                     detailContent = { rec -> detailContent(rec, true, null) },
-                                    onOpenVision = { navigateToSection(ActiveSection.VISION) },
-                                    onOpenAudio = { navigateToSection(ActiveSection.AUDIO) },
+                                    onOpenVision = { navigateToSection(ActiveSection.VISION, false) },
+                                    onOpenAudio = { navigateToSection(ActiveSection.AUDIO, false) },
                                 )
                             }
                         }
@@ -1036,12 +1035,17 @@ private fun CompactShellBody(
             }
         },
         label = "compactShellTransition",
-    ) { (section, isDetail, _) ->
+    ) { (section, isDetail, recId) ->
+        val slotRecord = if (isDetail && recId != null) {
+            allRecords.firstOrNull { it.id == recId } ?: selectedRecord
+        } else {
+            null
+        }
         when {
             section == ActiveSection.SETTINGS -> settingsContent()
             section == ActiveSection.VISION -> visionContent()
             section == ActiveSection.AUDIO -> audioContent()
-            isDetail && selectedRecord != null -> {
+            isDetail && slotRecord != null -> {
                 Column(modifier = Modifier.fillMaxSize()) {
                     Row(
                         modifier = Modifier
@@ -1071,7 +1075,7 @@ private fun CompactShellBody(
                             )
                         }
                     }
-                    Box(modifier = Modifier.weight(1f)) { detailContent(selectedRecord) }
+                    Box(modifier = Modifier.weight(1f)) { detailContent(slotRecord) }
                 }
             }
             else -> {
@@ -1856,6 +1860,7 @@ private fun RecordListPane(
 private fun RightWorkspaceContent(
     activeSection: ActiveSection,
     selectedRecord: CaptureRecord?,
+    findRecordById: (String?) -> CaptureRecord?,
     isTabletop: Boolean,
     expandSidebarButton: (@Composable () -> Unit)?,
     visionContent: @Composable () -> Unit,
@@ -1870,7 +1875,7 @@ private fun RightWorkspaceContent(
         targetState = contentKey,
         transitionSpec = { YorozuyaMotion.pageTransition() },
         label = "workspaceContentTransition",
-    ) { (section, _) ->
+    ) { (section, recId) ->
         when (section) {
             ActiveSection.SETTINGS -> Column(modifier = Modifier.fillMaxSize()) {
                 if (expandSidebarButton != null) {
@@ -1891,8 +1896,9 @@ private fun RightWorkspaceContent(
                 Box(modifier = Modifier.weight(1f)) { audioContent() }
             }
             ActiveSection.RECORDS -> {
-                if (selectedRecord != null) {
-                    detailContent(selectedRecord)
+                val slotRecord = findRecordById(recId) ?: selectedRecord
+                if (slotRecord != null) {
+                    detailContent(slotRecord)
                 } else {
                     Column(modifier = Modifier.fillMaxSize()) {
                         if (expandSidebarButton != null) {
