@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Moon, Sun } from "lucide-react";
+import { GITHUB_REPO_URL } from "@/lib/links";
+import { GithubMark } from "./GithubMark";
 
 interface PortalNavProps {
   active?: "home" | "changelog" | "faq";
@@ -155,6 +157,17 @@ export function PortalNav({ active = "home", downloadHref, latestVersion }: Port
           >
             更新日志
           </Link>
+
+          <a
+            href={GITHUB_REPO_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="在 GitHub 查看万事屋开源仓库"
+            title="GitHub 开源仓库"
+            className="icon-control inline-flex h-8 w-8 items-center justify-center rounded-full border"
+          >
+            <GithubMark className="h-3.5 w-3.5" />
+          </a>
 
           <button
             type="button"

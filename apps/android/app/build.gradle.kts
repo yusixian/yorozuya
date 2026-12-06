@@ -44,7 +44,7 @@ val gitRepoSlug: String = providers.exec {
 }.standardOutput.asText.map { raw ->
     val trimmed = raw.trim().removeSuffix(".git")
     Regex("github\\.com[:/]([^/]+/[^/]+)$").find(trimmed)?.groupValues?.get(1).orEmpty()
-}.orElse("").get()
+}.orElse("").get().ifBlank { "yusixian/yorozuya" }
 
 val localProps = Properties().apply {
     val file = rootProject.file("local.properties")

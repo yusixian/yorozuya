@@ -225,7 +225,9 @@ fun SettingsScreen(
     var showRenameConfigDialog by remember { mutableStateOf(false) }
     var showBugReportDialog by remember { mutableStateOf(false) }
     var showKeepAliveDialog by remember { mutableStateOf(false) }
-    val effectiveRepoSlug = preferences.updateRepoSlug.ifBlank { BuildConfig.REPO_SLUG }
+    val effectiveRepoSlug = preferences.updateRepoSlug
+        .ifBlank { BuildConfig.REPO_SLUG }
+        .ifBlank { "yusixian/yorozuya" }
     val cloudState by (cloudSessionManager?.state?.collectAsState() ?: remember {
         mutableStateOf(dev.yorozuya.app.core.cloud.CloudSessionUiState())
     })
@@ -1825,11 +1827,13 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("GitHub 仓库", style = MaterialTheme.typography.bodyMedium)
+                            Text("GitHub 开源仓库", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
                             Text(
-                                text = effectiveRepoSlug,
+                                text = "github.com/$effectiveRepoSlug · AGPL-3.0",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Icon(
