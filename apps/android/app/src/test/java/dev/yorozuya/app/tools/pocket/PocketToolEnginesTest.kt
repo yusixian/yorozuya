@@ -139,4 +139,22 @@ class PocketToolEnginesTest {
         assertEquals(64, JapaneseEraEngine.maxEraYear(JapaneseEra.SHOWA, 2026))
         assertEquals(31, JapaneseEraEngine.maxEraYear(JapaneseEra.HEISEI, 2026))
     }
+
+    @Test
+    fun `gojuon search finds kana across all groups including romaji aliases`() {
+        val tsu = GojuonCatalog.search("tsu")
+        assertTrue(tsu.isNotEmpty())
+        assertEquals(KanaGroup.SEION, tsu.first().first)
+        assertEquals("つ", tsu.first().second.hira)
+
+        val aliasTu = GojuonCatalog.search("tu")
+        assertEquals("つ", aliasTu.first().second.hira)
+
+        val sho = GojuonCatalog.search("sho")
+        assertEquals(KanaGroup.YOON, sho.first().first)
+        assertEquals("しょ", sho.first().second.hira)
+
+        val kata = GojuonCatalog.search("ツ")
+        assertEquals("つ", kata.first().second.hira)
+    }
 }

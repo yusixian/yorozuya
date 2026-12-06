@@ -461,11 +461,6 @@ fun SettingsScreen(
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = extColors.brandWarm,
                                                 )
-                                                Text(
-                                                    text = "支持后台续传",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
                                             }
                                             Spacer(Modifier.width(8.dp))
                                             YorozuyaGhostButton(
@@ -673,14 +668,11 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("录音实时字幕", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
-                            Text(
-                                text = "本地识别语音，同时保存原声",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Text(
+                            text = "录音实时字幕",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            modifier = Modifier.weight(1f),
+                        )
                         Spacer(Modifier.width(12.dp))
                         YorozuyaSwitch(
                             checked = preferences.liveSubtitlesEnabled,
@@ -695,14 +687,11 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("同步翻成中文", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
-                            Text(
-                                text = "联网调用默认接口，断网保留原文",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Text(
+                            text = "同步翻成中文",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            modifier = Modifier.weight(1f),
+                        )
                         Spacer(Modifier.width(12.dp))
                         YorozuyaSwitch(
                             checked = preferences.liveTranslateEnabled,
@@ -1106,14 +1095,11 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("解读后自动生成标题", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
-                            Text(
-                                text = "按内容概括简短标题",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Text(
+                            text = "解读后自动生成标题",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            modifier = Modifier.weight(1f),
+                        )
                         Spacer(Modifier.width(12.dp))
                         YorozuyaSwitch(
                             checked = preferences.autoRenameEnabled,
@@ -1312,7 +1298,7 @@ fun SettingsScreen(
                             text = if (failedCount > 0) {
                                 "${requestLogs.size} 条 · 失败 $failedCount 条"
                             } else {
-                                "${requestLogs.size} 条（已脱敏）"
+                                "${requestLogs.size} 条"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = if (failedCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1336,14 +1322,11 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("崩溃诊断", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
-                        Text(
-                            text = "闪退记录与系统退出信息",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    Text(
+                        text = "崩溃诊断",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        modifier = Modifier.weight(1f),
+                    )
                     YorozuyaGhostButton(
                         text = "查看",
                         height = 28.dp,
@@ -1516,14 +1499,11 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Releases", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                text = "历史版本与安装包",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Text(
+                            text = "Releases",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                             contentDescription = "打开 Releases",
@@ -1833,7 +1813,6 @@ fun SettingsScreen(
     crashReportText?.let { report ->
         YorozuyaDialog(
             title = "崩溃诊断",
-            subtitle = "本地日志与系统退出信息（已脱敏）",
             maxWidth = 520.dp,
             scrollableBody = true,
             onDismissRequest = { crashReportText = null },
@@ -1877,7 +1856,6 @@ fun SettingsScreen(
     if (showLogsDialog) {
         YorozuyaDialog(
             title = "请求日志（${requestLogs.size}）",
-            subtitle = "点击条目查看脱敏详情",
             maxWidth = 520.dp,
             onDismissRequest = { showLogsDialog = false },
             headerAction = {
@@ -2025,7 +2003,6 @@ fun SettingsScreen(
         var modelInput by remember(preferences.renameModelOverride) { mutableStateOf(preferences.renameModelOverride) }
         YorozuyaDialog(
             title = "重命名模型",
-            subtitle = "指定用于生成标题的接口或轻量模型",
             onDismissRequest = { showRenameConfigDialog = false },
             actions = {
                 YorozuyaGhostButton(
@@ -2262,7 +2239,6 @@ private fun ProviderEditorDialog(
 
     YorozuyaDialog(
         title = if (initial == null) "添加接口" else "编辑接口",
-        subtitle = "API Key 仅本地 Keystore 加密保存",
         maxWidth = 480.dp,
         scrollableBody = true,
         onDismissRequest = onDismiss,
@@ -2594,23 +2570,6 @@ private fun ReleaseNotesMarkdownBox(
                             ),
                         )
                         .yorozuyaClickable(pressedScale = 1f, haptic = true) { expanded = true },
-                )
-            }
-        }
-
-        if (isLong) {
-            HorizontalDivider(color = extColors.hairline)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .yorozuyaClickable(pressedScale = 0.985f, haptic = true) { expanded = !expanded }
-                    .padding(vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = if (expanded) "收起更新说明" else "展开完整更新说明",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                    color = extColors.brandWarm,
                 )
             }
         }

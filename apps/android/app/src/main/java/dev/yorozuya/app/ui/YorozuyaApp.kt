@@ -1901,16 +1901,6 @@ private fun RecordListPane(
                 item { Spacer(modifier = Modifier.height(8.dp)) }
             }
         }
-
-        // 底部轻手势提示（对齐 fold-v2-workspace .hint-bar）
-        HorizontalDivider(color = extColors.hairline)
-        Text(
-            text = "长按多选 · 右滑重命名 · 左滑删除",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 
     renamingRecord?.let { target ->

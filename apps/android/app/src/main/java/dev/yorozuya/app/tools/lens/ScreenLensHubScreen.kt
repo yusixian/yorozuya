@@ -483,22 +483,24 @@ private fun LensHeroControlCard(
                 onClick = onPrimaryAction,
             )
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Shield,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(13.dp),
-                )
-                Text(
-                    text = if (isReadyToUse) "轮盘内也可直接调设置" else "需先开启下方权限",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
+            if (!isReadyToUse) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Shield,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = "需先开启下方权限",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
@@ -740,7 +742,7 @@ private fun LensSettingsBlocks(
         GestureConfigRow(
             key = "拖出",
             title = "选区翻译",
-            hint = "横拉吸附段落，纵滑调高度",
+            hint = "",
             value = "默认",
             onClick = null,
         )
@@ -748,7 +750,7 @@ private fun LensSettingsBlocks(
         GestureConfigRow(
             key = "轻点",
             title = "单击耳标",
-            hint = "展开轮盘或快捷功能",
+            hint = "",
             value = config.tapAction.label,
             onClick = { onUpdateConfig { it.copy(tapAction = nextQuickAction(it.tapAction)) } },
         )
@@ -756,7 +758,7 @@ private fun LensSettingsBlocks(
         GestureConfigRow(
             key = "双击",
             title = "双击耳标",
-            hint = "直达全屏双语或框选",
+            hint = "",
             value = config.doubleTapAction.label,
             onClick = { onUpdateConfig { it.copy(doubleTapAction = nextQuickAction(it.doubleTapAction)) } },
         )
@@ -764,7 +766,7 @@ private fun LensSettingsBlocks(
         GestureConfigRow(
             key = "长按",
             title = "长按耳标",
-            hint = "冻结画面并框选",
+            hint = "",
             value = config.longPressAction.label,
             onClick = { onUpdateConfig { it.copy(longPressAction = nextQuickAction(it.longPressAction)) } },
         )
@@ -832,42 +834,42 @@ private fun LensSettingsBlocks(
         HorizontalDivider(color = extColors.hairline)
         LensSwitchRow(
             title = "贴边半隐",
-            subtitle = "闲置 ${config.autoHideDelaySeconds} 秒后自动收窄",
+            subtitle = "",
             checked = config.edgeAutoHide,
             onCheckedChange = { v -> onUpdateConfig { it.copy(edgeAutoHide = v) } },
         )
         HorizontalDivider(color = extColors.hairline)
         LensSwitchRow(
             title = "触感震动",
-            subtitle = "吸附与按键时轻震",
+            subtitle = "",
             checked = config.hapticFeedback,
             onCheckedChange = { v -> onUpdateConfig { it.copy(hapticFeedback = v) } },
         )
         HorizontalDivider(color = extColors.hairline)
         LensSwitchRow(
             title = "假名注音",
-            subtitle = "译文下方标注重点汉字读音",
+            subtitle = "",
             checked = config.showFuriganaHint,
             onCheckedChange = { v -> onUpdateConfig { it.copy(showFuriganaHint = v) } },
         )
         HorizontalDivider(color = extColors.hairline)
         LensSwitchRow(
             title = "默认展开原文",
-            subtitle = "浮卡直接显示双语对照",
+            subtitle = "",
             checked = config.expandOriginalByDefault,
             onCheckedChange = { v -> onUpdateConfig { it.copy(expandOriginalByDefault = v) } },
         )
         HorizontalDivider(color = extColors.hairline)
         LensSwitchRow(
             title = "折叠屏避中缝",
-            subtitle = "译卡停靠对侧半屏",
+            subtitle = "",
             checked = config.avoidFoldHinge,
             onCheckedChange = { v -> onUpdateConfig { it.copy(avoidFoldHinge = v) } },
         )
         HorizontalDivider(color = extColors.hairline)
         LensSwitchRow(
             title = "敏感页隐藏",
-            subtitle = "银行、支付与密码框自动暂隐",
+            subtitle = "银行与支付页自动隐藏",
             checked = config.hideOnSensitiveApps,
             onCheckedChange = { v -> onUpdateConfig { it.copy(hideOnSensitiveApps = v) } },
         )
@@ -1055,13 +1057,15 @@ private fun GestureConfigRow(
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                 )
-                Text(
-                    text = hint,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (hint.isNotBlank()) {
+                    Text(
+                        text = hint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1102,13 +1106,15 @@ private fun LensSwitchRow(
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
             )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         YorozuyaSwitch(
             checked = checked,

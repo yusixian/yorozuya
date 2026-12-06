@@ -336,6 +336,67 @@ object GojuonCatalog {
         }
         return out
     }
+
+    private val romajiAliases: Map<String, String> = mapOf(
+        "tu" to "tsu",
+        "si" to "shi",
+        "ti" to "chi",
+        "hu" to "fu",
+        "zi" to "ji",
+        "di" to "ji",
+        "du" to "zu",
+        "sya" to "sha",
+        "syu" to "shu",
+        "syo" to "sho",
+        "tya" to "cha",
+        "tyu" to "chu",
+        "tyo" to "cho",
+        "cya" to "cha",
+        "cyu" to "chu",
+        "cyo" to "cho",
+        "zya" to "ja",
+        "zyu" to "ju",
+        "zyo" to "jo",
+        "jya" to "ja",
+        "jyu" to "ju",
+        "jyo" to "jo",
+        "nn" to "n",
+    )
+
+    /**
+     * 跨清音、浊音/半浊音、拗音全表搜索假名（支持罗马音及其常见训令式别名、平假名、片假名）。
+     * 结果按精确命中 > 前缀命中 > 包含命中排序。
+     */
+    fun search(query: String): List<Pair<KanaGroup, KanaCell>> {
+        val raw = query.trim()
+        if (raw.isEmpty()) return emptyList()
+        val lower = raw.lowercase()
+        val canonical = romajiAliases[lower] ?: lower
+
+        val all: List<Pair<KanaGroup, KanaCell>> = buildList {
+            seion.filterNotNull().forEach { add(KanaGroup.SEION to it) }
+            dakuon.filterNotNull().forEach { add(KanaGroup.DAKUON to it) }
+            yoon.filterNotNull().forEach { add(KanaGroup.YOON to it) }
+        }
+
+        fun score(cell: KanaCell): Int {
+            val roma = cell.roma.lowercase()
+            return when {
+                cell.hira == raw || cell.kata == raw -> 0
+                roma == lower || roma == canonical -> 1
+                roma.startsWith(lower) || roma.startsWith(canonical) -> 2
+                cell.hira.contains(raw) || cell.kata.contains(raw) -> 3
+                roma.contains(lower) || roma.contains(canonical) -> 4
+                else -> Int.MAX_VALUE
+            }
+        }
+
+        return all
+            .map { it to score(it.second) }
+            .filter { it.second != Int.MAX_VALUE }
+            .sortedWith(compareBy({ it.second }, { it.first.second.roma.length }))
+            .map { it.first }
+    }
 }
 
 /**
