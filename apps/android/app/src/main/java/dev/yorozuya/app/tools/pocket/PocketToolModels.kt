@@ -87,7 +87,7 @@ data class PhraseCardItem(
 @Serializable
 enum class CustomToolKind(val label: String, val badge: String) {
     DECLARATIVE_FORM("声明式原生表单", "AI 表单"),
-    HTML_MICRO_APP("本地沙箱微应用", "沙箱微应用"),
+    HTML_MICRO_APP("离线互动工具", "互动小工具"),
 }
 
 @Serializable

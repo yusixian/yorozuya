@@ -537,7 +537,7 @@ internal fun SandboxedMicroAppPane(
                     onShowFullScreen(
                         FullScreenCardPayload(
                             eyebrow = tool.title,
-                            badge = "微应用出示卡",
+                            badge = "出示卡",
                             primaryJa = ja,
                             furigana = furigana,
                             secondaryZh = zh,
@@ -758,7 +758,7 @@ internal fun SandboxedMicroAppPane(
 
     if (showSourceDialog) {
         YorozuyaDialog(
-            title = "微应用 HTML 源码",
+            title = "查看工具源码",
             subtitle = "${tool.title}（${tool.htmlContent.orEmpty().length} 字符）",
             onDismissRequest = { showSourceDialog = false },
             actions = {
@@ -788,7 +788,7 @@ internal fun SandboxedMicroAppPane(
 
     if (confirmDelete) {
         YorozuyaDialog(
-            title = "删除微应用「${tool.title}」？",
+            title = "删除小工具「${tool.title}」？",
             onDismissRequest = { confirmDelete = false },
             actions = {
                 YorozuyaGhostButton("取消", height = 36.dp, onClick = { confirmDelete = false })
@@ -882,7 +882,7 @@ internal fun PocketToolAiCreatorDialog(
 
     val quickIdeas = listOf(
         "敬语邮件润色器：选对象(教授/房东/客服)+输中文大意，输出地道日文邮件并支持一键复制",
-        "日语量词速查与小测验：离线交互微应用，可查个/本/枚/台/匹规则并随机出题练习",
+        "日语量词速查与小测验：离线互动工具，可查个/本/枚/台/匹规则并随机出题练习",
         "居酒屋 AA 分账计算器：输入人数、总账单、喝酒与不喝酒差价，实时算清每人应付日元与人民币",
     )
 
@@ -1066,7 +1066,7 @@ internal fun PocketToolIterateDialog(
                                 if (nextHtml.isBlank()) {
                                     errorMsg = "AI 返回的 HTML 为空，请重试"
                                 } else {
-                                    Toast.makeText(context, "已更新微应用", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "已更新小工具", Toast.LENGTH_SHORT).show()
                                     onUpdated(tool.copy(htmlContent = nextHtml, updatedAt = now))
                                 }
                             } else {

@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 enum class CaptureSourceKind(val label: String) {
-    ACCESSIBILITY_NODE("文本直读"),
+    ACCESSIBILITY_NODE("屏幕识别"),
     MEDIA_PROJECTION("屏幕共享"),
     ACCESSIBILITY_SCREENSHOT("单帧截屏"),
 }

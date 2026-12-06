@@ -157,12 +157,12 @@ class PocketToolConfigStore(private val context: Context) {
         // 同时支持直接粘贴完整 HTML 源码一键封装为本地沙箱微应用
         if (cleaned.startsWith("<!doctype", ignoreCase = true) || cleaned.startsWith("<html", ignoreCase = true)) {
             val titleMatch = Regex("<title>([^<]{1,24})</title>", RegexOption.IGNORE_CASE).find(cleaned)
-            val title = titleMatch?.groupValues?.getOrNull(1)?.trim().orEmpty().ifBlank { "导入的微应用" }
+            val title = titleMatch?.groupValues?.getOrNull(1)?.trim().orEmpty().ifBlank { "导入的小工具" }
             val now = System.currentTimeMillis()
             return@runCatching CustomPocketTool(
                 id = "imported_html_$now",
                 title = title,
-                subtitle = "手动导入的本地沙箱微应用",
+                subtitle = "手动导入的离线互动小工具",
                 kind = CustomToolKind.HTML_MICRO_APP,
                 iconKey = "sparkles",
                 builtinTemplate = false,
@@ -312,7 +312,7 @@ object PocketToolRegistry {
             title = "实时双语同传",
             shortTitle = "实时同传",
             subtitle = "直达离线日语听写 + 中文字幕录音界面",
-            badge = "端侧同传",
+            badge = "实时同传",
             iconKey = "mic",
             group = BuiltinToolGroup.QUICK_PRESET,
         ),

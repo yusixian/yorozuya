@@ -78,7 +78,7 @@ object RecordSummaryExtractor {
             val totalMs = audioChunks.sumOf { it.durationMs ?: 0L }
             return buildString {
                 if (totalMs > 0L) append("${TimeUtil.formatDurationMs(totalMs)} · ")
-                append("${audioChunks.size} 切片")
+                append("${audioChunks.size} 段录音")
                 if (record.marks.isNotEmpty()) append(" · ${record.marks.size} 个重点标记")
             }
         }

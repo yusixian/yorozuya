@@ -13,7 +13,9 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import dev.yorozuya.app.MainActivity
@@ -139,6 +141,27 @@ class AudioRecordingService : Service() {
     private var currentChunkElapsedMs: Long = 0L
     private var currentChunkStartOffsetMs: Long = 0L
     private var tickerJob: Job? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    @SuppressLint("WakelockTimeout")
+    private fun acquireWakeLock() {
+        runCatching {
+            val existing = wakeLock
+            if (existing?.isHeld == true) return
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            val lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "yorozuya:audio_recording")
+            lock.setReferenceCounted(false)
+            lock.acquire(WAKE_LOCK_MAX_MS)
+            wakeLock = lock
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching {
+            wakeLock?.let { if (it.isHeld) it.release() }
+        }
+        wakeLock = null
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -169,6 +192,8 @@ class AudioRecordingService : Service() {
         pcmChunkWriter = null
         liveAsrSession?.release()
         liveAsrSession = null
+        releaseWakeLock()
+        RecordingFloatingIsland.stopObserving()
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -221,7 +246,7 @@ class AudioRecordingService : Service() {
             liveSubtitleNotice = null,
         )
 
-        val notification = buildNotification(isPaused = false, elapsedMs = 0L, chunks = 0)
+        val notification = buildNotification(isPaused = false, elapsedMs = 0L, chunks = 0, marksCount = 0, title = title)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ServiceCompat.startForeground(
                 this,
@@ -232,6 +257,8 @@ class AudioRecordingService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+        acquireWakeLock()
+        RecordingFloatingIsland.startObserving(applicationContext)
 
         serviceScope.launch {
             container.repository.saveRecord(record)
@@ -270,7 +297,7 @@ class AudioRecordingService : Service() {
                     startTickerLoop()
                     return@launch
                 } else {
-                    liveInitNotice = "实时字幕启动回退为标准录音：$liveErr"
+                    liveInitNotice = "实时字幕暂不可用，已切换普通录音"
                 }
             }
 
@@ -287,6 +314,8 @@ class AudioRecordingService : Service() {
                         errorMessage = "麦克风启动失败：$startError",
                     )
                 }
+                releaseWakeLock()
+                RecordingFloatingIsland.stopObserving()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return@launch
@@ -610,7 +639,10 @@ class AudioRecordingService : Service() {
                         val nextElapsed = current.elapsedMs + 1000L
                         currentChunkElapsedMs += 1000L
                         _state.update { it.copy(elapsedMs = nextElapsed, amplitudeLevel = level) }
-                        updateNotification(isPaused = false, elapsedMs = nextElapsed, chunks = current.savedChunkCount)
+                        // 通知栏启用原生 Chronometer 秒表走字，每 15 秒同步一次实况短文本，避免高频刷新打扰系统
+                        if ((nextElapsed / 1000L) % 15L == 0L) {
+                            updateNotificationFromState()
+                        }
 
                         if (currentChunkElapsedMs >= CHUNK_ROTATE_INTERVAL_MS) {
                             rotateChunk(current.recordId ?: continue)
@@ -684,8 +716,9 @@ class AudioRecordingService : Service() {
             } else {
                 recorderMutex.withLock { runCatching { recorder?.pause() } }
             }
+            releaseWakeLock()
             _state.update { it.copy(phase = RecordingPhase.PAUSED, amplitudeLevel = 0f) }
-            updateNotification(isPaused = true, elapsedMs = _state.value.elapsedMs, chunks = _state.value.savedChunkCount)
+            updateNotificationFromState()
         }
     }
 
@@ -697,8 +730,9 @@ class AudioRecordingService : Service() {
             } else {
                 recorderMutex.withLock { runCatching { recorder?.resume() } }
             }
+            acquireWakeLock()
             _state.update { it.copy(phase = RecordingPhase.RECORDING) }
-            updateNotification(isPaused = false, elapsedMs = _state.value.elapsedMs, chunks = _state.value.savedChunkCount)
+            updateNotificationFromState()
         }
     }
 
@@ -721,6 +755,7 @@ class AudioRecordingService : Service() {
             createdAt = TimeUtil.nowIsoUtc(),
         )
         _state.update { it.copy(marks = it.marks + mark) }
+        updateNotificationFromState()
         val container = (application as YorozuyaApplication).container
         serviceScope.launch {
             container.repository.addMark(recordId, mark)
@@ -803,6 +838,8 @@ class AudioRecordingService : Service() {
                     )
                 }
             }
+            releaseWakeLock()
+            RecordingFloatingIsland.stopObserving()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -846,6 +883,7 @@ class AudioRecordingService : Service() {
         )
         container.repository.addMediaItem(recordId, item)
         _state.update { it.copy(savedChunkCount = it.savedChunkCount + 1) }
+        updateNotificationFromState()
     }
 
     private fun createChunkFile(recordId: String, index: Int): File {
@@ -911,26 +949,50 @@ class AudioRecordingService : Service() {
 
     private fun ensureNotificationChannel() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        // 使用 IMPORTANCE_DEFAULT 并显式关闭声音/震动，满足 Android 16 实况通知（Live Updates）要求且不打扰用户
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "万事屋后台录音",
-            NotificationManager.IMPORTANCE_LOW,
+            "后台录音实况",
+            NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
-            description = "后台分段录音常驻控制"
+            description = "后台录音状态、计时与快捷控制"
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
     }
 
-    private fun updateNotification(isPaused: Boolean, elapsedMs: Long, chunks: Int) {
+    private fun updateNotificationFromState() {
+        val s = _state.value
+        if (s.phase != RecordingPhase.RECORDING && s.phase != RecordingPhase.PAUSED) return
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.notify(NOTIFICATION_ID, buildNotification(isPaused, elapsedMs, chunks))
+        manager.notify(
+            NOTIFICATION_ID,
+            buildNotification(
+                isPaused = s.phase == RecordingPhase.PAUSED,
+                elapsedMs = s.elapsedMs,
+                chunks = s.savedChunkCount,
+                marksCount = s.marks.size,
+                title = s.title,
+            ),
+        )
     }
 
-    private fun buildNotification(isPaused: Boolean, elapsedMs: Long, chunks: Int): Notification {
+    private fun buildNotification(
+        isPaused: Boolean,
+        elapsedMs: Long,
+        chunks: Int,
+        marksCount: Int,
+        title: String,
+    ): Notification {
         val openAppIntent = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, MainActivity::class.java),
+            Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                putExtra(EXTRA_OPEN_AUDIO_TOOL, true)
+            },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val toggleAction = if (isPaused) ACTION_RESUME else ACTION_PAUSE
@@ -953,26 +1015,58 @@ class AudioRecordingService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val statusTitle = if (isPaused) "录音已暂停" else "万事屋录音中"
-        val contentText = "${TimeUtil.formatDurationMs(elapsedMs)} · 已存 $chunks 段"
+        val shortClock = TimeUtil.formatDurationMs(elapsedMs)
+        val statusTitle = when {
+            isPaused -> "录音已暂停"
+            title.isNotBlank() -> title
+            else -> "万事屋录音中"
+        }
+        val contentParts = buildList {
+            add("已保存 $chunks 段")
+            if (marksCount > 0) add("重点 $marksCount 处")
+            if (isPaused) add(shortClock)
+        }
+        val shortCriticalText = if (isPaused) "暂停 $shortClock" else "录 $shortClock"
+        val liveExtras = Bundle().apply {
+            putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true)
+            putCharSequence(EXTRA_SHORT_CRITICAL_TEXT, shortCriticalText)
+        }
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle(statusTitle)
-            .setContentText(contentText)
+            .setContentText(contentParts.joinToString(" · "))
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(openAppIntent)
+            .addExtras(liveExtras)
+            .addAction(0, "记重点", markPending)
             .addAction(0, if (isPaused) "继续" else "暂停", togglePending)
-            .addAction(0, "标重点", markPending)
-            .addAction(0, "停止", stopPending)
-            .build()
+            .addAction(0, "结束", stopPending)
+
+        if (!isPaused) {
+            builder
+                .setShowWhen(true)
+                .setUsesChronometer(true)
+                .setWhen(System.currentTimeMillis() - elapsedMs)
+        } else {
+            builder.setShowWhen(false).setUsesChronometer(false)
+        }
+        return builder.build()
     }
 
     private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
     companion object {
-        private const val CHANNEL_ID = "yorozuya_audio_recording"
+        private const val CHANNEL_ID = "yorozuya_audio_recording_live_v2"
         private const val NOTIFICATION_ID = 3001
+        private const val WAKE_LOCK_MAX_MS = 6L * 60L * 60L * 1000L
+        private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
+        private const val EXTRA_SHORT_CRITICAL_TEXT = "android.shortCriticalText"
         private const val AUDIO_SAMPLE_RATE_HZ = 44_100
         private const val AUDIO_BIT_RATE_BPS = 64_000
         private const val PCM_SAMPLE_RATE_HZ = 16_000
@@ -990,6 +1084,7 @@ class AudioRecordingService : Service() {
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_PRESET_ID = "extra_preset_id"
         const val EXTRA_MARK_LABEL = "extra_mark_label"
+        const val EXTRA_OPEN_AUDIO_TOOL = "extra_open_audio_tool"
 
         private val _state = MutableStateFlow(RecordingUiState())
         val state: StateFlow<RecordingUiState> = _state.asStateFlow()

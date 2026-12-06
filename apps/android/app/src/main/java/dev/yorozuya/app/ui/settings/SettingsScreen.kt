@@ -121,6 +121,8 @@ import dev.yorozuya.app.core.theme.LocalYorozuyaSpacing
 import dev.yorozuya.app.core.util.CrashDiagnostics
 import dev.yorozuya.app.core.util.TimeUtil
 import dev.yorozuya.app.core.util.UuidV7
+import dev.yorozuya.app.tools.audio.RecordingKeepAliveDialog
+import dev.yorozuya.app.tools.audio.RecordingKeepAliveHelper
 import dev.yorozuya.app.ui.components.YorozuyaChoiceChip
 import dev.yorozuya.app.ui.components.YorozuyaDialog
 import dev.yorozuya.app.ui.components.YorozuyaDropdownMenu
@@ -209,6 +211,7 @@ fun SettingsScreen(
     var showUpdateConfigDialog by remember { mutableStateOf(false) }
     var showRenameConfigDialog by remember { mutableStateOf(false) }
     var showBugReportDialog by remember { mutableStateOf(false) }
+    var showKeepAliveDialog by remember { mutableStateOf(false) }
     var localHasToken by remember(hasGithubToken) { mutableStateOf(hasGithubToken) }
     val effectiveRepoSlug = preferences.updateRepoSlug.ifBlank { BuildConfig.REPO_SLUG }
     val cloudState by (cloudSessionManager?.state?.collectAsState() ?: remember {
@@ -668,7 +671,83 @@ fun SettingsScreen(
             }
         }
 
-        // 0.5 离线语音与实时字幕（拆为两张平铺卡片，彻底消除套娃边框与白色大开关）
+        // 0.5 离线语音与实时字幕 + 后台录音防中断
+        if (category == SettingsCategory.SPEECH) {
+            item {
+                val islandEnabled by RecordingKeepAliveHelper.floatingIslandEnabled.collectAsState()
+                val autoStartDone by RecordingKeepAliveHelper.autoStartConfirmed.collectAsState()
+                val keepAliveStatus = remember(islandEnabled, autoStartDone, showKeepAliveDialog) {
+                    RecordingKeepAliveHelper.inspectStatus(context)
+                }
+                SettingsCard(title = "后台录音与防中断") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "后台灵动录音胶囊",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            )
+                            Text(
+                                text = "录音切到后台时在屏幕顶部显示计时，点按可记重点或暂停",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        YorozuyaSwitch(
+                            checked = islandEnabled,
+                            onCheckedChange = { enabled ->
+                                RecordingKeepAliveHelper.setFloatingIslandEnabled(context, enabled)
+                            },
+                        )
+                    }
+
+                    HorizontalDivider(color = extColors.hairline)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "后台保活检查",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                )
+                                YorozuyaStatusPill(
+                                    text = "${keepAliveStatus.readyCount}/${keepAliveStatus.totalCount}",
+                                    color = if (keepAliveStatus.allReady) extColors.success else extColors.warning,
+                                )
+                            }
+                            Text(
+                                text = "检查电池无限制、自启动、常驻通知与悬浮权限",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        YorozuyaGhostButton(
+                            text = "检查设置",
+                            height = 30.dp,
+                            onClick = { showKeepAliveDialog = true },
+                        )
+                    }
+                }
+            }
+        }
         if (category == SettingsCategory.SPEECH && speechModelManager != null) {
             item {
                 val packStatus by (localTranslateEngine?.packStatus?.collectAsState()
@@ -1511,7 +1590,7 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("反馈 Bug / 提建议", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
                             Text(
-                                text = "一键附带脱敏诊断日志与截图发给开发者",
+                                text = "附带问题日志与截图反馈",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -2131,7 +2210,7 @@ fun SettingsScreen(
             appendLine("Response: ${log.responseSummary}")
         }
         YorozuyaDialog(
-            title = "请求详情（已脱敏）",
+            title = "请求详情",
             maxWidth = 500.dp,
             scrollableBody = true,
             onDismissRequest = { inspectingLog = null },
@@ -2207,6 +2286,15 @@ fun SettingsScreen(
                 singleLine = true,
             )
         }
+    }
+
+    if (showKeepAliveDialog) {
+        RecordingKeepAliveDialog(
+            onDismiss = { showKeepAliveDialog = false },
+            primaryButtonText = "完成",
+            onPrimaryAction = { showKeepAliveDialog = false },
+            showDismissForever = false,
+        )
     }
 
     if (showBugReportDialog && cloudSessionManager != null) {
