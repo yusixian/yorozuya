@@ -812,8 +812,19 @@ class AudioRecordingService : Service() {
 
             val chunkTranscript = buildChunkTranscript(currentChunkStartOffsetMs, Long.MAX_VALUE)
             val chunkMime = if (lastFile?.name?.endsWith(".wav", ignoreCase = true) == true) "audio/wav" else "audio/mp4"
+            val silentTailAfterLiveSubtitles = usingLivePcmMode &&
+                chunkTranscript.isNullOrBlank() &&
+                _state.value.subtitles.isNotEmpty()
             if (lastFile != null && lastFile.exists() && lastFile.length() > 0L) {
-                persistChunk(recordId, lastFile, chunkMime, lastIdx, lastDur, chunkTranscript)
+                persistChunk(
+                    recordId = recordId,
+                    file = lastFile,
+                    mimeType = chunkMime,
+                    index = lastIdx,
+                    durationMs = lastDur,
+                    chunkTranscript = chunkTranscript,
+                    markDoneWhenEmpty = silentTailAfterLiveSubtitles,
+                )
             }
             val totalSaved = _state.value.savedChunkCount
             if (totalSaved == 0) {
@@ -866,6 +877,7 @@ class AudioRecordingService : Service() {
         index: Int,
         durationMs: Long,
         chunkTranscript: String?,
+        markDoneWhenEmpty: Boolean = false,
     ) {
         val container = (application as YorozuyaApplication).container
         val hasTranscript = !chunkTranscript.isNullOrBlank()
@@ -879,7 +891,7 @@ class AudioRecordingService : Service() {
             durationMs = durationMs,
             chunkIndex = index,
             capturedAt = TimeUtil.nowIsoUtc(),
-            chunkStatus = if (hasTranscript) ChunkStatus.DONE else ChunkStatus.SAVED,
+            chunkStatus = if (hasTranscript || markDoneWhenEmpty) ChunkStatus.DONE else ChunkStatus.SAVED,
             chunkTranscript = chunkTranscript,
         )
         container.repository.addMediaItem(recordId, item)

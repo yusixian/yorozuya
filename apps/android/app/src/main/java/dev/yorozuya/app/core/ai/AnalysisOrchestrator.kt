@@ -40,6 +40,7 @@ class AnalysisOrchestrator(
         preset: PromptPreset,
         userNote: String = "",
         providerOverride: ProviderProfile? = null,
+        skipUnreadyAudioChunks: Boolean = false,
     ): Result<AnalysisResult> = withContext(Dispatchers.IO) {
         val record = repository.getRecord(recordId)
             ?: return@withContext Result.failure(IllegalArgumentException("记录不存在：$recordId"))
@@ -73,10 +74,18 @@ class AnalysisOrchestrator(
         if (audioChunks.isNotEmpty() &&
             (audioChunks.size > 1 ||
                 hasCachedLiveTranscript ||
+                skipUnreadyAudioChunks ||
                 (provider.protocol == ProviderProtocol.OPENAI_COMPATIBLE &&
                     provider.audioMode == ProviderAudioMode.OPENAI_STT_TWO_STAGE))
         ) {
-            return@withContext analyzeAudioChunksWithCache(record, provider, apiKey, preset, userNote)
+            return@withContext analyzeAudioChunksWithCache(
+                record = record,
+                provider = provider,
+                apiKey = apiKey,
+                preset = preset,
+                userNote = userNote,
+                skipUnreadyAudioChunks = skipUnreadyAudioChunks,
+            )
         }
 
         // 单次多模态请求（多图数组 或 单切片音频直传）
@@ -110,14 +119,35 @@ class AnalysisOrchestrator(
         apiKey: String,
         preset: PromptPreset,
         userNote: String,
+        skipUnreadyAudioChunks: Boolean = false,
     ): Result<AnalysisResult> {
         val chunks = record.mediaItems.filter { it.kind == MediaKind.AUDIO_CHUNK }
+        val hasAnyTranscript = chunks.any { !it.chunkTranscript.isNullOrBlank() }
         var failedCount = 0
+        var skippedUnsupportedCount = 0
+        var audioUnsupportedByModel = false
+        var firstErrorMessage: String? = null
         val transcripts = mutableListOf<String>()
 
         chunks.forEachIndexed { idx, chunk ->
-            if (chunk.chunkStatus == ChunkStatus.DONE && !chunk.chunkTranscript.isNullOrBlank()) {
+            // 已有缓存转写/实时字幕：直接复用
+            if (!chunk.chunkTranscript.isNullOrBlank()) {
                 transcripts.add("【片段 ${idx + 1}】\n${chunk.chunkTranscript}")
+                return@forEachIndexed
+            }
+            // 实时字幕已标记完成的静音尾段：直接跳过，不再无谓上传音频
+            if (chunk.chunkStatus == ChunkStatus.DONE) {
+                return@forEachIndexed
+            }
+            // 用户主动选择「仅用已有字幕总结」且确实存在其他段字幕：跳过未转写音频段
+            if (skipUnreadyAudioChunks && hasAnyTranscript) {
+                skippedUnsupportedCount++
+                return@forEachIndexed
+            }
+            // 已知当前模型拒绝音频直传：不再重复发送无意义的 400 请求
+            if (audioUnsupportedByModel) {
+                skippedUnsupportedCount++
+                failedCount++
                 return@forEachIndexed
             }
 
@@ -145,17 +175,49 @@ class AnalysisOrchestrator(
                     repository.updateChunkResult(chunk.id, ChunkStatus.DONE, text)
                     transcripts.add("【片段 ${idx + 1}】\n$text")
                 },
-                onFailure = {
-                    repository.updateChunkResult(chunk.id, ChunkStatus.FAILED, null)
+                onFailure = { err ->
+                    val errText = err.message.orEmpty()
+                    if (firstErrorMessage == null && errText.isNotBlank()) {
+                        firstErrorMessage = errText
+                    }
+                    if (isUnsupportedAudioError(errText)) {
+                        audioUnsupportedByModel = true
+                        skippedUnsupportedCount++
+                        // 若整条录音已经有其他段的实时字幕，将此空/尾段静默回退而不卡死整篇总结
+                        repository.updateChunkResult(
+                            chunk.id,
+                            if (hasAnyTranscript) ChunkStatus.DONE else ChunkStatus.FAILED,
+                            null,
+                        )
+                    } else {
+                        repository.updateChunkResult(chunk.id, ChunkStatus.FAILED, null)
+                    }
                     failedCount++
                 },
             )
         }
 
-        if (failedCount > 0) {
+        // 兜底核心：已有实时字幕且唯一失败原因是当前模型不支持音频上传 -> 自动基于已有字幕完成整篇总结！
+        val canAutoFallbackToSubtitles = transcripts.isNotEmpty() &&
+            failedCount > 0 &&
+            audioUnsupportedByModel &&
+            skippedUnsupportedCount == failedCount
+
+        if (failedCount > 0 && !canAutoFallbackToSubtitles) {
             val status = if (transcripts.isNotEmpty()) RecordStatus.PARTIAL_ERROR else RecordStatus.ERROR
-            val msg = "有 $failedCount 段录音处理失败（已成功片段已缓存，可在请求日志查看原因或点击重试）"
+            val msg = buildAudioFailureMessage(
+                modelName = provider.defaultModel,
+                failedCount = failedCount,
+                hasCachedTranscripts = transcripts.isNotEmpty(),
+                firstError = firstErrorMessage,
+            )
             recordFailure(record.id, provider.id, provider.defaultModel, preset, msg, status)
+            return Result.failure(IllegalStateException(msg))
+        }
+
+        if (transcripts.isEmpty()) {
+            val msg = "录音未识别到可用人声内容，请重试或更换支持音频的模型接口。"
+            recordFailure(record.id, provider.id, provider.defaultModel, preset, msg, RecordStatus.ERROR)
             return Result.failure(IllegalStateException(msg))
         }
 
@@ -166,6 +228,9 @@ class AnalysisOrchestrator(
             }
             append("以下是按时间顺序整理的分段录音转写与要点：\n\n")
             append(transcripts.joinToString("\n\n"))
+            if (skippedUnsupportedCount > 0) {
+                append("\n\n（注：另有 $skippedUnsupportedCount 段录音无本地字幕，已基于已有实时字幕完成整理）")
+            }
         }
 
         return runStreamingAnalysis(
@@ -189,7 +254,7 @@ class AnalysisOrchestrator(
         val req = AiRequest(
             profile = provider,
             systemPrompt = "请忠实转写并提炼这段日语（或中日混合）录音片段的关键信息，保留关键数字、日期与日语专有名词。",
-            userPrompt = "这是第 $chunkNumber 段录音切片，请输出清晰的分段转写与核心要点。",
+            userPrompt = "这是第 $chunkNumber 段录音，请输出清晰的分段转写与核心要点。",
             attachments = listOf(attachment),
         )
         aiClient.streamAnalyze(req, apiKey).collect { event ->
@@ -266,11 +331,22 @@ class AnalysisOrchestrator(
                     repository.upsertAnalysis(record.id, current)
                 }
                 is AiStreamEvent.Error -> {
-                    failureMessage = event.message
+                    val hasAudioAttachment = attachments.any { it.mimeType.startsWith("audio/") }
+                    val friendlyErr = if (hasAudioAttachment && isUnsupportedAudioError(event.message)) {
+                        buildAudioFailureMessage(
+                            modelName = provider.defaultModel,
+                            failedCount = 1,
+                            hasCachedTranscripts = false,
+                            firstError = event.message,
+                        )
+                    } else {
+                        event.message
+                    }
+                    failureMessage = friendlyErr
                     current = current.copy(
                         status = AnalysisStatus.FAILED,
                         markdown = buffer.toString(),
-                        errorMessage = event.message,
+                        errorMessage = friendlyErr,
                         updatedAt = TimeUtil.nowIsoUtc(),
                     )
                     repository.upsertAnalysis(record.id, current)
@@ -527,6 +603,53 @@ class AnalysisOrchestrator(
                 "- [$ts] $label"
             }
             return "$base\n\n用户在录音过程中手动标记了以下重点时间点，请在核心结论中优先展开核对：\n$marksText"
+        }
+
+        /**
+         * 判断服务端返回是否属于「当前模型/后端不支持直接上传音频（input_audio）」。
+         */
+        fun isUnsupportedAudioError(rawError: String?): Boolean {
+            val lower = rawError?.lowercase().orEmpty()
+            if (lower.isBlank()) return false
+            return lower.contains("expected image mime type") ||
+                lower.contains("video/mp4") ||
+                lower.contains("invalid image") ||
+                lower.contains("input_audio") ||
+                lower.contains("does not support audio") ||
+                lower.contains("audio is not supported") ||
+                lower.contains("unsupported media") ||
+                lower.contains("unsupported content type") ||
+                (lower.contains("audio") && (lower.contains("not support") || lower.contains("invalid") || lower.contains("unsupported")))
+        }
+
+        fun buildAudioFailureMessage(
+            modelName: String,
+            failedCount: Int,
+            hasCachedTranscripts: Boolean,
+            firstError: String?,
+        ): String {
+            if (isUnsupportedAudioError(firstError)) {
+                val modelLabel = modelName.ifBlank { "当前模型" }
+                return if (hasCachedTranscripts) {
+                    "当前模型（$modelLabel）不支持直接听音频，可点「仅用已有字幕总结」直接生成，或切换支持音频的模型。"
+                } else {
+                    "当前模型（$modelLabel）不支持直接听音频。请切换支持音频的模型（如 Gemini Flash），或在「设置 → 接口」改为 Whisper 两段式，也可在录音页开启离线实时字幕。"
+                }
+            }
+            val detail = firstError?.trim()?.takeIf { it.isNotBlank() }?.take(120)
+            return if (hasCachedTranscripts) {
+                if (detail != null) {
+                    "有 $failedCount 段录音处理失败（$detail），可点「仅用已有字幕总结」跳过失败段，或点击重试。"
+                } else {
+                    "有 $failedCount 段录音处理失败，可点「仅用已有字幕总结」跳过失败段，或点击重试。"
+                }
+            } else {
+                if (detail != null) {
+                    "有 $failedCount 段录音处理失败：$detail"
+                } else {
+                    "有 $failedCount 段录音处理失败，请检查接口配置后重试。"
+                }
+            }
         }
     }
 }

@@ -515,6 +515,14 @@ fun YorozuyaApp(
                                 }
                                 res.map { Unit }
                             },
+                            onRerunWithSubtitlesOnly = { rec, preset, provider ->
+                                container.analysisOrchestrator.analyzeRecord(
+                                    recordId = rec.id,
+                                    preset = preset,
+                                    providerOverride = provider,
+                                    skipUnreadyAudioChunks = true,
+                                ).map { Unit }
+                            },
                             onSendFollowUp = { rec, analysisId, question, provider ->
                                 container.analysisOrchestrator.sendFollowUp(
                                     recordId = rec.id,
