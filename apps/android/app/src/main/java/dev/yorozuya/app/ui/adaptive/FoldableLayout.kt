@@ -1,6 +1,12 @@
 package dev.yorozuya.app.ui.adaptive
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.captionBar
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -9,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.window.layout.FoldingFeature
@@ -64,4 +71,45 @@ fun rememberFoldablePosture(): FoldablePosture {
     }
 
     return posture
+}
+
+/**
+ * 计算容器顶部安全避让高度：
+ * - 全屏模式严格取系统上报的 systemBars / captionBar / displayCutout 最大值；
+ * - 自由小窗 / 多窗口模式下，部分 OEM 在 edge-to-edge 下不把顶部「•••」拖动手柄计入 statusBars 或 captionBar，
+ *   因此保底预留 >= 34.dp，防止顶部横向栏或按钮落进小窗拖动热区而无法滑动/点击。
+ */
+fun resolveEffectiveTopInsetDp(
+    reportedSystemTopDp: Dp,
+    reportedCaptionTopDp: Dp,
+    reportedCutoutTopDp: Dp,
+    isInMultiWindowMode: Boolean,
+    freeformMinTopDp: Dp = 34.dp,
+): Dp {
+    val systemTop = maxOf(reportedSystemTopDp, reportedCaptionTopDp, reportedCutoutTopDp)
+    return if (isInMultiWindowMode) maxOf(systemTop, freeformMinTopDp) else systemTop
+}
+
+private tailrec fun Context.findActivityOrNull(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivityOrNull()
+    else -> null
+}
+
+@Composable
+fun rememberEffectiveTopSafeInset(): Dp {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val isInMultiWindow = context.findActivityOrNull()?.isInMultiWindowMode == true
+
+    val sysTop = with(density) { WindowInsets.systemBars.getTop(density).toDp() }
+    val captionTop = with(density) { WindowInsets.captionBar.getTop(density).toDp() }
+    val cutoutTop = with(density) { WindowInsets.displayCutout.getTop(density).toDp() }
+
+    return resolveEffectiveTopInsetDp(
+        reportedSystemTopDp = sysTop,
+        reportedCaptionTopDp = captionTop,
+        reportedCutoutTopDp = cutoutTop,
+        isInMultiWindowMode = isInMultiWindow,
+    )
 }

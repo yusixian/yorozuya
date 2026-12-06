@@ -28,9 +28,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.outlined.CenterFocusWeak
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -67,6 +69,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.yorozuya.app.core.di.AppContainer
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.ui.components.YorozuyaCard
+import dev.yorozuya.app.ui.components.YorozuyaDialog
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaGhostIconButton
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
@@ -98,6 +101,10 @@ fun ScreenLensHubScreen(
     val defaultProvider = remember(providers) { providers.firstOrNull { it.isDefault } ?: providers.firstOrNull() }
 
     var editingModel by remember(config.fastModelOverride) { mutableStateOf(config.fastModelOverride) }
+    var showPermissionGuideDialog by remember { mutableStateOf(false) }
+
+    val hasCaptureChannel = runtime.accessibilityConnected || runtime.projectionActive
+    val isReadyToUse = runtime.canShowFloating && hasCaptureChannel
 
     // 每次返回前台即时刷新权限状态（例如刚从系统无障碍/悬浮窗设置回来）
     DisposableEffect(lifecycleOwner) {
@@ -303,18 +310,20 @@ fun ScreenLensHubScreen(
                             }
 
                             YorozuyaIvoryButton(
-                                text = if (runtime.floatingVisible) "收起悬浮球" else "显示悬浮球",
-                                icon = Icons.Outlined.AutoAwesome,
+                                text = when {
+                                    runtime.floatingVisible -> "收起悬浮球"
+                                    isReadyToUse -> "显示悬浮球"
+                                    else -> "查看权限开启步骤"
+                                },
+                                icon = if (isReadyToUse || runtime.floatingVisible) Icons.Outlined.AutoAwesome else Icons.AutoMirrored.Outlined.HelpOutline,
                                 pill = false,
                                 height = 42.dp,
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
-                                    if (runtime.floatingVisible) {
-                                        FloatingLensController.hide(context, keepNotification = false)
-                                    } else if (runtime.canShowFloating) {
-                                        FloatingLensController.show(context)
-                                    } else {
-                                        openAccessibilitySettings()
+                                    when {
+                                        runtime.floatingVisible -> FloatingLensController.hide(context, keepNotification = false)
+                                        isReadyToUse -> FloatingLensController.show(context)
+                                        else -> showPermissionGuideDialog = true
                                     }
                                 },
                             )
@@ -330,7 +339,7 @@ fun ScreenLensHubScreen(
                                     modifier = Modifier.size(13.dp),
                                 )
                                 Text(
-                                    text = "可从下拉快捷开关随时启停",
+                                    text = if (isReadyToUse) "可从下拉快捷开关随时启停" else "需先完成下方权限配置（约 30 秒）",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -339,82 +348,20 @@ fun ScreenLensHubScreen(
                         }
                     }
 
-                    // 三通道权限卡片
-                    val grantedCount = listOf(
-                        runtime.overlayPermissionGranted,
-                        runtime.accessibilityConnected,
-                        runtime.projectionActive,
-                    ).count { it }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        YorozuyaSectionLabel("权限与采集通道")
-                        Text(
-                            text = "$grantedCount / 3",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-
-                    YorozuyaCard(padding = 12.dp) {
-                        PermissionChannelRow(
-                            icon = Icons.Outlined.Layers,
-                            title = "悬浮窗",
-                            desc = "显示贴边浮球与译文卡片",
-                            badge = if (runtime.overlayPermissionGranted) "已开启" else "去开启",
-                            active = runtime.overlayPermissionGranted,
-                            onClick = { openOverlaySettings() },
-                        )
-                        HorizontalDivider(color = extColors.hairline)
-                        PermissionChannelRow(
-                            icon = Icons.Outlined.AccessibilityNew,
-                            title = "无障碍服务",
-                            desc = "直读文字，单帧截屏免反复授权",
-                            badge = if (runtime.accessibilityConnected) "已开启" else "去开启",
-                            active = runtime.accessibilityConnected,
-                            onClick = { openAccessibilitySettings() },
-                        )
-                        if (!runtime.accessibilityConnected && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            YorozuyaGhostButton(
-                                text = "侧载被拦截？去允许受限制设置",
-                                height = 30.dp,
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = { openAppDetailsForRestrictedSettings() },
-                            )
-                        }
-                        HorizontalDivider(color = extColors.hairline)
-                        PermissionChannelRow(
-                            icon = Icons.Outlined.Cast,
-                            title = "屏幕共享",
-                            desc = "支持单应用捕获，游戏与漫画零限频",
-                            badge = if (runtime.projectionActive) "停止共享" else "按需开启",
-                            active = runtime.projectionActive,
-                            onClick = {
-                                if (runtime.projectionActive) {
-                                    ScreenProjectionService.stop(context)
-                                } else {
-                                    ScreenCaptureProxyActivity.launch(context)
-                                }
-                            },
-                        )
-                    }
-
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = extColors.inputSurface,
-                        border = BorderStroke(1.dp, extColors.hairline),
-                    ) {
-                        Text(
-                            text = "日常优先走无障碍直读与单帧截屏；打游戏、连看漫画或遇反作弊风控时，可一键切到屏幕共享模式。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            lineHeight = 18.sp,
-                            modifier = Modifier.padding(11.dp),
-                        )
-                    }
+                    ScreenLensPermissionSection(
+                        runtime = runtime,
+                        onOpenOverlay = ::openOverlaySettings,
+                        onOpenAccessibility = ::openAccessibilitySettings,
+                        onOpenRestricted = ::openAppDetailsForRestrictedSettings,
+                        onOpenGuideDialog = { showPermissionGuideDialog = true },
+                        onToggleProjection = {
+                            if (runtime.projectionActive) {
+                                ScreenProjectionService.stop(context)
+                            } else {
+                                ScreenCaptureProxyActivity.launch(context)
+                            }
+                        },
+                    )
                 }
             }
 
@@ -616,16 +563,32 @@ fun ScreenLensHubScreen(
                         container = container,
                         config = config,
                         runtime = runtime,
+                        isReadyToUse = isReadyToUse,
                         defaultModel = defaultProvider?.defaultModel,
                         editingModel = editingModel,
                         onEditingModelChange = { editingModel = it },
                         onOpenOverlay = ::openOverlaySettings,
                         onOpenAccessibility = ::openAccessibilitySettings,
                         onOpenRestricted = ::openAppDetailsForRestrictedSettings,
+                        onOpenGuideDialog = { showPermissionGuideDialog = true },
                     )
                 }
             }
         }
+    }
+
+    if (showPermissionGuideDialog) {
+        ScreenLensPermissionGuideDialog(
+            runtime = runtime,
+            onOpenOverlay = { openOverlaySettings() },
+            onOpenAppInfo = { openAppDetailsForRestrictedSettings() },
+            onOpenAccessibility = { openAccessibilitySettings() },
+            onStartProjection = {
+                showPermissionGuideDialog = false
+                ScreenCaptureProxyActivity.launch(context)
+            },
+            onDismiss = { showPermissionGuideDialog = false },
+        )
     }
 }
 
@@ -634,12 +597,14 @@ private fun NarrowHubBody(
     container: AppContainer,
     config: ScreenLensConfig,
     runtime: ScreenLensRuntimeState,
+    isReadyToUse: Boolean,
     defaultModel: String?,
     editingModel: String,
     onEditingModelChange: (String) -> Unit,
     onOpenOverlay: () -> Unit,
     onOpenAccessibility: () -> Unit,
     onOpenRestricted: () -> Unit,
+    onOpenGuideDialog: () -> Unit,
 ) {
     val context = LocalContext.current
     val extColors = LocalYorozuyaColors.current
@@ -684,66 +649,39 @@ private fun NarrowHubBody(
                 }
             }
             YorozuyaIvoryButton(
-                text = if (runtime.floatingVisible) "收起悬浮球" else "显示悬浮球",
-                icon = Icons.Outlined.AutoAwesome,
+                text = when {
+                    runtime.floatingVisible -> "收起悬浮球"
+                    isReadyToUse -> "显示悬浮球"
+                    else -> "查看权限开启步骤"
+                },
+                icon = if (isReadyToUse || runtime.floatingVisible) Icons.Outlined.AutoAwesome else Icons.AutoMirrored.Outlined.HelpOutline,
                 pill = false,
                 height = 42.dp,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
-                    if (runtime.floatingVisible) {
-                        FloatingLensController.hide(context, keepNotification = false)
-                    } else if (runtime.canShowFloating) {
-                        FloatingLensController.show(context)
-                    } else {
-                        onOpenAccessibility()
+                    when {
+                        runtime.floatingVisible -> FloatingLensController.hide(context, keepNotification = false)
+                        isReadyToUse -> FloatingLensController.show(context)
+                        else -> onOpenGuideDialog()
                     }
                 },
             )
         }
 
-        YorozuyaSectionLabel("权限与采集通道")
-        YorozuyaCard(padding = 12.dp) {
-            PermissionChannelRow(
-                icon = Icons.Outlined.Layers,
-                title = "悬浮窗",
-                desc = "显示贴边浮球与译文卡片",
-                badge = if (runtime.overlayPermissionGranted) "已开启" else "去开启",
-                active = runtime.overlayPermissionGranted,
-                onClick = onOpenOverlay,
-            )
-            HorizontalDivider(color = extColors.hairline)
-            PermissionChannelRow(
-                icon = Icons.Outlined.AccessibilityNew,
-                title = "无障碍服务",
-                desc = "直读文字，单帧截屏免反复授权",
-                badge = if (runtime.accessibilityConnected) "已开启" else "去开启",
-                active = runtime.accessibilityConnected,
-                onClick = onOpenAccessibility,
-            )
-            if (!runtime.accessibilityConnected && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                YorozuyaGhostButton(
-                    text = "侧载被拦截？去允许受限制设置",
-                    height = 30.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = onOpenRestricted,
-                )
-            }
-            HorizontalDivider(color = extColors.hairline)
-            PermissionChannelRow(
-                icon = Icons.Outlined.Cast,
-                title = "屏幕共享",
-                desc = "支持单应用捕获，游戏与漫画零限频",
-                badge = if (runtime.projectionActive) "停止共享" else "按需开启",
-                active = runtime.projectionActive,
-                onClick = {
-                    if (runtime.projectionActive) {
-                        ScreenProjectionService.stop(context)
-                    } else {
-                        ScreenCaptureProxyActivity.launch(context)
-                    }
-                },
-            )
-        }
+        ScreenLensPermissionSection(
+            runtime = runtime,
+            onOpenOverlay = onOpenOverlay,
+            onOpenAccessibility = onOpenAccessibility,
+            onOpenRestricted = onOpenRestricted,
+            onOpenGuideDialog = onOpenGuideDialog,
+            onToggleProjection = {
+                if (runtime.projectionActive) {
+                    ScreenProjectionService.stop(context)
+                } else {
+                    ScreenCaptureProxyActivity.launch(context)
+                }
+            },
+        )
 
         YorozuyaSectionLabel("翻译策略与快速模型")
         YorozuyaCard(padding = 14.dp) {
@@ -1001,4 +939,307 @@ private fun LensSwitchRow(
 private fun nextQuickAction(current: LensQuickAction): LensQuickAction {
     val all = LensQuickAction.entries
     return all[(all.indexOf(current) + 1) % all.size]
+}
+
+/**
+ * 清晰分步的权限与采集通道卡片（宽屏与窄屏共用）：
+ * - 明确标清「必选 / 推荐 / 可选」关系；
+ * - 未开启无障碍时直接展示「怎么开（图文步骤）」与小米澎湃 OS 侧载放行直达入口。
+ */
+@Composable
+private fun ScreenLensPermissionSection(
+    runtime: ScreenLensRuntimeState,
+    onOpenOverlay: () -> Unit,
+    onOpenAccessibility: () -> Unit,
+    onOpenRestricted: () -> Unit,
+    onOpenGuideDialog: () -> Unit,
+    onToggleProjection: () -> Unit,
+) {
+    val extColors = LocalYorozuyaColors.current
+    val readyCapture = runtime.accessibilityConnected || runtime.projectionActive
+    val allCoreReady = runtime.canShowFloating && readyCapture
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        YorozuyaSectionLabel("权限配置（开好即可用）")
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .clickable(onClick = onOpenGuideDialog)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
+                contentDescription = null,
+                tint = extColors.brandWarm,
+                modifier = Modifier.size(13.dp),
+            )
+            Text(
+                text = "开启步骤",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = extColors.brandWarm,
+            )
+        }
+    }
+
+    if (!allCoreReady) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpenGuideDialog),
+            shape = RoundedCornerShape(12.dp),
+            color = extColors.brandWarm.copy(alpha = 0.10f),
+            border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.30f)),
+        ) {
+            Column(
+                modifier = Modifier.padding(11.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "只需 2 步：开启「悬浮窗」+「无障碍服务」（或屏幕共享）",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "小米澎湃 OS 若提示受限：先去「应用信息 → 权限管理 → 右上角 ⋮ → 允许应用获取权限」，再开无障碍第一行即可。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 16.sp,
+                )
+            }
+        }
+    }
+
+    YorozuyaCard(padding = 12.dp) {
+        PermissionChannelRow(
+            icon = Icons.Outlined.Layers,
+            title = "1. 悬浮窗（必选）",
+            desc = "用于显示贴边暖琥珀耳标与译文浮卡",
+            badge = if (runtime.overlayPermissionGranted) "已开启" else "去开启",
+            active = runtime.overlayPermissionGranted,
+            onClick = onOpenOverlay,
+        )
+        HorizontalDivider(color = extColors.hairline)
+        PermissionChannelRow(
+            icon = Icons.Outlined.AccessibilityNew,
+            title = "2. 无障碍服务（推荐）",
+            desc = "进入「已下载的应用 → 万事屋 · 屏幕翻译」，只开第一行启用开关（下方快捷方式不用开）",
+            badge = if (runtime.accessibilityConnected) "已开启" else "去开启",
+            active = runtime.accessibilityConnected,
+            onClick = onOpenAccessibility,
+        )
+        if (!runtime.accessibilityConnected && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                YorozuyaGhostButton(
+                    text = "解除侧载限制",
+                    height = 30.dp,
+                    modifier = Modifier.weight(1.1f),
+                    onClick = onOpenRestricted,
+                )
+                YorozuyaGhostButton(
+                    text = "看步骤",
+                    height = 30.dp,
+                    modifier = Modifier.weight(0.75f),
+                    onClick = onOpenGuideDialog,
+                )
+            }
+        }
+        HorizontalDivider(color = extColors.hairline)
+        PermissionChannelRow(
+            icon = Icons.Outlined.Cast,
+            title = "3. 屏幕共享（可选）",
+            desc = "可跳过；不想开无障碍，或玩游戏/看漫画需要零限频截屏时再开启",
+            badge = if (runtime.projectionActive) "停止共享" else "按需开启",
+            active = runtime.projectionActive,
+            onClick = onToggleProjection,
+        )
+    }
+}
+
+/**
+ * 手把手权限开启弹窗（精确适配小米澎湃 OS 与原生 Android 侧载放行路径）。
+ */
+@Composable
+private fun ScreenLensPermissionGuideDialog(
+    runtime: ScreenLensRuntimeState,
+    onOpenOverlay: () -> Unit,
+    onOpenAppInfo: () -> Unit,
+    onOpenAccessibility: () -> Unit,
+    onStartProjection: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val extColors = LocalYorozuyaColors.current
+
+    YorozuyaDialog(
+        title = "屏幕翻译 · 权限开启步骤",
+        subtitle = "只需开启「悬浮窗」和「无障碍服务」两项即可日常使用",
+        onDismissRequest = onDismiss,
+        scrollableBody = true,
+        actions = {
+            YorozuyaGhostButton(
+                text = "我知道了",
+                onClick = onDismiss,
+            )
+            if (!runtime.overlayPermissionGranted) {
+                YorozuyaIvoryButton(
+                    text = "去开悬浮窗",
+                    onClick = onOpenOverlay,
+                )
+            } else if (!runtime.accessibilityConnected) {
+                YorozuyaIvoryButton(
+                    text = "去开无障碍",
+                    onClick = onOpenAccessibility,
+                )
+            }
+        },
+    ) {
+        GuideStepCard(
+            stepNumber = "1",
+            title = "允许显示悬浮窗（必选）",
+            done = runtime.overlayPermissionGranted,
+            lines = listOf(
+                "用于在屏幕边缘贴靠半隐耳标与弹出译文卡片。",
+            ),
+            actionText = if (runtime.overlayPermissionGranted) null else "打开悬浮窗设置",
+            onAction = onOpenOverlay,
+        )
+
+        GuideStepCard(
+            stepNumber = "2",
+            title = "如果无障碍开关是灰的，先解除侧载限制（仅需 1 次）",
+            done = runtime.accessibilityConnected,
+            lines = listOf(
+                "小米 / 澎湃 OS：点下方「打开应用信息」→ 进入「权限管理」→ 点右上角「⋮」→ 选择「允许应用获取权限」。",
+                "原生 / 其他安卓：点「打开应用信息」→ 点右上角「⋮」→ 选择「允许受限制的设置」。",
+            ),
+            actionText = if (runtime.accessibilityConnected) null else "打开应用信息",
+            onAction = onOpenAppInfo,
+        )
+
+        GuideStepCard(
+            stepNumber = "3",
+            title = "开启无障碍「万事屋 · 屏幕翻译」（推荐）",
+            done = runtime.accessibilityConnected,
+            lines = listOf(
+                "进入系统「无障碍 → 已下载的应用 → 万事屋 · 屏幕翻译」。",
+                "只需打开第一行「启用“万事屋 · 屏幕翻译”」，下方的「快捷方式」保持关闭即可。",
+            ),
+            actionText = if (runtime.accessibilityConnected) null else "打开无障碍设置",
+            onAction = onOpenAccessibility,
+        )
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            color = extColors.recessedSurface,
+            border = BorderStroke(1.dp, extColors.hairline),
+        ) {
+            Column(
+                modifier = Modifier.padding(11.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "不想开无障碍？也可以直接用「屏幕共享」模式",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "只需允许悬浮窗，再点下方按钮选择「共享单个应用」或「整个屏幕」，即可直接圈选和翻译，打日服游戏或避开风控更省心。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 16.sp,
+                )
+                YorozuyaGhostButton(
+                    text = "改用屏幕共享模式",
+                    height = 32.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onStartProjection,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuideStepCard(
+    stepNumber: String,
+    title: String,
+    done: Boolean,
+    lines: List<String>,
+    actionText: String?,
+    onAction: () -> Unit,
+) {
+    val extColors = LocalYorozuyaColors.current
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = extColors.recessedSurface,
+        border = BorderStroke(
+            1.dp,
+            if (done) extColors.success.copy(alpha = 0.35f) else extColors.hairline,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(11.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (done) {
+                    Icon(
+                        imageVector = Icons.Outlined.CheckCircle,
+                        contentDescription = null,
+                        tint = extColors.success,
+                        modifier = Modifier.size(18.dp),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(extColors.brandWarm.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stepNumber,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = extColors.brandWarm,
+                        )
+                    }
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            lines.forEach { line ->
+                Text(
+                    text = line,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 17.sp,
+                )
+            }
+            if (actionText != null) {
+                YorozuyaGhostButton(
+                    text = actionText,
+                    height = 30.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onAction,
+                )
+            }
+        }
+    }
 }
