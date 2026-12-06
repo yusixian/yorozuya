@@ -1,0 +1,22 @@
+name: 功能建议
+description: 提出新的在日生活场景、交互改进或自托管能力建议
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景 / 痛点
+      description: 你在什么具体场景下遇到了不便？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望方案
+      description: 你希望 Yorozuya 怎样解决这个问题？
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充参考（可选）
