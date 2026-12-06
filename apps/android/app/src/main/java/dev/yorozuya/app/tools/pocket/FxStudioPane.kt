@@ -27,7 +27,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.CircularProgressIndicator
@@ -100,6 +104,7 @@ internal fun FxStudioPane(
     providers: List<ProviderProfile>,
     modelCatalog: ProviderModelCatalog,
     onSetManualLock: (enabled: Boolean, jpyToCnyRate: Double?) -> Unit,
+    onSaveFxDataSources: (spotSourceId: String, historySourceId: String) -> Unit,
     onSaveFxAiModel: (providerId: String, modelOverride: String) -> Unit,
     onStreamAdvisor: suspend (
         providerIdOverride: String,
@@ -115,15 +120,22 @@ internal fun FxStudioPane(
     val scope = rememberCoroutineScope()
     val snapshot by fxRateRepository.snapshotFlow.collectAsState(initial = FxMarketSnapshot())
 
+    val spotSourcePref = remember(config.fxSpotSource) { FxSpotSourcePreference.fromId(config.fxSpotSource) }
+    val historySourcePref = remember(config.fxHistorySource) { FxHistorySourcePreference.fromId(config.fxHistorySource) }
+
     var activeTab by remember { mutableStateOf(FxStudioTab.CALC) }
     var activeCurrency by remember { mutableStateOf(FxCurrency.JPY) }
     var inputText by remember { mutableStateOf("5800") }
     var selectedPair by remember { mutableStateOf(FxPair.JPY_100_CNY) }
-    var selectedRange by remember { mutableStateOf(FxRange.M3) }
+    var trendWindow by remember { mutableStateOf<FxTrendWindow>(FxTrendWindow.Rolling(FxRange.M3)) }
+    var showAnnualView by remember { mutableStateOf(false) }
+    var yoyOverlay by remember { mutableStateOf(false) }
     var syncing by remember { mutableStateOf(false) }
+    var loadingHistory by remember { mutableStateOf(false) }
     var syncError by remember { mutableStateOf<String?>(null) }
 
     var showLockDialog by remember { mutableStateOf(false) }
+    var showTimeRangeDialog by remember { mutableStateOf(false) }
     var showModelPicker by remember { mutableStateOf(false) }
 
     // AI 顾问独立多轮上下文（工具生命周期内保持）
@@ -132,12 +144,20 @@ internal fun FxStudioPane(
     var advisorStreaming by remember { mutableStateOf(false) }
     var showContextPreview by remember { mutableStateOf(false) }
 
-    fun triggerSync(force: Boolean) {
+    fun triggerSync(
+        force: Boolean,
+        spotOverride: FxSpotSourcePreference = spotSourcePref,
+        historyOverride: FxHistorySourcePreference = historySourcePref,
+    ) {
         if (syncing) return
         syncing = true
         syncError = null
         scope.launch {
-            val res = fxRateRepository.refreshIfStale(force = force)
+            val res = fxRateRepository.refreshIfStale(
+                force = force,
+                spotSource = spotOverride,
+                historySource = historyOverride,
+            )
             syncing = false
             res.onSuccess { snap ->
                 if (force) {
@@ -150,15 +170,47 @@ internal fun FxStudioPane(
             }.onFailure { err ->
                 syncError = err.message ?: "网络不可用"
                 if (force) {
-                    Toast.makeText(context, "刷新失败，已沿用本地缓存", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "刷新失败：${err.message ?: "已沿用本地缓存"}", Toast.LENGTH_SHORT).show()
                 }
             }
         }
     }
 
-    // 进入即按 TTL（盘中 15m / 历史 6h）自动静默校准，告别手动点刷
+    // 进入即按 TTL（盘中 15m / 历史 6h）自动静默校准
     LaunchedEffect(Unit) {
         triggerSync(force = false)
+    }
+
+    // 当用户切换到多年周期、历史年份或「按年」视图时，按需补齐历史并持久化缓存
+    val currentYear = remember { FxMarketEngine.currentUtcYear() }
+    LaunchedEffect(trendWindow, showAnnualView, yoyOverlay, historySourcePref, snapshot.historyEarliestYear, snapshot.historySourceId) {
+        val baseRequiredYear = if (showAnnualView) {
+            FxMarketEngine.EARLIEST_HISTORY_YEAR
+        } else {
+            val wYear = trendWindow.requiredStartYear(currentYear)
+            if (yoyOverlay && trendWindow is FxTrendWindow.Rolling && (trendWindow as FxTrendWindow.Rolling).range == FxRange.Y1) {
+                minOf(wYear, currentYear - 2)
+            } else {
+                wYear
+            }
+        }
+        val needsMoreHistory = baseRequiredYear < currentYear - 1 ||
+            (trendWindow is FxTrendWindow.CalendarYear && (trendWindow as FxTrendWindow.CalendarYear).year < currentYear) ||
+            showAnnualView
+        val alreadyCovered = snapshot.historySourceId == historySourcePref.id &&
+            snapshot.history.size >= 20 &&
+            snapshot.resolvedEarliestYear in FxMarketEngine.EARLIEST_HISTORY_YEAR..baseRequiredYear
+        if (needsMoreHistory && !alreadyCovered && !loadingHistory) {
+            loadingHistory = true
+            val res = fxRateRepository.ensureHistoryCoverage(
+                requiredStartYear = baseRequiredYear,
+                historySource = historySourcePref,
+            )
+            loadingHistory = false
+            res.onFailure { err ->
+                syncError = err.message ?: "历史拉取失败"
+            }
+        }
     }
 
     val (jpyToCny, usdToJpy, usdToCny) = remember(
@@ -373,13 +425,24 @@ internal fun FxStudioPane(
             FxStudioTab.TREND -> FxTrendTab(
                 snapshot = snapshot,
                 selectedPair = selectedPair,
-                selectedRange = selectedRange,
+                trendWindow = trendWindow,
+                showAnnualView = showAnnualView,
+                yoyOverlay = yoyOverlay,
+                currentYear = currentYear,
+                historySource = historySourcePref,
                 jpy100ToCny = jpyToCny * 100.0,
                 usdToJpy = usdToJpy,
                 usdToCny = usdToCny,
-                syncing = syncing,
+                syncing = syncing || loadingHistory,
                 onSelectPair = { selectedPair = it },
-                onSelectRange = { selectedRange = it },
+                onSelectWindow = { nextWin ->
+                    trendWindow = nextWin
+                    showAnnualView = false
+                },
+                onToggleAnnualView = { showAnnualView = it },
+                onToggleYoyOverlay = { yoyOverlay = !yoyOverlay },
+                onOpenTimePicker = { showTimeRangeDialog = true },
+                onOpenSourcePicker = { showLockDialog = true },
                 onRetrySync = { triggerSync(force = true) },
                 modifier = Modifier.weight(1f),
             )
@@ -458,10 +521,12 @@ internal fun FxStudioPane(
             jpyToCny * 100.0
         }
         var draft100 by remember(current100) { mutableStateOf(String.format(Locale.US, "%.3f", current100)) }
+        var draftSpotSource by remember(spotSourcePref) { mutableStateOf(spotSourcePref) }
+        var draftHistorySource by remember(historySourcePref) { mutableStateOf(historySourcePref) }
 
         YorozuyaDialog(
-            title = "汇率校准与手动锁汇",
-            subtitle = "默认采用混合双源自动同步（盘中即期 15 分钟静默校准 + ECB 1 年官方历史）。如需按固定换汇成本记账，可在此手动锁定。",
+            title = "数据源与汇率校准",
+            subtitle = "可随时切换现价与历史数据源进行交叉核对；如需固定换汇成本记账，也可手动锁定。",
             onDismissRequest = { showLockDialog = false },
             actions = {
                 if (config.fxManualLockEnabled) {
@@ -470,8 +535,9 @@ internal fun FxStudioPane(
                         height = 34.dp,
                         onClick = {
                             onSetManualLock(false, null)
+                            onSaveFxDataSources(draftSpotSource.id, draftHistorySource.id)
                             showLockDialog = false
-                            triggerSync(force = false)
+                            triggerSync(force = true, spotOverride = draftSpotSource, historyOverride = draftHistorySource)
                         },
                     )
                 } else {
@@ -481,12 +547,13 @@ internal fun FxStudioPane(
                         onClick = { showLockDialog = false },
                     )
                 }
-                YorozuyaIvoryButton(
-                    text = "锁定该汇率",
+                YorozuyaGhostButton(
+                    text = "锁定汇率",
                     height = 34.dp,
                     onClick = {
                         val v100 = draft100.trim().toDoubleOrNull()
                         if (v100 != null && v100 in 1.5..12.0) {
+                            onSaveFxDataSources(draftSpotSource.id, draftHistorySource.id)
                             onSetManualLock(true, v100 / 100.0)
                             showLockDialog = false
                             Toast.makeText(context, String.format(Locale.US, "已锁定 100¥ = %.3f 元", v100), Toast.LENGTH_SHORT).show()
@@ -495,16 +562,145 @@ internal fun FxStudioPane(
                         }
                     },
                 )
+                YorozuyaIvoryButton(
+                    text = "应用来源",
+                    height = 34.dp,
+                    onClick = {
+                        val changed = draftSpotSource != spotSourcePref || draftHistorySource != historySourcePref
+                        onSaveFxDataSources(draftSpotSource.id, draftHistorySource.id)
+                        showLockDialog = false
+                        if (changed) {
+                            triggerSync(force = true, spotOverride = draftSpotSource, historyOverride = draftHistorySource)
+                        }
+                    },
+                )
             },
         ) {
-            YorozuyaLabeledField(
-                label = "100 日元等于多少人民币（例：4.200）",
-                value = draft100,
-                onValueChange = { draft100 = it },
-                placeholder = "4.200",
-                singleLine = true,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // 现价数据源选择
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "现价来源",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        FxSpotSourcePreference.entries.forEach { src ->
+                            val selected = draftSpotSource == src
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(32.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (selected) extColors.brandWarm.copy(alpha = 0.14f) else extColors.recessedSurface)
+                                    .border(
+                                        1.dp,
+                                        if (selected) extColors.brandWarm.copy(alpha = 0.42f) else extColors.hairline,
+                                        RoundedCornerShape(9.dp),
+                                    )
+                                    .yorozuyaClickable(pressedScale = 0.95f, haptic = true) { draftSpotSource = src },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = src.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 10.5.sp,
+                                    ),
+                                    color = if (selected) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = draftSpotSource.brief,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    )
+                }
+
+                // 历史曲线数据源选择
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "历史曲线来源",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        FxHistorySourcePreference.entries.forEach { src ->
+                            val selected = draftHistorySource == src
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (selected) extColors.brandWarm.copy(alpha = 0.14f) else extColors.recessedSurface)
+                                    .border(
+                                        1.dp,
+                                        if (selected) extColors.brandWarm.copy(alpha = 0.42f) else extColors.hairline,
+                                        RoundedCornerShape(9.dp),
+                                    )
+                                    .yorozuyaClickable(pressedScale = 0.95f, haptic = true) { draftHistorySource = src },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = src.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    ),
+                                    color = if (selected) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = draftHistorySource.brief,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    )
+                }
+
+                HorizontalDivider(color = extColors.hairline)
+
+                YorozuyaLabeledField(
+                    label = "手动锁汇：100 日元 = 人民币（例：4.200）",
+                    value = draft100,
+                    onValueChange = { draft100 = it },
+                    placeholder = "4.200",
+                    singleLine = true,
+                )
+            }
         }
+    }
+
+    if (showTimeRangeDialog) {
+        FxTimeRangeDialog(
+            currentYear = currentYear,
+            initialWindow = trendWindow,
+            initialYoyOverlay = yoyOverlay,
+            onDismiss = { showTimeRangeDialog = false },
+            onApply = { nextWindow, nextYoy ->
+                trendWindow = nextWindow
+                yoyOverlay = nextYoy
+                showAnnualView = false
+                showTimeRangeDialog = false
+            },
+            onReset = {
+                trendWindow = FxTrendWindow.Rolling(FxRange.Y1)
+                yoyOverlay = false
+                showAnnualView = false
+                showTimeRangeDialog = false
+            },
+        )
     }
 
     if (showModelPicker) {
@@ -789,39 +985,72 @@ private fun FxQuickConvertTab(
 private fun FxTrendTab(
     snapshot: FxMarketSnapshot,
     selectedPair: FxPair,
-    selectedRange: FxRange,
+    trendWindow: FxTrendWindow,
+    showAnnualView: Boolean,
+    yoyOverlay: Boolean,
+    currentYear: Int,
+    historySource: FxHistorySourcePreference,
     jpy100ToCny: Double,
     usdToJpy: Double,
     usdToCny: Double,
     syncing: Boolean,
     onSelectPair: (FxPair) -> Unit,
-    onSelectRange: (FxRange) -> Unit,
+    onSelectWindow: (FxTrendWindow) -> Unit,
+    onToggleAnnualView: (Boolean) -> Unit,
+    onToggleYoyOverlay: () -> Unit,
+    onOpenTimePicker: () -> Unit,
+    onOpenSourcePicker: () -> Unit,
     onRetrySync: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val extColors = LocalYorozuyaColors.current
+    val compareColor = Color(0xFF7CA5C8)
     val liveForPair = when (selectedPair) {
         FxPair.JPY_100_CNY -> jpy100ToCny
         FxPair.USD_JPY -> usdToJpy
         FxPair.USD_CNY -> usdToCny
     }
-    val summary = remember(snapshot.history, selectedPair, selectedRange, liveForPair) {
-        FxMarketEngine.summarizeRange(
+    val summary = remember(snapshot.history, selectedPair, trendWindow, liveForPair, yoyOverlay) {
+        FxMarketEngine.summarizeWindow(
             history = snapshot.history,
             pair = selectedPair,
-            range = selectedRange,
+            window = trendWindow,
             liveOverride = liveForPair.takeIf { it > 0.0 },
+            includeCompareOverlay = yoyOverlay,
         )
     }
+    val annualStats = remember(snapshot.history, selectedPair) {
+        FxMarketEngine.summarizeAnnualStats(snapshot.history, selectedPair)
+    }
 
-    var scrubbedIndex by remember(selectedPair, selectedRange, snapshot.history.size) {
+    var scrubbedIndex by remember(selectedPair, trendWindow, snapshot.history.size) {
         mutableStateOf<Int?>(null)
     }
+
+    val canStepPrev = when (trendWindow) {
+        is FxTrendWindow.Rolling -> true
+        is FxTrendWindow.CalendarYear -> trendWindow.year > FxMarketEngine.EARLIEST_HISTORY_YEAR
+        is FxTrendWindow.CustomYears -> trendWindow.normalizedStart > FxMarketEngine.EARLIEST_HISTORY_YEAR
+    }
+    val canStepNext = when (trendWindow) {
+        is FxTrendWindow.Rolling -> false
+        is FxTrendWindow.CalendarYear -> trendWindow.year < currentYear
+        is FxTrendWindow.CustomYears -> trendWindow.normalizedEnd < currentYear
+    }
+    val yoySupported = !showAnnualView && (
+        trendWindow is FxTrendWindow.CalendarYear ||
+            (trendWindow is FxTrendWindow.Rolling && trendWindow.range == FxRange.Y1)
+        )
+    val yoyChipLabel = when (trendWindow) {
+        is FxTrendWindow.CalendarYear -> if (trendWindow.year == currentYear) (currentYear - 1).toString() else currentYear.toString()
+        else -> (currentYear - 1).toString()
+    }
+    val showBackToToday = trendWindow !is FxTrendWindow.Rolling
 
     Column(
         modifier = modifier,
     ) {
-        // 固定顶置无框下划线三币对切换条，避免滚动时被裁切半行
+        // 固定顶置无框下划线三币对切换条
         Row(
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -877,273 +1106,920 @@ private fun FxTrendTab(
                 .padding(top = 12.dp, bottom = 6.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-
-        // 主汇价大字 + 涨跌幅 / 手势查点实时读数
-        val activePoint = scrubbedIndex?.let { idx -> summary?.points?.getOrNull(idx) }
-        val heroVal = activePoint?.value ?: summary?.current ?: liveForPair
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            Column {
-                Text(
-                    text = if (activePoint != null) "${selectedPair.fullLabel} · ${activePoint.date}" else selectedPair.fullLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(
-                        text = FxMarketEngine.formatRate(heroVal, selectedPair.decimals),
-                        style = MaterialTheme.typography.headlineLarge.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 32.sp,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = selectedPair.unit,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 5.dp),
-                    )
-                }
+            // 主汇价大字 + 极简涨跌幅 / 手势查点读数
+            val activePoint = scrubbedIndex?.let { idx -> summary?.points?.getOrNull(idx) }
+            val activeComparePoint = if (scrubbedIndex != null && summary != null && summary.comparePoints.isNotEmpty() && summary.points.size > 1) {
+                val frac = scrubbedIndex!!.toFloat() / summary.points.lastIndex.coerceAtLeast(1)
+                val cmpIdx = (frac * summary.comparePoints.lastIndex).roundToInt().coerceIn(0, summary.comparePoints.lastIndex)
+                summary.comparePoints.getOrNull(cmpIdx)
+            } else {
+                null
             }
-            if (summary != null) {
-                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    val deltaPct = if (activePoint != null && activePoint.value > 0.0) {
-                        ((summary.current - activePoint.value) / activePoint.value) * 100.0
-                    } else {
-                        summary.changePct
-                    }
-                    val deltaLabel = if (activePoint != null) {
-                        String.format(Locale.US, "较当日 %+.2f%%", deltaPct)
-                    } else {
-                        String.format(Locale.US, "%+.1f%%（%s）", deltaPct, selectedRange.longLabel)
-                    }
+            val heroVal = activePoint?.value ?: summary?.current ?: liveForPair
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Column {
                     Text(
-                        text = deltaLabel,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = if (deltaPct <= 0.0) extColors.success else MaterialTheme.colorScheme.error,
-                    )
-                    Text(
-                        text = summary.positionHint,
+                        text = if (activePoint != null) "${selectedPair.fullLabel} · ${activePoint.date}" else selectedPair.fullLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(
+                            text = FxMarketEngine.formatRate(heroVal, selectedPair.decimals),
+                            style = MaterialTheme.typography.headlineLarge.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 32.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = selectedPair.unit,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 5.dp),
+                        )
+                    }
+                }
+                if (summary != null) {
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        val deltaPct = if (activePoint != null && activePoint.value > 0.0) {
+                            ((summary.latestSpot - activePoint.value) / activePoint.value) * 100.0
+                        } else {
+                            summary.changePct
+                        }
+                        val deltaLabel = if (activePoint != null) {
+                            String.format(Locale.US, "较现价 %+.2f%%", deltaPct)
+                        } else {
+                            String.format(Locale.US, "%+.1f%% (%s)", deltaPct, summary.windowLabel)
+                        }
+                        Text(
+                            text = deltaLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = if (deltaPct <= 0.0) extColors.success else MaterialTheme.colorScheme.error,
+                        )
+                        val subHint = if (activeComparePoint != null && summary.compareLabel.isNotBlank()) {
+                            String.format(
+                                Locale.US,
+                                "%s %s",
+                                summary.compareLabel,
+                                FxMarketEngine.formatRate(activeComparePoint.value, selectedPair.decimals),
+                            )
+                        } else {
+                            summary.positionHint
+                        }
+                        Text(
+                            text = subHint,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = if (summary.isHistorical || activeComparePoint != null) FontFamily.Monospace else FontFamily.Default,
+                            ),
+                            color = if (activeComparePoint != null) compareColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
-        }
 
-        // 留白通栏曲线舞台（含安全内边距与触摸拖动查点）
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, extColors.hairline, RoundedCornerShape(16.dp))
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (summary == null || summary.points.size < 2) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(176.dp),
-                    contentAlignment = Alignment.Center,
+            // 精简方案 B 曲线舞台（顶部时间锚点步进 + 同比开关 + 曲线/按年视图 + 周期栏）
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, extColors.hairline, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                // 顶部时间锚点条：◀ [ 2025 ▾ ] ▶ ｜ [ -- 2026 ] [ 今天 ] [ 曲线/按年 ]
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(extColors.recessedSurface)
+                            .border(1.dp, extColors.hairline, RoundedCornerShape(9.dp))
+                            .padding(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        if (syncing) {
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .yorozuyaClickable(enabled = canStepPrev, pressedScale = 0.9f, haptic = true) {
+                                    when (trendWindow) {
+                                        is FxTrendWindow.Rolling -> onSelectWindow(FxTrendWindow.CalendarYear(currentYear - 1))
+                                        is FxTrendWindow.CalendarYear -> onSelectWindow(
+                                            FxTrendWindow.CalendarYear((trendWindow.year - 1).coerceAtLeast(FxMarketEngine.EARLIEST_HISTORY_YEAR)),
+                                        )
+                                        is FxTrendWindow.CustomYears -> onSelectWindow(
+                                            FxTrendWindow.CustomYears(
+                                                (trendWindow.normalizedStart - 1).coerceAtLeast(FxMarketEngine.EARLIEST_HISTORY_YEAR),
+                                                (trendWindow.normalizedEnd - 1).coerceAtLeast(FxMarketEngine.EARLIEST_HISTORY_YEAR),
+                                            ),
+                                        )
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Outlined.ChevronLeft,
+                                contentDescription = "上一年",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (canStepPrev) 1f else 0.3f),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .height(26.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(extColors.brandWarm.copy(alpha = 0.13f))
+                                .yorozuyaClickable(pressedScale = 0.95f, haptic = true) { onOpenTimePicker() }
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = trendWindow.anchorLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = extColors.brandWarm,
+                                maxLines = 1,
+                            )
+                            Icon(
+                                Icons.Outlined.ExpandMore,
+                                contentDescription = "选择年份或区间",
+                                tint = extColors.brandWarm,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .yorozuyaClickable(enabled = canStepNext, pressedScale = 0.9f, haptic = true) {
+                                    when (trendWindow) {
+                                        is FxTrendWindow.Rolling -> Unit
+                                        is FxTrendWindow.CalendarYear -> onSelectWindow(
+                                            FxTrendWindow.CalendarYear((trendWindow.year + 1).coerceAtMost(currentYear)),
+                                        )
+                                        is FxTrendWindow.CustomYears -> onSelectWindow(
+                                            FxTrendWindow.CustomYears(
+                                                (trendWindow.normalizedStart + 1).coerceAtMost(currentYear),
+                                                (trendWindow.normalizedEnd + 1).coerceAtMost(currentYear),
+                                            ),
+                                        )
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Outlined.ChevronRight,
+                                contentDescription = "下一年",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (canStepNext) 1f else 0.3f),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (yoySupported) {
+                            Row(
+                                modifier = Modifier
+                                    .height(28.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (yoyOverlay) compareColor.copy(alpha = 0.14f) else extColors.recessedSurface)
+                                    .border(
+                                        1.dp,
+                                        if (yoyOverlay) compareColor.copy(alpha = 0.40f) else extColors.hairline,
+                                        RoundedCornerShape(8.dp),
+                                    )
+                                    .yorozuyaClickable(pressedScale = 0.94f, haptic = true) { onToggleYoyOverlay() }
+                                    .padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(9.dp)
+                                        .height(2.dp)
+                                        .background(if (yoyOverlay) compareColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)),
+                                )
+                                Text(
+                                    text = yoyChipLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = if (yoyOverlay) compareColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (showBackToToday) {
+                            Box(
+                                modifier = Modifier
+                                    .height(28.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(extColors.recessedSurface)
+                                    .border(1.dp, extColors.hairline, RoundedCornerShape(8.dp))
+                                    .yorozuyaClickable(pressedScale = 0.94f, haptic = true) {
+                                        onSelectWindow(FxTrendWindow.Rolling(FxRange.Y1))
+                                    }
+                                    .padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "今天",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (showAnnualView) extColors.brandWarm.copy(alpha = 0.14f) else extColors.recessedSurface)
+                                .border(
+                                    1.dp,
+                                    if (showAnnualView) extColors.brandWarm.copy(alpha = 0.40f) else extColors.hairline,
+                                    RoundedCornerShape(8.dp),
+                                )
+                                .yorozuyaClickable(pressedScale = 0.94f, haptic = true) { onToggleAnnualView(!showAnnualView) }
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (showAnnualView) "曲线" else "按年",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (showAnnualView) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                // 曲线舞台 / 按年总览舞台
+                if (showAnnualView) {
+                    if (annualStats.isEmpty() || (syncing && annualStats.size <= 2)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(190.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(22.dp),
                                 strokeWidth = 2.dp,
                                 color = extColors.brandWarm,
                             )
-                            Text(
-                                text = "正在从欧洲央行 (ECB) 拉取近 1 年历史曲线...",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        } else {
-                            Text(
-                                text = "暂无历史曲线缓存，联网后自动拉取 1M–1Y 数据",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            YorozuyaGhostButton(
-                                text = "立即拉取",
-                                icon = Icons.Outlined.Refresh,
-                                height = 32.dp,
-                                onClick = onRetrySync,
+                        }
+                    } else {
+                        FxAnnualOverviewList(
+                            stats = annualStats,
+                            pair = selectedPair,
+                            activeYear = (trendWindow as? FxTrendWindow.CalendarYear)?.year,
+                            onSelectYear = { year ->
+                                onSelectWindow(FxTrendWindow.CalendarYear(year))
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(198.dp),
+                        )
+                    }
+                } else if (summary == null || summary.points.size < 2) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(186.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (syncing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    strokeWidth = 2.dp,
+                                    color = extColors.brandWarm,
+                                )
+                            } else {
+                                Text(
+                                    text = "暂无该时段数据",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                YorozuyaGhostButton(
+                                    text = "立即拉取",
+                                    icon = Icons.Outlined.Refresh,
+                                    height = 32.dp,
+                                    onClick = onRetrySync,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        FxInteractiveLineChart(
+                            summary = summary,
+                            compareColor = compareColor,
+                            scrubbedIndex = scrubbedIndex,
+                            onScrubChange = { scrubbedIndex = it },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(190.dp),
+                        )
+                        if (syncing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                                    .size(14.dp),
+                                strokeWidth = 1.6.dp,
+                                color = extColors.brandWarm,
                             )
                         }
                     }
-                }
-            } else {
-                FxInteractiveLineChart(
-                    summary = summary,
-                    scrubbedIndex = scrubbedIndex,
-                    onScrubChange = { scrubbedIndex = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(180.dp),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = summary.points.first().date,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                    )
-                    Text(
-                        text = "滑动曲线查看任意日期",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                    )
-                    Text(
-                        text = summary.points.last().date,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                    )
-                }
-            }
-
-            HorizontalDivider(color = extColors.hairline)
-
-            // 1月 / 3月 / 6月 / 1年 切换行
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                FxRange.entries.forEach { range ->
-                    val on = range == selectedRange
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(30.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
-                            .yorozuyaClickable(pressedScale = 0.94f, haptic = true) { onSelectRange(range) },
-                        contentAlignment = Alignment.Center,
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = range.label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
-                            ),
-                            color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = summary.points.first().date,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        )
+                        Text(
+                            text = summary.points.last().date,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = extColors.hairline)
+
+                // 1月 / 3月 / 6月 / 1年 / 3年 / 5年 / 10年 / 全部 + 纯图标日历按钮
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        FxRange.entries.forEach { range ->
+                            val on = !showAnnualView && trendWindow is FxTrendWindow.Rolling && trendWindow.range == range
+                            Box(
+                                modifier = Modifier
+                                    .height(30.dp)
+                                    .widthIn(min = 38.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                    .yorozuyaClickable(pressedScale = 0.94f, haptic = true) {
+                                        onSelectWindow(FxTrendWindow.Rolling(range))
+                                    }
+                                    .padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = range.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                                    ),
+                                    color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(extColors.brandWarm.copy(alpha = 0.13f))
+                            .border(1.dp, extColors.brandWarm.copy(alpha = 0.36f), RoundedCornerShape(8.dp))
+                            .yorozuyaClickable(pressedScale = 0.92f, haptic = true) { onOpenTimePicker() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Outlined.CalendarMonth,
+                            contentDescription = "选择年份或区间",
+                            tint = extColors.brandWarm,
+                            modifier = Modifier.size(15.dp),
                         )
                     }
                 }
             }
-        }
 
-        // 无框 3 列「最高 / 均值 / 最低」+ 极细区间分位条
-        if (summary != null) {
-            HorizontalDivider(color = extColors.hairline)
+            // 极简 3 列统计（最高 / 均值 / 最低）+ 分位条
+            if (summary != null) {
+                HorizontalDivider(color = extColors.hairline)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                ) {
+                    TrendStatColumn(
+                        label = "最高",
+                        value = FxMarketEngine.formatRate(summary.max, selectedPair.decimals),
+                        valueColor = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TrendStatColumn(
+                        label = "均值",
+                        value = FxMarketEngine.formatRate(summary.avg, selectedPair.decimals),
+                        valueColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TrendStatColumn(
+                        label = "最低",
+                        value = FxMarketEngine.formatRate(summary.min, selectedPair.decimals),
+                        valueColor = extColors.success,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                HorizontalDivider(color = extColors.hairline)
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val pctText = when {
+                        summary.latestSpot < summary.min && summary.min > 0.0 -> {
+                            val below = ((summary.latestSpot - summary.min) / summary.min) * 100.0
+                            String.format(Locale.US, "现价低于 %s 最低 (%.1f%%)", summary.windowLabel, below)
+                        }
+                        summary.latestSpot > summary.max && summary.max > 0.0 -> {
+                            val above = ((summary.latestSpot - summary.max) / summary.max) * 100.0
+                            String.format(Locale.US, "现价高于 %s 最高 (+%.1f%%)", summary.windowLabel, above)
+                        }
+                        else -> "${summary.windowLabel} 第 ${summary.percentile}% 分位"
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = pctText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "${FxMarketEngine.formatRate(summary.min, selectedPair.decimals)} — ${FxMarketEngine.formatRate(summary.max, selectedPair.decimals)}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    val fraction = (summary.percentile / 100f).coerceIn(0.03f, 0.97f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(extColors.recessedSurface),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(fraction)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(extColors.success, extColors.brandWarm, MaterialTheme.colorScheme.error),
+                                    ),
+                                ),
+                        )
+                    }
+                }
+            }
+
+            // 底部极简来源注脚（点击可直接切换数据源核对）
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 4.dp),
+                    .clip(RoundedCornerShape(6.dp))
+                    .yorozuyaClickable(pressedScale = 0.98f, haptic = true) { onOpenSourcePicker() }
+                    .padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                TrendStatColumn(
-                    label = "${selectedRange.label}最高",
-                    value = FxMarketEngine.formatRate(summary.max, selectedPair.decimals),
-                    valueColor = MaterialTheme.colorScheme.error,
+                Text(
+                    text = snapshot.historySource.ifBlank { historySource.footLabel },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                TrendStatColumn(
-                    label = "${selectedRange.label}均值",
-                    value = FxMarketEngine.formatRate(summary.avg, selectedPair.decimals),
-                    valueColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                TrendStatColumn(
-                    label = "${selectedRange.label}最低",
-                    value = FxMarketEngine.formatRate(summary.min, selectedPair.decimals),
-                    valueColor = extColors.success,
-                    modifier = Modifier.weight(1f),
+                Text(
+                    text = if (summary != null && summary.totalTradingDays > 0) {
+                        "${summary.totalTradingDays} 交易日"
+                    } else if (snapshot.history.isNotEmpty()) {
+                        "${snapshot.history.size} 交易日"
+                    } else {
+                        "待拉取"
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
-            HorizontalDivider(color = extColors.hairline)
+        }
+    }
+}
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "当前处于${selectedRange.longLabel}区间的第 ${summary.percentile}% 分位",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+@Composable
+private fun FxAnnualOverviewList(
+    stats: List<FxAnnualStat>,
+    pair: FxPair,
+    activeYear: Int?,
+    onSelectYear: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val extColors = LocalYorozuyaColors.current
+    val globalMin = stats.minOfOrNull { it.min } ?: 0.0
+    val globalMax = stats.maxOfOrNull { it.max } ?: 1.0
+    val globalSpan = (globalMax - globalMin).takeIf { it > 1e-6 } ?: 1.0
+    val shortDec = if (pair.decimals == 2) 1 else 2
+
+    Column(
+        modifier = modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        stats.forEach { row ->
+            val selected = row.year == activeYear
+            val leftFrac = ((row.min - globalMin) / globalSpan).toFloat().coerceIn(0f, 0.94f)
+            val widthFrac = ((row.max - row.min) / globalSpan).toFloat().coerceIn(0.05f, 1f - leftFrac)
+            val avgFrac = ((row.avg - globalMin) / globalSpan).toFloat().coerceIn(0.02f, 0.98f)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (selected) extColors.brandWarm.copy(alpha = 0.12f) else Color.Transparent)
+                    .border(
+                        1.dp,
+                        if (selected) extColors.brandWarm.copy(alpha = 0.36f) else Color.Transparent,
+                        RoundedCornerShape(9.dp),
                     )
-                    Text(
-                        text = "${FxMarketEngine.formatRate(summary.min, selectedPair.decimals)} — ${FxMarketEngine.formatRate(summary.max, selectedPair.decimals)}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    .yorozuyaClickable(pressedScale = 0.98f, haptic = true) { onSelectYear(row.year) }
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = row.year.toString(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = if (selected) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.width(38.dp),
+                )
+                Canvas(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(14.dp),
+                ) {
+                    val trackY = size.height / 2f
+                    drawLine(
+                        color = extColors.hairline,
+                        start = Offset(0f, trackY),
+                        end = Offset(size.width, trackY),
+                        strokeWidth = 3.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                    val segStart = size.width * leftFrac
+                    val segEnd = (size.width * (leftFrac + widthFrac)).coerceAtLeast(segStart + 4.dp.toPx())
+                    drawLine(
+                        brush = Brush.horizontalGradient(listOf(extColors.success, extColors.brandWarm)),
+                        start = Offset(segStart, trackY),
+                        end = Offset(segEnd, trackY),
+                        strokeWidth = 6.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                    val avgX = size.width * avgFrac
+                    drawLine(
+                        color = Color(0xFFEFE9DE),
+                        start = Offset(avgX, 1.dp.toPx()),
+                        end = Offset(avgX, size.height - 1.dp.toPx()),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round,
                     )
                 }
-                val fraction = (summary.percentile / 100f).coerceIn(0.03f, 0.97f)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(extColors.recessedSurface),
+                Text(
+                    text = "${FxMarketEngine.formatRate(row.avg, shortDec)}  ${FxMarketEngine.formatRate(row.min, shortDec)}–${FxMarketEngine.formatRate(row.max, shortDec)}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.5.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FxTimeRangeDialog(
+    currentYear: Int,
+    initialWindow: FxTrendWindow,
+    initialYoyOverlay: Boolean,
+    onDismiss: () -> Unit,
+    onApply: (FxTrendWindow, Boolean) -> Unit,
+    onReset: () -> Unit,
+) {
+    val extColors = LocalYorozuyaColors.current
+    val compareColor = Color(0xFF7CA5C8)
+    val initialFrom = when (initialWindow) {
+        is FxTrendWindow.CustomYears -> initialWindow.normalizedStart
+        is FxTrendWindow.CalendarYear -> initialWindow.year
+        else -> (currentYear - 4).coerceAtLeast(FxMarketEngine.EARLIEST_HISTORY_YEAR)
+    }
+    val initialTo = when (initialWindow) {
+        is FxTrendWindow.CustomYears -> initialWindow.normalizedEnd
+        is FxTrendWindow.CalendarYear -> initialWindow.year
+        else -> currentYear
+    }
+    var draftWindow by remember(initialWindow) { mutableStateOf(initialWindow) }
+    var draftFromYear by remember(initialFrom) { mutableIntStateOf(initialFrom) }
+    var draftToYear by remember(initialTo) { mutableIntStateOf(initialTo) }
+    var draftYoy by remember(initialYoyOverlay) { mutableStateOf(initialYoyOverlay) }
+
+    val quickRanges = listOf(FxRange.Y3, FxRange.Y5, FxRange.Y10, FxRange.ALL)
+    val recentYears = remember(currentYear) {
+        (currentYear downTo (currentYear - 9).coerceAtLeast(FxMarketEngine.EARLIEST_HISTORY_YEAR)).toList()
+    }
+
+    YorozuyaDialog(
+        title = "选择时间范围",
+        onDismissRequest = onDismiss,
+        actions = {
+            YorozuyaGhostButton(
+                text = "重置",
+                height = 34.dp,
+                onClick = onReset,
+            )
+            YorozuyaIvoryButton(
+                text = "确定",
+                height = 34.dp,
+                onClick = { onApply(draftWindow, draftYoy) },
+            )
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // 周期
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "周期",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    quickRanges.forEach { range ->
+                        val selected = draftWindow is FxTrendWindow.Rolling && (draftWindow as FxTrendWindow.Rolling).range == range
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (selected) extColors.brandWarm.copy(alpha = 0.14f) else extColors.recessedSurface)
+                                .border(
+                                    1.dp,
+                                    if (selected) extColors.brandWarm.copy(alpha = 0.42f) else extColors.hairline,
+                                    RoundedCornerShape(9.dp),
+                                )
+                                .yorozuyaClickable(pressedScale = 0.94f, haptic = true) {
+                                    draftWindow = FxTrendWindow.Rolling(range)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = range.longLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                                color = if (selected) extColors.brandWarm else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 年份（2 行 × 5 列）
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "年份",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                recentYears.chunked(5).forEach { rowYears ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        rowYears.forEach { year ->
+                            val selected = draftWindow is FxTrendWindow.CalendarYear && (draftWindow as FxTrendWindow.CalendarYear).year == year
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (selected) extColors.brandWarm.copy(alpha = 0.14f) else extColors.recessedSurface)
+                                    .border(
+                                        1.dp,
+                                        if (selected) extColors.brandWarm.copy(alpha = 0.42f) else extColors.hairline,
+                                        RoundedCornerShape(9.dp),
+                                    )
+                                    .yorozuyaClickable(pressedScale = 0.94f, haptic = true) {
+                                        draftWindow = FxTrendWindow.CalendarYear(year)
+                                        draftFromYear = year
+                                        draftToYear = year
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = year.toString(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    ),
+                                    color = if (selected) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 自定义起止年份（支持 2005–当年）
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "自定义",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    YearStepperPill(
+                        year = draftFromYear,
+                        minYear = FxMarketEngine.EARLIEST_HISTORY_YEAR,
+                        maxYear = currentYear,
+                        onYearChange = { next ->
+                            draftFromYear = next
+                            if (draftToYear < next) draftToYear = next
+                            draftWindow = FxTrendWindow.CustomYears(draftFromYear, draftToYear)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "—",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    YearStepperPill(
+                        year = draftToYear,
+                        minYear = FxMarketEngine.EARLIEST_HISTORY_YEAR,
+                        maxYear = currentYear,
+                        onYearChange = { next ->
+                            draftToYear = next
+                            if (draftFromYear > next) draftFromYear = next
+                            draftWindow = FxTrendWindow.CustomYears(draftFromYear, draftToYear)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            // 同比叠加开关
+            val cmpYearLabel = if (draftWindow is FxTrendWindow.CalendarYear && (draftWindow as FxTrendWindow.CalendarYear).year == currentYear) {
+                (currentYear - 1).toString()
+            } else {
+                currentYear.toString()
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (draftYoy) compareColor.copy(alpha = 0.12f) else extColors.recessedSurface)
+                    .border(
+                        1.dp,
+                        if (draftYoy) compareColor.copy(alpha = 0.36f) else extColors.hairline,
+                        RoundedCornerShape(10.dp),
+                    )
+                    .yorozuyaClickable(pressedScale = 0.98f, haptic = true) { draftYoy = !draftYoy }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(fraction)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(extColors.success, extColors.brandWarm, MaterialTheme.colorScheme.error),
-                                ),
-                            ),
+                            .width(12.dp)
+                            .height(2.dp)
+                            .background(if (draftYoy) compareColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)),
+                    )
+                    Text(
+                        text = "叠加 $cmpYearLabel 对比",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (draftYoy) compareColor else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                Text(
+                    text = if (draftYoy) "开" else "关",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (draftYoy) compareColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
+    }
+}
 
-        Row(
+@Composable
+private fun YearStepperPill(
+    year: Int,
+    minYear: Int,
+    maxYear: Int,
+    onYearChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val extColors = LocalYorozuyaColors.current
+    Row(
+        modifier = modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(extColors.recessedSurface)
+            .border(1.dp, extColors.hairline, RoundedCornerShape(9.dp))
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "历史曲线：欧洲央行 ECB 每日基准 (Frankfurter)",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = if (summary != null && summary.points.isNotEmpty()) {
-                    "${summary.points.size} 交易日"
-                } else if (snapshot.history.isNotEmpty()) {
-                    "${snapshot.history.size} 交易日"
-                } else {
-                    "待拉取"
+                .size(28.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .yorozuyaClickable(enabled = year > minYear, pressedScale = 0.9f, haptic = true) {
+                    onYearChange((year - 1).coerceAtLeast(minYear))
                 },
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
-                maxLines = 1,
-                softWrap = false,
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Outlined.ChevronLeft,
+                contentDescription = "减一年",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (year > minYear) 1f else 0.3f),
+                modifier = Modifier.size(16.dp),
             )
         }
+        Text(
+            text = year.toString(),
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .yorozuyaClickable(enabled = year < maxYear, pressedScale = 0.9f, haptic = true) {
+                    onYearChange((year + 1).coerceAtMost(maxYear))
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Outlined.ChevronRight,
+                contentDescription = "加一年",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (year < maxYear) 1f else 0.3f),
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }
@@ -1179,19 +2055,30 @@ private fun TrendStatColumn(
 @Composable
 private fun FxInteractiveLineChart(
     summary: FxRangeSummary,
+    compareColor: Color,
     scrubbedIndex: Int?,
     onScrubChange: (Int?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val extColors = LocalYorozuyaColors.current
     val lineColor = extColors.brandWarm
-    val avgLineColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.30f)
+    val avgLineColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)
+    val gridLineColor = extColors.hairline
     val dotFill = MaterialTheme.colorScheme.primary
     val highColor = MaterialTheme.colorScheme.error
     val lowColor = extColors.success
 
     val points = summary.points
-    val span = (summary.max - summary.min).takeIf { it > 1e-6 } ?: 1.0
+    val comparePoints = summary.comparePoints
+    val chartMin = remember(summary.min, comparePoints) {
+        val cmpMin = comparePoints.minOfOrNull { it.value } ?: summary.min
+        minOf(summary.min, cmpMin)
+    }
+    val chartMax = remember(summary.max, comparePoints) {
+        val cmpMax = comparePoints.maxOfOrNull { it.value } ?: summary.max
+        maxOf(summary.max, cmpMax)
+    }
+    val span = (chartMax - chartMin).takeIf { it > 1e-6 } ?: 1.0
 
     Canvas(
         modifier = modifier
@@ -1227,11 +2114,28 @@ private fun FxInteractiveLineChart(
         val usableW = (size.width - padX * 2).coerceAtLeast(1f)
         val usableH = (size.height - padY * 2).coerceAtLeast(1f)
 
-        fun mapX(index: Int): Float =
-            padX + (index.toFloat() / points.lastIndex.coerceAtLeast(1)) * usableW
+        fun mapX(index: Int, totalCount: Int = points.size): Float =
+            padX + (index.toFloat() / (totalCount - 1).coerceAtLeast(1)) * usableW
 
         fun mapY(v: Double): Float =
-            padY + (1f - ((v - summary.min) / span).toFloat().coerceIn(0f, 1f)) * usableH
+            padY + (1f - ((v - chartMin) / span).toFloat().coerceIn(0f, 1f)) * usableH
+
+        // 多年跨度时绘制轻柔年度分界竖线
+        var prevYear = points.firstOrNull()?.date?.take(4)
+        points.forEachIndexed { idx, pt ->
+            val yr = pt.date.take(4)
+            if (yr != prevYear && idx > 0) {
+                val gx = mapX(idx)
+                drawLine(
+                    color = gridLineColor,
+                    start = Offset(gx, padY * 0.5f),
+                    end = Offset(gx, size.height - 6.dp.toPx()),
+                    strokeWidth = 1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 6f)),
+                )
+                prevYear = yr
+            }
+        }
 
         // 均值虚线
         val avgY = mapY(summary.avg)
@@ -1278,7 +2182,30 @@ private fun FxInteractiveLineChart(
             style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
 
-        // 高低点与末端标记（左右已留 10dp 安全边距，绝不被裁切）
+        // 可选同比叠加虚线（如 2025 主曲线上叠画 2026 今年）
+        if (comparePoints.size >= 2) {
+            val cmpPath = Path()
+            val denom = maxOf(points.size, comparePoints.size)
+            comparePoints.forEachIndexed { idx, pt ->
+                val cx = mapX(idx, denom)
+                val cy = mapY(pt.value)
+                if (idx == 0) cmpPath.moveTo(cx, cy) else cmpPath.lineTo(cx, cy)
+            }
+            drawPath(
+                path = cmpPath,
+                color = compareColor,
+                style = Stroke(
+                    width = 1.8.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
+                ),
+            )
+            val cmpEnd = Offset(mapX(comparePoints.lastIndex, denom), mapY(comparePoints.last().value))
+            drawCircle(color = compareColor, radius = 3.5.dp.toPx(), center = cmpEnd)
+        }
+
+        // 高低点与末端标记
         drawCircle(
             color = highColor,
             radius = 3.dp.toPx(),

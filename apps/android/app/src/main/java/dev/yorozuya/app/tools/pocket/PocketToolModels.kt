@@ -148,6 +148,8 @@ data class PocketToolsConfig(
     val jpyToCnyRate: Double = 0.045,
     val fxManualLockEnabled: Boolean = false,
     val fxManualJpyToCnyRate: Double = 0.0,
+    val fxSpotSource: String = FxSpotSourcePreference.AUTO.id,
+    val fxHistorySource: String = FxHistorySourcePreference.ECB.id,
     val fxAiProviderId: String = "",
     val fxAiModelOverride: String = "",
     val sidebarWidthDp: Int = 252,
