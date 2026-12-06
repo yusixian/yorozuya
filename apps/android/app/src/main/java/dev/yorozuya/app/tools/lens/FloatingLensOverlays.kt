@@ -2,7 +2,10 @@ package dev.yorozuya.app.tools.lens
 
 import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -10,8 +13,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +41,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -47,11 +54,15 @@ import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -70,6 +81,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -186,89 +198,168 @@ internal fun EdgeDockHandleView(
 }
 
 /**
- * 拖出准星 + 实时磁吸高亮层（非拦截触摸，纯视觉反馈 + 底部暂隐槽）。
+ * 拖出准星 + 端侧 OCR 弹性自适应磁吸高亮层（非拦截触摸，纯视觉反馈 + 底部暂隐槽）：
+ * - 手指划过任意无障碍节点或截图/图片中的 OCR 段落气泡时，琥珀框平滑弹簧变形贴合目标区域；
+ * - 未命中文字时仅显示克制的准星与柔和横向探框，彻底告别写死竖方框。
  */
 @Composable
 internal fun DragHighlightOverlay(
     pointerX: Float,
     pointerY: Float,
     snappedNode: ScreenTextNode?,
+    ocrCandidates: List<ScreenTextNode> = emptyList(),
+    ocrScanning: Boolean = false,
     inStashZone: Boolean,
 ) {
     val density = LocalDensity.current
-    val fallbackBoxPx = with(density) { 126.dp.toPx() }
+    val probeHalfW = with(density) { 96.dp.toPx() }
+    val probeHalfH = with(density) { 42.dp.toPx() }
+    val targetRect = snappedNode?.rect
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val rawLeft = targetRect?.left?.toFloat() ?: (pointerX - probeHalfW)
+    val rawTop = targetRect?.top?.toFloat() ?: (pointerY - probeHalfH)
+    val rawRight = targetRect?.right?.toFloat() ?: (pointerX + probeHalfW)
+    val rawBottom = targetRect?.bottom?.toFloat() ?: (pointerY + probeHalfH)
+
+    val boxSpring = remember {
+        spring<Float>(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        )
+    }
+    val animLeft by animateFloatAsState(targetValue = rawLeft, animationSpec = boxSpring, label = "snapLeft")
+    val animTop by animateFloatAsState(targetValue = rawTop, animationSpec = boxSpring, label = "snapTop")
+    val animRight by animateFloatAsState(targetValue = rawRight, animationSpec = boxSpring, label = "snapRight")
+    val animBottom by animateFloatAsState(targetValue = rawBottom, animationSpec = boxSpring, label = "snapBottom")
+
+    val hintDash = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val maxWPx = with(density) { maxWidth.toPx() }
+
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val target = snappedNode?.rect
-            if (target != null && !inStashZone) {
-                drawRoundRect(
-                    color = LensAmber.copy(alpha = 0.14f),
-                    topLeft = Offset(target.left.toFloat(), target.top.toFloat()),
-                    size = Size(target.width.toFloat(), target.height.toFloat()),
-                    cornerRadius = CornerRadius(22f, 22f),
-                )
-                drawRoundRect(
-                    color = LensAmber,
-                    topLeft = Offset(target.left.toFloat(), target.top.toFloat()),
-                    size = Size(target.width.toFloat(), target.height.toFloat()),
-                    cornerRadius = CornerRadius(22f, 22f),
-                    style = Stroke(width = 4f),
-                )
-            } else if (!inStashZone) {
-                val half = fallbackBoxPx / 2f
-                drawRoundRect(
-                    color = LensAmber.copy(alpha = 0.10f),
-                    topLeft = Offset(pointerX - half, pointerY - half * 0.65f),
-                    size = Size(fallbackBoxPx, fallbackBoxPx * 1.3f),
-                    cornerRadius = CornerRadius(20f, 20f),
-                )
-                drawRoundRect(
-                    color = LensAmber.copy(alpha = 0.85f),
-                    topLeft = Offset(pointerX - half, pointerY - half * 0.65f),
-                    size = Size(fallbackBoxPx, fallbackBoxPx * 1.3f),
-                    cornerRadius = CornerRadius(20f, 20f),
-                    style = Stroke(width = 3f),
-                )
+            // 极淡虚线提示画面中其余可磁吸的 OCR 段落块
+            if (!inStashZone && ocrCandidates.isNotEmpty()) {
+                ocrCandidates.forEach { candidate ->
+                    if (candidate.rect != targetRect) {
+                        drawRoundRect(
+                            color = LensAmber.copy(alpha = 0.22f),
+                            topLeft = Offset(candidate.rect.left.toFloat(), candidate.rect.top.toFloat()),
+                            size = Size(candidate.rect.width.toFloat(), candidate.rect.height.toFloat()),
+                            cornerRadius = CornerRadius(18f, 18f),
+                            style = Stroke(width = 2f, pathEffect = hintDash),
+                        )
+                    }
+                }
             }
 
-            val r = 44f
-            drawCircle(color = Color(0xDD181512), radius = r, center = Offset(pointerX, pointerY))
+            if (!inStashZone) {
+                val l = animLeft
+                val t = animTop
+                val w = (animRight - animLeft).coerceAtLeast(24f)
+                val h = (animBottom - animTop).coerceAtLeast(24f)
+                val r = l + w
+                val b = t + h
+
+                if (targetRect != null) {
+                    drawRoundRect(
+                        color = LensAmber.copy(alpha = 0.14f),
+                        topLeft = Offset(l, t),
+                        size = Size(w, h),
+                        cornerRadius = CornerRadius(20f, 20f),
+                    )
+                    drawRoundRect(
+                        color = LensAmber,
+                        topLeft = Offset(l, t),
+                        size = Size(w, h),
+                        cornerRadius = CornerRadius(20f, 20f),
+                        style = Stroke(width = 4f),
+                    )
+                    // 四角精致象牙白折角锚标
+                    val arm = min(22f, min(w, h) * 0.28f)
+                    val cornerW = 5.5f
+                    drawLine(LensIvory, Offset(l, t + 6f), Offset(l, t + arm), cornerW, StrokeCap.Round)
+                    drawLine(LensIvory, Offset(l + 6f, t), Offset(l + arm, t), cornerW, StrokeCap.Round)
+                    drawLine(LensIvory, Offset(r, t + 6f), Offset(r, t + arm), cornerW, StrokeCap.Round)
+                    drawLine(LensIvory, Offset(r - 6f, t), Offset(r - arm, t), cornerW, StrokeCap.Round)
+                    drawLine(LensIvory, Offset(l, b - 6f), Offset(l, b - arm), cornerW, StrokeCap.Round)
+                    drawLine(LensIvory, Offset(l + 6f, b), Offset(l + arm, b), cornerW, StrokeCap.Round)
+                    drawLine(LensIvory, Offset(r, b - 6f), Offset(r, b - arm), cornerW, StrokeCap.Round)
+                    drawLine(LensIvory, Offset(r - 6f, b), Offset(r - arm, b), cornerW, StrokeCap.Round)
+                } else {
+                    drawRoundRect(
+                        color = LensAmber.copy(alpha = 0.07f),
+                        topLeft = Offset(l, t),
+                        size = Size(w, h),
+                        cornerRadius = CornerRadius(18f, 18f),
+                    )
+                    drawRoundRect(
+                        color = LensAmber.copy(alpha = 0.62f),
+                        topLeft = Offset(l, t),
+                        size = Size(w, h),
+                        cornerRadius = CornerRadius(18f, 18f),
+                        style = Stroke(width = 2.6f, pathEffect = hintDash),
+                    )
+                }
+            }
+
+            val reticleR = 36f
+            drawCircle(color = Color(0xDC181512), radius = reticleR, center = Offset(pointerX, pointerY))
             drawCircle(
                 color = if (inStashZone) Color(0xFFE05263) else LensAmber,
-                radius = r,
+                radius = reticleR,
                 center = Offset(pointerX, pointerY),
-                style = Stroke(width = 4.5f),
+                style = Stroke(width = 4f),
             )
             drawLine(
                 color = LensAmber.copy(alpha = 0.78f),
-                start = Offset(pointerX - r - 10f, pointerY),
-                end = Offset(pointerX + r + 10f, pointerY),
+                start = Offset(pointerX - reticleR - 9f, pointerY),
+                end = Offset(pointerX + reticleR + 9f, pointerY),
                 strokeWidth = 2f,
             )
             drawLine(
                 color = LensAmber.copy(alpha = 0.78f),
-                start = Offset(pointerX, pointerY - r - 10f),
-                end = Offset(pointerX, pointerY + r + 10f),
+                start = Offset(pointerX, pointerY - reticleR - 9f),
+                end = Offset(pointerX, pointerY + reticleR + 9f),
                 strokeWidth = 2f,
             )
+            drawCircle(color = LensIvory, radius = 4.5f, center = Offset(pointerX, pointerY))
         }
 
         if (!inStashZone) {
-            val tagText = if (snappedNode != null) "已选中段落" else "松手识别此处画面"
-            val tagY = ((snappedNode?.rect?.top ?: (pointerY - 88f).toInt()) - 44).coerceAtLeast(64)
-            val tagX = ((snappedNode?.rect?.left ?: (pointerX - 70f).toInt())).coerceAtLeast(24)
-            Box(
+            val tagText = when {
+                snappedNode != null && snappedNode.packageName == OcrParagraphClusterer.SOURCE_PACKAGE_OCR -> {
+                    val lines = snappedNode.text.count { it == '\n' } + 1
+                    "已自动吸附段落 · ${lines}行 · 松手即译"
+                }
+                snappedNode != null -> "已吸附文字块 · 松手即译"
+                ocrScanning -> "正在自动识别画面文字块..."
+                else -> "拖到文字处自动吸附 · 松手识别此处"
+            }
+            val tagY = (animTop.toInt() - with(density) { 34.dp.roundToPx() }).coerceAtLeast(with(density) { 52.dp.roundToPx() })
+            val tagX = animLeft.toInt().coerceIn(
+                with(density) { 16.dp.roundToPx() },
+                (maxWPx - with(density) { 210.dp.toPx() }).roundToInt().coerceAtLeast(16),
+            )
+            Row(
                 modifier = Modifier
                     .offset { IntOffset(tagX, tagY) }
                     .clip(RoundedCornerShape(999.dp))
                     .background(LensDarkBg)
-                    .border(1.dp, LensAmber.copy(alpha = 0.48f), RoundedCornerShape(999.dp))
+                    .border(1.dp, LensAmber.copy(alpha = 0.54f), RoundedCornerShape(999.dp))
                     .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(if (snappedNode != null) LensSuccess else LensAmber),
+                )
                 Text(
                     text = tagText,
-                    color = LensAmber,
+                    color = if (snappedNode != null) LensIvory else LensAmber,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -307,19 +398,22 @@ internal fun DragHighlightOverlay(
 }
 
 /**
- * 轻点耳标展开的 5 键扇形轮盘（与原耳标像素级重合、彻底消除双耳标重叠）。
+ * 轻点耳标展开的 5 键扇形轮盘 + 快速直达完整设置入口（与原耳标像素级重合、彻底消除双耳标重叠）。
  */
 @Composable
 internal fun RadialArcMenuOverlay(
     dockOnRight: Boolean,
     anchorCenterYPx: Float,
     projectionActive: Boolean,
+    readingMode: LensReadingMode,
     modeShortLabel: String,
     onSelectCrop: () -> Unit,
     onSelectFullScreen: () -> Unit,
     onSelectWordPicker: () -> Unit,
-    onToggleProjection: () -> Unit,
+    onToggleReadingMode: () -> Unit,
     onOpenQuickSettings: () -> Unit,
+    onOpenFullSettings: () -> Unit,
+    onToggleProjection: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     BoxWithConstraints(
@@ -334,22 +428,27 @@ internal fun RadialArcMenuOverlay(
     ) {
         val density = LocalDensity.current
         val maxHPx = with(density) { maxHeight.toPx() }
-        val safeMarginPx = with(density) { 170.dp.toPx() }
+        val safeMarginPx = with(density) { 188.dp.toPx() }
         val centerYPx = anchorCenterYPx.coerceIn(safeMarginPx, (maxHPx - safeMarginPx).coerceAtLeast(safeMarginPx))
 
         val items = listOf(
             Triple("圈选截译", Icons.Outlined.Crop, onSelectCrop),
             Triple("全屏双语", Icons.Outlined.Translate, onSelectFullScreen),
+            Triple(
+                if (readingMode == LensReadingMode.LEARNING) "学习模式 · 开" else "正常模式",
+                Icons.Outlined.School,
+                onToggleReadingMode,
+            ),
             Triple("屏幕取字", Icons.Outlined.TextFields, onSelectWordPicker),
-            Triple(if (projectionActive) "停投影" else "投影模式", Icons.Outlined.Cast, onToggleProjection),
-            Triple("设置·$modeShortLabel", Icons.Outlined.Tune, onOpenQuickSettings),
+            Triple("快捷设置 · $modeShortLabel", Icons.Outlined.Tune, onOpenQuickSettings),
         )
-        val yOffsetsDp = listOf((-112).dp, (-56).dp, 0.dp, 56.dp, 112.dp)
+        val yOffsetsDp = listOf((-114).dp, (-57).dp, 0.dp, 57.dp, 114.dp)
         val xOffsetsDp = listOf(54.dp, 98.dp, 114.dp, 98.dp, 54.dp)
 
         items.forEachIndexed { idx, (label, icon, action) ->
             val yPx = centerYPx + with(density) { yOffsetsDp[idx].toPx() }
             val xOff = xOffsetsDp[idx]
+            val highlightLearning = idx == 2 && readingMode == LensReadingMode.LEARNING
             Row(
                 modifier = Modifier
                     .align(if (dockOnRight) Alignment.TopEnd else Alignment.TopStart)
@@ -358,8 +457,12 @@ internal fun RadialArcMenuOverlay(
                         IntOffset(if (dockOnRight) -xPx else xPx, (yPx - with(density) { 19.dp.toPx() }).roundToInt())
                     }
                     .clip(RoundedCornerShape(999.dp))
-                    .background(LensDarkBg)
-                    .border(1.dp, LensAmber.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                    .background(if (highlightLearning) Color(0xF52A2118) else LensDarkBg)
+                    .border(
+                        1.dp,
+                        if (highlightLearning) LensAmber.copy(alpha = 0.85f) else LensAmber.copy(alpha = 0.45f),
+                        RoundedCornerShape(999.dp),
+                    )
                     .clickable(onClick = action)
                     .padding(horizontal = 13.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -368,7 +471,7 @@ internal fun RadialArcMenuOverlay(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (idx == 3 && projectionActive) LensSuccess else LensAmber,
+                    tint = if (highlightLearning) LensSuccess else LensAmber,
                     modifier = Modifier.size(15.dp),
                 )
                 Text(
@@ -377,6 +480,66 @@ internal fun RadialArcMenuOverlay(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
+                )
+            }
+        }
+
+        // 轮盘下方紧跟两个高频直达微胶囊：「打开完整设置」与「投影模式」，一眼直达不绕路
+        Row(
+            modifier = Modifier
+                .align(if (dockOnRight) Alignment.TopEnd else Alignment.TopStart)
+                .offset {
+                    val xPx = with(density) { 18.dp.roundToPx() }
+                    val yPx = (centerYPx + with(density) { 154.dp.toPx() })
+                        .coerceAtMost(maxHPx - with(density) { 64.dp.toPx() })
+                    IntOffset(if (dockOnRight) -xPx else xPx, yPx.roundToInt())
+                },
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(LensDarkBg)
+                    .border(1.dp, LensHairline, RoundedCornerShape(999.dp))
+                    .clickable(onClick = onToggleProjection)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Cast,
+                    contentDescription = null,
+                    tint = if (projectionActive) LensSuccess else LensTextSecondary,
+                    modifier = Modifier.size(13.dp),
+                )
+                Text(
+                    text = if (projectionActive) "停投影" else "投影",
+                    color = if (projectionActive) LensSuccess else LensTextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(LensDarkBg)
+                    .border(1.dp, LensAmber.copy(alpha = 0.42f), RoundedCornerShape(999.dp))
+                    .clickable(onClick = onOpenFullSettings)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                    contentDescription = null,
+                    tint = LensAmber,
+                    modifier = Modifier.size(13.dp),
+                )
+                Text(
+                    text = "完整设置",
+                    color = LensIvory,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }
@@ -419,6 +582,10 @@ data class FloatingResultUiState(
     val pinned: Boolean = false,
     val savedSuccess: Boolean = false,
     val canDeepReadImage: Boolean = false,
+    val canRecrop: Boolean = false,
+    val targetRect: ScreenRect? = null,
+    val readingMode: LensReadingMode = LensReadingMode.NORMAL,
+    val resultStyle: LensResultStyle = LensResultStyle.IN_PLACE,
     val placement: FloatingCardPlacement,
     val fontSizeSp: Float = 14.5f,
     val cardBgAlpha: Float = 0.94f,
@@ -426,17 +593,24 @@ data class FloatingResultUiState(
 )
 
 /**
- * 深夜咖啡磨砂译文浮卡：
- * - 未钉住（pinned = false）：全屏透明外框，点空白区立即收起；
- * - 已钉住（pinned = true）：宿主窗口自动收窄为仅包住卡片大小（FLAG_NOT_TOUCH_MODAL），
- *   底层 App 完全可自由滑动/点击/输入，按住顶栏拖动直接平移悬浮窗口！
+ * 深夜咖啡磨砂译文浮卡（支持「正常模式 / 学习模式」与「原位贴译 / 旁侧对照」无缝切换）：
+ * - 正常模式：原位极简速读，干净输出中文译文；按住「透视」键或长按正文瞬间淡隐露出底下原图。
+ * - 学习模式：逐句双语对照（日文原句 + 紧贴中文译句）+ 可点击发声的暖琥珀假名词片 + 整段日语朗读。
+ * - 未钉住（pinned = false）：全屏透明外框，点空白区立即收起；旁侧模式下在选区绘制淡琥珀虚线锚框；
+ * - 已钉住（pinned = true）：窗口收窄为仅包住卡片（FLAG_NOT_TOUCH_MODAL），保留拖动后位置，底层 App 正常可点滑。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FloatingResultCardOverlay(
     state: FloatingResultUiState,
     onCopy: () -> Unit,
     onWordPick: () -> Unit,
     onTogglePin: () -> Unit,
+    onToggleReadingMode: () -> Unit,
+    onToggleResultStyle: () -> Unit,
+    onRecrop: () -> Unit,
+    onSpeakText: (String) -> Unit,
+    onUnpinnedPositionChanged: (x: Int, y: Int) -> Unit,
     onPinnedWindowDrag: (dx: Float, dy: Float) -> Unit,
     onDeepRead: () -> Unit,
     onSaveRecord: () -> Unit,
@@ -445,218 +619,444 @@ internal fun FloatingResultCardOverlay(
     val density = LocalDensity.current
     var unpinnedX by remember(state.placement) { mutableFloatStateOf(state.placement.x.toFloat()) }
     var unpinnedY by remember(state.placement) { mutableFloatStateOf(state.placement.y.toFloat()) }
-    var showOriginal by remember(state.sourceText, state.defaultExpandOriginal) {
+    var showOriginalInNormal by remember(state.sourceText, state.defaultExpandOriginal) {
         mutableStateOf(state.defaultExpandOriginal)
     }
+    var peekingOriginal by remember { mutableStateOf(false) }
+    var speakingWord by remember(state.sourceText) { mutableStateOf<String?>(null) }
 
-    val cardModifier = if (state.pinned) {
-        Modifier
-            .width(with(density) { state.placement.width.toDp() })
-            .heightIn(max = with(density) { state.placement.maxHeight.toDp() })
-    } else {
-        Modifier
-            .offset { IntOffset(unpinnedX.roundToInt(), unpinnedY.roundToInt()) }
-            .width(with(density) { state.placement.width.toDp() })
-            .heightIn(max = with(density) { state.placement.maxHeight.toDp() })
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {},
-            )
+    val cardAlpha by animateFloatAsState(
+        targetValue = if (peekingOriginal) 0.08f else 1f,
+        animationSpec = tween(durationMillis = 120),
+        label = "peekAlpha",
+    )
+    val furiganaEntries = remember(state.furiganaLine) { FuriganaChipParser.parse(state.furiganaLine) }
+    val bilingualPairs = remember(state.sourceText, state.translatedText, state.readingMode) {
+        if (state.readingMode == LensReadingMode.LEARNING) {
+            BilingualSentenceAligner.align(state.sourceText, state.translatedText)
+        } else {
+            emptyList()
+        }
     }
+    val anchorDash = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f) }
 
-    val cardContent: @Composable () -> Unit = {
-        Surface(
+    val cardContent: @Composable (maxWidthPx: Float, maxHeightPx: Float) -> Unit = { maxWPx, maxHPx ->
+        val cardWidthPx = state.placement.width.toFloat()
+        val minMarginPx = with(density) { 10.dp.toPx() }
+        val cardModifier = if (state.pinned) {
+            Modifier
+                .width(with(density) { state.placement.width.toDp() })
+                .heightIn(max = with(density) { state.placement.maxHeight.toDp() })
+        } else {
+            Modifier
+                .offset { IntOffset(unpinnedX.roundToInt(), unpinnedY.roundToInt()) }
+                .width(with(density) { state.placement.width.toDp() })
+                .heightIn(max = with(density) { state.placement.maxHeight.toDp() })
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
+        }
+
+        Column(
             modifier = cardModifier,
-            shape = RoundedCornerShape(16.dp),
-            color = Color(0xFF181512).copy(alpha = state.cardBgAlpha),
-            border = BorderStroke(
-                width = if (state.pinned) 1.3.dp else 1.dp,
-                color = if (state.pinned) LensAmber.copy(alpha = 0.62f) else LensAmber.copy(alpha = 0.36f),
-            ),
-            shadowElevation = 14.dp,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
+            if (peekingOriginal) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .pointerInput(state.pinned) {
-                            detectDragGestures { change, dragAmount ->
-                                change.consume()
-                                if (state.pinned) {
-                                    onPinnedWindowDrag(dragAmount.x, dragAmount.y)
-                                } else {
-                                    unpinnedX += dragAmount.x
-                                    unpinnedY += dragAmount.y
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(LensDarkBg)
+                        .border(1.dp, LensAmber.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        text = "透视原图中 · 松手恢复译卡",
+                        color = LensAmber,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .alpha(cardAlpha),
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFF181512).copy(alpha = state.cardBgAlpha),
+                border = BorderStroke(
+                    width = if (state.pinned) 1.3.dp else 1.1.dp,
+                    color = when {
+                        state.pinned -> LensAmber.copy(alpha = 0.68f)
+                        state.readingMode == LensReadingMode.LEARNING -> LensAmber.copy(alpha = 0.54f)
+                        else -> LensAmber.copy(alpha = 0.38f)
+                    },
+                ),
+                shadowElevation = 14.dp,
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    // 顶栏（按住拖动平移；右侧放精简模式/位置切换与关闭）
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pointerInput(state.pinned, maxWPx, maxHPx) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    if (state.pinned) {
+                                        onPinnedWindowDrag(dragAmount.x, dragAmount.y)
+                                    } else {
+                                        unpinnedX = (unpinnedX + dragAmount.x)
+                                            .coerceIn(minMarginPx, (maxWPx - cardWidthPx - minMarginPx).coerceAtLeast(minMarginPx))
+                                        unpinnedY = (unpinnedY + dragAmount.y)
+                                            .coerceIn(minMarginPx * 3f, (maxHPx - minMarginPx * 14f).coerceAtLeast(minMarginPx * 3f))
+                                        onUnpinnedPositionChanged(unpinnedX.roundToInt(), unpinnedY.roundToInt())
+                                    }
+                                }
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f, fill = false),
+                        ) {
+                            val modeTag = if (state.readingMode == LensReadingMode.LEARNING) "学习双语" else state.resultStyle.shortLabel
+                            Text(
+                                text = buildString {
+                                    append(if (state.pinned) "已钉住 · " else "")
+                                    append(modeTag)
+                                    append(" · ")
+                                    append(state.sourceLabel)
+                                },
+                                color = LensAmber,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (state.loading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(11.dp),
+                                    strokeWidth = 1.6.dp,
+                                    color = LensAmber,
+                                )
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            // 正常 / 学习模式一键互切
+                            HeaderMiniChip(
+                                label = if (state.readingMode == LensReadingMode.LEARNING) "学习" else "正常",
+                                active = state.readingMode == LensReadingMode.LEARNING,
+                                onClick = onToggleReadingMode,
+                            )
+                            // 原位 / 旁侧一键互切
+                            if (state.targetRect != null && !state.pinned) {
+                                HeaderMiniChip(
+                                    label = if (state.resultStyle == LensResultStyle.IN_PLACE) "⇄旁侧" else "⇄原位",
+                                    active = false,
+                                    onClick = onToggleResultStyle,
+                                )
+                            }
+                            if (state.canRecrop && !state.pinned) {
+                                HeaderMiniChip(
+                                    label = "重框",
+                                    active = false,
+                                    onClick = onRecrop,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0x1AF4EFE6))
+                                    .clickable(onClick = onDismiss),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "关闭",
+                                    tint = LensTextSecondary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    // 正文滚动区（长按也可瞬时透视原图）
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        when {
+                            state.error != null && state.translatedText.isBlank() -> {
+                                Text(
+                                    text = state.error,
+                                    color = Color(0xFFE07A6B),
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp,
+                                )
+                            }
+                            state.translatedText.isBlank() && state.loading -> {
+                                Text(
+                                    text = "正在识别并翻译...",
+                                    color = LensTextSecondary,
+                                    fontSize = 13.sp,
+                                )
+                            }
+                            state.readingMode == LensReadingMode.LEARNING && bilingualPairs.isNotEmpty() -> {
+                                // 学习模式：逐句双语交错对照（淡暖灰日文原句 + 紧贴高对比中文译句）
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    bilingualPairs.forEachIndexed { idx, pair ->
+                                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(
+                                                text = pair.source,
+                                                color = Color(0xFFB8AEA1),
+                                                fontSize = (state.fontSizeSp - 2f).coerceAtLeast(11.5f).sp,
+                                                lineHeight = ((state.fontSizeSp - 2f).coerceAtLeast(11.5f) * 1.48f).sp,
+                                            )
+                                            Text(
+                                                text = pair.translation,
+                                                color = LensTextPrimary,
+                                                fontSize = state.fontSizeSp.sp,
+                                                lineHeight = (state.fontSizeSp * 1.50f).sp,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                        }
+                                        if (idx < bilingualPairs.lastIndex) {
+                                            HorizontalDivider(color = LensHairline)
+                                        }
+                                    }
                                 }
                             }
-                        },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = if (state.pinned) "${state.sourceLabel} · 已钉住" else state.sourceLabel,
-                            color = LensAmber,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        if (state.loading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(11.dp),
-                                strokeWidth = 1.6.dp,
-                                color = LensAmber,
-                            )
+                            else -> {
+                                // 正常模式：原位干净中文速读
+                                Text(
+                                    text = state.translatedText,
+                                    color = LensTextPrimary,
+                                    fontSize = state.fontSizeSp.sp,
+                                    lineHeight = (state.fontSizeSp * 1.52f).sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
                         }
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        if (state.sourceText.isNotBlank()) {
-                            Text(
-                                text = if (showOriginal) "隐藏原文" else "看原文",
-                                color = LensTextSecondary,
-                                fontSize = 11.sp,
+
+                        // 重点词暖琥珀可点读词片（学习模式突出展示，正常模式若开启注音也紧凑可点读）
+                        if (furiganaEntries.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                furiganaEntries.forEach { entry ->
+                                    val activeSpeak = speakingWord == entry.surface
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(
+                                                if (activeSpeak) LensAmber.copy(alpha = 0.26f)
+                                                else LensAmber.copy(alpha = 0.11f),
+                                            )
+                                            .border(
+                                                1.dp,
+                                                if (activeSpeak) LensAmber else LensAmber.copy(alpha = 0.30f),
+                                                RoundedCornerShape(9.dp),
+                                            )
+                                            .clickable {
+                                                speakingWord = entry.surface
+                                                onSpeakText(entry.surface)
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            text = entry.surface,
+                                            color = LensIvory,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(
+                                            text = entry.reading,
+                                            color = LensAmber,
+                                            fontSize = 10.5.sp,
+                                        )
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Outlined.VolumeUp,
+                                            contentDescription = "朗读 ${entry.surface}",
+                                            tint = LensAmber.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(11.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (!state.furiganaLine.isNullOrBlank()) {
+                            Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable { showOriginal = !showOriginal }
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(Color(0x0EF4EFE6))
+                                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    text = state.furiganaLine,
+                                    color = LensAmber.copy(alpha = 0.92f),
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp,
+                                )
+                            }
                         }
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(Color(0x1AF4EFE6))
-                                .clickable(onClick = onDismiss),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = "关闭",
-                                tint = LensTextSecondary,
-                                modifier = Modifier.size(14.dp),
-                            )
-                        }
-                    }
-                }
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    when {
-                        state.error != null && state.translatedText.isBlank() -> {
-                            Text(
-                                text = state.error,
-                                color = Color(0xFFE07A6B),
-                                fontSize = 13.sp,
-                                lineHeight = 19.sp,
-                            )
-                        }
-                        state.translatedText.isBlank() && state.loading -> {
-                            Text(
-                                text = "正在识别并翻译...",
-                                color = LensTextSecondary,
-                                fontSize = 13.sp,
-                            )
-                        }
-                        else -> {
-                            Text(
-                                text = state.translatedText,
-                                color = LensTextPrimary,
-                                fontSize = state.fontSizeSp.sp,
-                                lineHeight = (state.fontSizeSp * 1.52f).sp,
-                                fontWeight = FontWeight.Medium,
-                            )
+                        // 正常模式下手动展开原文对照区
+                        if (state.readingMode == LensReadingMode.NORMAL && showOriginalInNormal && state.sourceText.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(Color(0x0CF4EFE6))
+                                    .border(1.dp, LensHairline, RoundedCornerShape(9.dp))
+                                    .padding(horizontal = 9.dp, vertical = 7.dp),
+                            ) {
+                                Text(
+                                    text = state.sourceText,
+                                    color = LensTextSecondary,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 17.sp,
+                                )
+                            }
                         }
                     }
 
-                    if (!state.furiganaLine.isNullOrBlank()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(Color(0x0EF4EFE6))
-                                .padding(horizontal = 9.dp, vertical = 6.dp),
-                        ) {
-                            Text(
-                                text = state.furiganaLine,
-                                color = LensAmber.copy(alpha = 0.92f),
-                                fontSize = 11.sp,
-                                lineHeight = 16.sp,
-                            )
+                    // 辅助工具微行：按住透视原图 / 朗读原文 / 正常模式下看原文
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (!state.pinned) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (peekingOriginal) LensAmber.copy(alpha = 0.28f) else Color(0x14F4EFE6))
+                                    .border(1.dp, LensAmber.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
+                                    .pointerInput(Unit) {
+                                        awaitEachGesture {
+                                            awaitFirstDown(requireUnconsumed = false)
+                                            peekingOriginal = true
+                                            waitForUpOrCancellation()
+                                            peekingOriginal = false
+                                        }
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Visibility,
+                                    contentDescription = "按住透视原图",
+                                    tint = LensAmber,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    text = "按住透视",
+                                    color = LensIvory,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+
+                        if (state.sourceText.isNotBlank()) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0x14F4EFE6))
+                                    .clickable { onSpeakText(state.sourceText) }
+                                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.VolumeUp,
+                                    contentDescription = "朗读原文",
+                                    tint = LensAmber,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    text = "朗读",
+                                    color = LensTextPrimary,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+
+                            if (state.readingMode == LensReadingMode.NORMAL) {
+                                Text(
+                                    text = if (showOriginalInNormal) "隐原文" else "看原文",
+                                    color = LensTextSecondary,
+                                    fontSize = 10.5.sp,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color(0x10F4EFE6))
+                                        .clickable { showOriginalInNormal = !showOriginalInNormal }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
                         }
                     }
 
-                    if (showOriginal && state.sourceText.isNotBlank()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(Color(0x0CF4EFE6))
-                                .padding(horizontal = 9.dp, vertical = 7.dp),
-                        ) {
-                            Text(
-                                text = state.sourceText,
-                                color = LensTextSecondary,
-                                fontSize = 11.5.sp,
-                                lineHeight = 17.sp,
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    CardActionPill(
-                        label = "复制",
-                        icon = Icons.Outlined.ContentCopy,
-                        modifier = Modifier.weight(1f),
-                        onClick = onCopy,
-                    )
-                    CardActionPill(
-                        label = "取字",
-                        icon = Icons.Outlined.TextFields,
-                        modifier = Modifier.weight(1f),
-                        onClick = onWordPick,
-                    )
-                    CardActionPill(
-                        label = if (state.pinned) "取消钉" else "钉住",
-                        icon = Icons.Outlined.PushPin,
-                        highlighted = state.pinned,
-                        modifier = Modifier.weight(1f),
-                        onClick = onTogglePin,
-                    )
-                    if (state.canDeepReadImage) {
+                    // 底部主动作按钮行
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         CardActionPill(
-                            label = "精读",
-                            icon = Icons.Outlined.AutoAwesome,
-                            primary = true,
+                            label = "复制",
+                            icon = Icons.Outlined.ContentCopy,
                             modifier = Modifier.weight(1f),
-                            onClick = onDeepRead,
+                            onClick = onCopy,
                         )
-                    } else {
                         CardActionPill(
-                            label = if (state.savedSuccess) "已存" else "收藏",
-                            icon = Icons.Outlined.BookmarkBorder,
-                            primary = !state.savedSuccess,
+                            label = "取字",
+                            icon = Icons.Outlined.TextFields,
                             modifier = Modifier.weight(1f),
-                            onClick = onSaveRecord,
+                            onClick = onWordPick,
                         )
+                        CardActionPill(
+                            label = if (state.pinned) "取消钉" else "钉住",
+                            icon = Icons.Outlined.PushPin,
+                            highlighted = state.pinned,
+                            modifier = Modifier.weight(1f),
+                            onClick = onTogglePin,
+                        )
+                        if (state.canDeepReadImage) {
+                            CardActionPill(
+                                label = "精读",
+                                icon = Icons.Outlined.AutoAwesome,
+                                primary = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = onDeepRead,
+                            )
+                        } else {
+                            CardActionPill(
+                                label = if (state.savedSuccess) "已存" else "收藏",
+                                icon = Icons.Outlined.BookmarkBorder,
+                                primary = !state.savedSuccess,
+                                modifier = Modifier.weight(1f),
+                                onClick = onSaveRecord,
+                            )
+                        }
                     }
                 }
             }
@@ -664,9 +1064,9 @@ internal fun FloatingResultCardOverlay(
     }
 
     if (state.pinned) {
-        cardContent()
+        cardContent(state.placement.width.toFloat(), state.placement.maxHeight.toFloat())
     } else {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .clickable(
@@ -675,8 +1075,53 @@ internal fun FloatingResultCardOverlay(
                     onClick = onDismiss,
                 ),
         ) {
-            cardContent()
+            val maxWPx = with(density) { maxWidth.toPx() }
+            val maxHPx = with(density) { maxHeight.toPx() }
+
+            // 旁侧对照或透视态下在原选区绘制克制的暖琥珀虚线锚框，标明当前正在对照哪块原文
+            val anchor = state.targetRect
+            if (anchor != null && (state.resultStyle == LensResultStyle.FLOATING_BESIDE || peekingOriginal)) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawRoundRect(
+                        color = LensAmber.copy(alpha = if (peekingOriginal) 0.85f else 0.58f),
+                        topLeft = Offset(anchor.left.toFloat(), anchor.top.toFloat()),
+                        size = Size(anchor.width.toFloat(), anchor.height.toFloat()),
+                        cornerRadius = CornerRadius(16f, 16f),
+                        style = Stroke(width = 3f, pathEffect = anchorDash),
+                    )
+                }
+            }
+
+            cardContent(maxWPx, maxHPx)
         }
+    }
+}
+
+@Composable
+private fun HeaderMiniChip(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (active) LensAmber.copy(alpha = 0.24f) else Color(0x14F4EFE6))
+            .border(
+                1.dp,
+                if (active) LensAmber.copy(alpha = 0.65f) else Color.Transparent,
+                RoundedCornerShape(999.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+    ) {
+        Text(
+            text = label,
+            color = if (active) LensIvory else LensTextSecondary,
+            fontSize = 10.5.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+        )
     }
 }
 
@@ -703,37 +1148,45 @@ private data class CropBoxF(
 
 /**
  * 冻结屏专业框选层：
- * - 支持拖四角把手自由缩放、拖四边中点单边微调、拖框内整体平移；
- * - 支持点选区右上角「×」或点空白处取消选中，再在任意位置重新拉框；
- * - 支持一键「翻译」「取字」「精读」「取消选中」「全屏识译」「退出」。
+ * - 默认干净空画布直接一划拉框（不再强塞默认大框），也支持轻点 OCR 文字块秒选或一键恢复「上次选区」；
+ * - 自适应缩小小选区把手命中半径防止吞掉内部平移，支持拖四角/四边/平移；
+ * - 选中后操作胶囊就近贴靠在选区下沿（下方空间不足则贴上沿），折叠屏单手零长途移动。
  */
 @Composable
 internal fun FrozenCropOverlay(
     frozenBitmap: Bitmap,
+    initialBox: ScreenRect? = null,
+    lastCropRect: ScreenRect? = null,
+    ocrBlocks: List<ScreenTextNode> = emptyList(),
     onTranslateRect: (ScreenRect) -> Unit,
     onPickWordsRect: (ScreenRect) -> Unit,
     onDeepReadRect: (ScreenRect) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val imageBitmap = remember(frozenBitmap) { frozenBitmap.asImageBitmap() }
+    val ocrDash = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val wPx = with(density) { maxWidth.toPx() }
         val hPx = with(density) { maxHeight.toPx() }
-        val minSizePx = with(density) { 64.dp.toPx() }
-        val cornerHitPx = with(density) { 36.dp.toPx() }
-        val edgeHitPx = with(density) { 26.dp.toPx() }
+        val minSizePx = with(density) { 48.dp.toPx() }
+        val baseCornerHitPx = with(density) { 34.dp.toPx() }
+        val baseEdgeHitPx = with(density) { 24.dp.toPx() }
 
-        var box by remember(wPx, hPx) {
-            mutableStateOf<CropBoxF?>(
-                CropBoxF(
-                    left = wPx * 0.12f,
-                    top = hPx * 0.28f,
-                    right = wPx * 0.88f,
-                    bottom = hPx * 0.56f,
-                ),
+        fun bitmapRectToCanvas(rect: ScreenRect): CropBoxF {
+            val sx = wPx / frozenBitmap.width.coerceAtLeast(1).toFloat()
+            val sy = hPx / frozenBitmap.height.coerceAtLeast(1).toFloat()
+            return CropBoxF(
+                left = (rect.left * sx).coerceIn(0f, wPx),
+                top = (rect.top * sy).coerceIn(0f, hPx),
+                right = (rect.right * sx).coerceIn(0f, wPx),
+                bottom = (rect.bottom * sy).coerceIn(0f, hPx),
             )
+        }
+
+        var box by remember(frozenBitmap, initialBox, wPx, hPx) {
+            mutableStateOf(initialBox?.let { bitmapRectToCanvas(it) })
         }
         var activeHandle by remember { mutableStateOf(CropDragHandle.NONE) }
         var anchorX by remember { mutableFloatStateOf(0f) }
@@ -741,14 +1194,18 @@ internal fun FrozenCropOverlay(
 
         fun detectHandle(x: Float, y: Float, cur: CropBoxF?): CropDragHandle {
             if (cur == null) return CropDragHandle.NEW_BOX
-            if (hypot(x - cur.left, y - cur.top) <= cornerHitPx) return CropDragHandle.TOP_LEFT
-            if (hypot(x - cur.right, y - cur.top) <= cornerHitPx) return CropDragHandle.TOP_RIGHT
-            if (hypot(x - cur.left, y - cur.bottom) <= cornerHitPx) return CropDragHandle.BOTTOM_LEFT
-            if (hypot(x - cur.right, y - cur.bottom) <= cornerHitPx) return CropDragHandle.BOTTOM_RIGHT
-            if (y in cur.top..cur.bottom && abs(x - cur.left) <= edgeHitPx) return CropDragHandle.LEFT_EDGE
-            if (y in cur.top..cur.bottom && abs(x - cur.right) <= edgeHitPx) return CropDragHandle.RIGHT_EDGE
-            if (x in cur.left..cur.right && abs(y - cur.top) <= edgeHitPx) return CropDragHandle.TOP_EDGE
-            if (x in cur.left..cur.right && abs(y - cur.bottom) <= edgeHitPx) return CropDragHandle.BOTTOM_EDGE
+            val bw = (cur.right - cur.left).coerceAtLeast(1f)
+            val bh = (cur.bottom - cur.top).coerceAtLeast(1f)
+            val cornerHit = min(baseCornerHitPx, min(bw, bh) * 0.30f)
+            val edgeHit = min(baseEdgeHitPx, min(bw, bh) * 0.22f)
+            if (hypot(x - cur.left, y - cur.top) <= cornerHit) return CropDragHandle.TOP_LEFT
+            if (hypot(x - cur.right, y - cur.top) <= cornerHit) return CropDragHandle.TOP_RIGHT
+            if (hypot(x - cur.left, y - cur.bottom) <= cornerHit) return CropDragHandle.BOTTOM_LEFT
+            if (hypot(x - cur.right, y - cur.bottom) <= cornerHit) return CropDragHandle.BOTTOM_RIGHT
+            if (y in cur.top..cur.bottom && abs(x - cur.left) <= edgeHit) return CropDragHandle.LEFT_EDGE
+            if (y in cur.top..cur.bottom && abs(x - cur.right) <= edgeHit) return CropDragHandle.RIGHT_EDGE
+            if (x in cur.left..cur.right && abs(y - cur.top) <= edgeHit) return CropDragHandle.TOP_EDGE
+            if (x in cur.left..cur.right && abs(y - cur.bottom) <= edgeHit) return CropDragHandle.BOTTOM_EDGE
             if (x in cur.left..cur.right && y in cur.top..cur.bottom) return CropDragHandle.MOVE_INSIDE
             return CropDragHandle.NEW_BOX
         }
@@ -763,11 +1220,18 @@ internal fun FrozenCropOverlay(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(wPx, hPx) {
+                .pointerInput(wPx, hPx, ocrBlocks) {
                     detectTapGestures { tap ->
                         val cur = box
-                        if (cur != null && (tap.x !in cur.left..cur.right || tap.y !in cur.top..cur.bottom)) {
-                            // 点选区外空白立即取消选中
+                        // 优先尝试点击命中 OCR 文字块实现一键框选该段落
+                        val sx = frozenBitmap.width.toFloat() / wPx.coerceAtLeast(1f)
+                        val sy = frozenBitmap.height.toFloat() / hPx.coerceAtLeast(1f)
+                        val tapBmpX = (tap.x * sx).roundToInt()
+                        val tapBmpY = (tap.y * sy).roundToInt()
+                        val hitBlock = ocrBlocks.firstOrNull { it.rect.contains(tapBmpX, tapBmpY) }
+                        if (hitBlock != null && (cur == null || tap.x !in cur.left..cur.right || tap.y !in cur.top..cur.bottom)) {
+                            box = bitmapRectToCanvas(hitBlock.rect)
+                        } else if (cur != null && (tap.x !in cur.left..cur.right || tap.y !in cur.top..cur.bottom)) {
                             box = null
                         }
                     }
@@ -837,10 +1301,21 @@ internal fun FrozenCropOverlay(
                     )
                 },
         ) {
-            val dim = Color(0x88141210)
+            val dim = Color(0x78141210)
             val cur = box
             if (cur == null) {
                 drawRect(dim, topLeft = Offset.Zero, size = size)
+                // 空画布态以淡虚线标出已识别 OCR 段落，提示轻点即可选中
+                ocrBlocks.forEach { node ->
+                    val b = bitmapRectToCanvas(node.rect)
+                    drawRoundRect(
+                        color = LensAmber.copy(alpha = 0.34f),
+                        topLeft = Offset(b.left, b.top),
+                        size = Size((b.right - b.left).coerceAtLeast(8f), (b.bottom - b.top).coerceAtLeast(8f)),
+                        cornerRadius = CornerRadius(14f, 14f),
+                        style = Stroke(width = 2.2f, pathEffect = ocrDash),
+                    )
+                }
             } else {
                 val l = min(cur.left, cur.right)
                 val r = max(cur.left, cur.right)
@@ -860,26 +1335,20 @@ internal fun FrozenCropOverlay(
                         cornerRadius = CornerRadius(14f, 14f),
                         style = Stroke(width = 3.5f),
                     )
-                    // 四角 L 形可拖动缩放把手
-                    val arm = 30f
+                    val arm = min(28f, min(r - l, b - t) * 0.28f)
                     val strokeW = 7f
-                    // TL
                     drawLine(LensIvory, Offset(l, t), Offset(l + arm, t), strokeW, StrokeCap.Round)
                     drawLine(LensIvory, Offset(l, t), Offset(l, t + arm), strokeW, StrokeCap.Round)
-                    // TR
                     drawLine(LensIvory, Offset(r, t), Offset(r - arm, t), strokeW, StrokeCap.Round)
                     drawLine(LensIvory, Offset(r, t), Offset(r, t + arm), strokeW, StrokeCap.Round)
-                    // BL
                     drawLine(LensIvory, Offset(l, b), Offset(l + arm, b), strokeW, StrokeCap.Round)
                     drawLine(LensIvory, Offset(l, b), Offset(l, b - arm), strokeW, StrokeCap.Round)
-                    // BR
                     drawLine(LensIvory, Offset(r, b), Offset(r - arm, b), strokeW, StrokeCap.Round)
                     drawLine(LensIvory, Offset(r, b), Offset(r, b - arm), strokeW, StrokeCap.Round)
 
-                    // 四边中点微调短条
                     val midX = (l + r) / 2f
                     val midY = (t + b) / 2f
-                    val barHalf = 20f
+                    val barHalf = min(18f, min(r - l, b - t) * 0.18f)
                     val edgeColor = LensIvory.copy(alpha = 0.82f)
                     drawLine(edgeColor, Offset(midX - barHalf, t), Offset(midX + barHalf, t), 6f, StrokeCap.Round)
                     drawLine(edgeColor, Offset(midX - barHalf, b), Offset(midX + barHalf, b), 6f, StrokeCap.Round)
@@ -889,9 +1358,8 @@ internal fun FrozenCropOverlay(
             }
         }
 
-        // 选区右上方独立取消选中微钮（错开右上角缩放把手，保证四角全部顺手可拖）
         val activeBox = box
-        if (activeBox != null && activeBox.right - activeBox.left > 60f) {
+        if (activeBox != null && activeBox.right - activeBox.left > 60f && activeHandle == CropDragHandle.NONE) {
             val btnSizePx = with(density) { 28.dp.toPx() }
             val gapPx = with(density) { 10.dp.toPx() }
             val btnX = (activeBox.right - btnSizePx).coerceIn(16f, wPx - btnSizePx - 16f)
@@ -915,17 +1383,17 @@ internal fun FrozenCropOverlay(
             }
         }
 
-        // 顶部提示与退出条（留出安全状态栏距）
+        // 顶部提示与快捷操作条
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 46.dp)
+                .padding(top = 46.dp, start = 12.dp, end = 12.dp)
                 .clip(RoundedCornerShape(999.dp))
                 .background(LensDarkBg)
                 .border(1.dp, LensAmber.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = 13.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(
                 imageVector = Icons.Outlined.Crop,
@@ -934,20 +1402,37 @@ internal fun FrozenCropOverlay(
                 modifier = Modifier.size(15.dp),
             )
             Text(
-                text = if (activeBox != null) "拖四角调大小 · 点空白取消选中" else "在画面任意处拖动框选",
+                text = when {
+                    activeBox != null -> "拖边角微调 · 点空白重选"
+                    ocrBlocks.isNotEmpty() -> "手划拉框 · 或轻点虚线段落"
+                    else -> "在画面任意处一划拉框"
+                },
                 color = LensTextPrimary,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold,
             )
+            if (activeBox == null && lastCropRect != null) {
+                Text(
+                    text = "上次选区",
+                    color = LensAmber,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(LensAmber.copy(alpha = 0.16f))
+                        .clickable { box = bitmapRectToCanvas(lastCropRect) }
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
             Text(
                 text = "退出",
                 color = LensTextSecondary,
-                fontSize = 11.5.sp,
+                fontSize = 11.sp,
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
                     .background(Color(0x18F4EFE6))
                     .clickable(onClick = onDismiss)
-                    .padding(horizontal = 10.dp, vertical = 3.dp),
+                    .padding(horizontal = 9.dp, vertical = 3.dp),
             )
         }
 
@@ -961,24 +1446,37 @@ internal fun FrozenCropOverlay(
             return ScreenRect(rl, rt, rr, rb)
         }
 
-        // 底部操作胶囊
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 44.dp, start = 18.dp, end = 18.dp)
-                .widthIn(max = 380.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(LensDarkBg)
-                .border(1.dp, LensAmber.copy(alpha = 0.36f), RoundedCornerShape(14.dp))
-                .padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (activeBox != null) {
+        // 就近浮动操作胶囊（有选区且非拖拽中时紧贴选区下沿或上沿，空画布态沉底）
+        if (activeBox != null && activeHandle == CropDragHandle.NONE) {
+            val barWidthPx = with(density) { min(340f, maxWidth.value - 28f).dp.toPx() }
+            val barHeightPx = with(density) { 48.dp.toPx() }
+            val barGapPx = with(density) { 12.dp.toPx() }
+            val safeMarginPx = with(density) { 14.dp.toPx() }
+            val boxCenterX = (activeBox.left + activeBox.right) / 2f
+            val barX = (boxCenterX - barWidthPx / 2f)
+                .coerceIn(safeMarginPx, (wPx - barWidthPx - safeMarginPx).coerceAtLeast(safeMarginPx))
+            val placeBelowY = activeBox.bottom + barGapPx
+            val placeAboveY = activeBox.top - barHeightPx - barGapPx
+            val barY = when {
+                placeBelowY + barHeightPx <= hPx - with(density) { 36.dp.toPx() } -> placeBelowY
+                placeAboveY >= with(density) { 96.dp.toPx() } -> placeAboveY
+                else -> (hPx - barHeightPx - with(density) { 44.dp.toPx() }).coerceAtLeast(with(density) { 96.dp.toPx() })
+            }
+            Row(
+                modifier = Modifier
+                    .offset { IntOffset(barX.roundToInt(), barY.roundToInt()) }
+                    .width(with(density) { barWidthPx.toDp() })
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(LensDarkBg)
+                    .border(1.2.dp, LensAmber.copy(alpha = 0.44f), RoundedCornerShape(14.dp))
+                    .padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 CardActionPill(
                     label = "翻译",
                     icon = Icons.Outlined.Translate,
                     primary = true,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1.15f),
                     onClick = { onTranslateRect(mapBoxToBitmap(activeBox)) },
                 )
                 CardActionPill(
@@ -994,12 +1492,24 @@ internal fun FrozenCropOverlay(
                     onClick = { onDeepReadRect(mapBoxToBitmap(activeBox)) },
                 )
                 CardActionPill(
-                    label = "取消选",
+                    label = "重选",
                     icon = Icons.Outlined.Refresh,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(0.95f),
                     onClick = { box = null },
                 )
-            } else {
+            }
+        } else if (activeBox == null) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 44.dp, start = 18.dp, end = 18.dp)
+                    .widthIn(max = 360.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(LensDarkBg)
+                    .border(1.dp, LensAmber.copy(alpha = 0.36f), RoundedCornerShape(14.dp))
+                    .padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 CardActionPill(
                     label = "全屏识译",
                     icon = Icons.Outlined.Translate,
@@ -1025,54 +1535,328 @@ data class FullScreenTranslatedBlock(
 )
 
 /**
- * 全屏原位双语覆盖层（窗口设为 FLAG_NOT_TOUCHABLE 触摸穿透！
- * 底层页面正常可滑，一滑动自动收起；也可点边缘高亮的「×」耳标立刻收起）。
+ * 全屏双语对照层（彻底重构，原生 App / 聊天截图 / 漫画 / 游戏全场景真正可用）：
+ * - 默认「原位覆盖态」：译文紧贴各自原文气泡 `rect.top` 覆盖显示，并做安全区钳位，不再向下溢出互相踩踏；
+ * - 一键切换「逐段双语对照卡」：以干净的双语卡片清单列出全屏所有段落（日文原句 + 中文译文 + 点击朗读/复制），学日语极清晰；
+ * - 底部可控浮条：按住「透视」瞬间全屏淡隐露出完整原图、一键「重扫」刷新当前屏、一键「✕ 关闭」。
  */
 @Composable
 internal fun FullScreenBilingualOverlay(
     blocks: List<FullScreenTranslatedBlock>,
+    scanning: Boolean,
+    readingMode: LensReadingMode,
     fontSizeSp: Float,
+    onRescan: () -> Unit,
+    onCopyAll: () -> Unit,
+    onSpeakText: (String) -> Unit,
+    onDismiss: () -> Unit,
 ) {
     val density = LocalDensity.current
-    Box(modifier = Modifier.fillMaxSize()) {
-        blocks.forEach { item ->
-            val rect = item.node.rect
-            val widthDp = with(density) { rect.width.coerceAtLeast(160).toDp() }
-            // 优先贴在原文下方 2px，不遮原文，底部空间不足时再覆盖在原位
-            val targetTop = rect.bottom + 2
-            Box(
+    var showBilingualSheet by remember(readingMode) {
+        mutableStateOf(readingMode == LensReadingMode.LEARNING)
+    }
+    var peekingOriginal by remember { mutableStateOf(false) }
+    val overlayAlpha by animateFloatAsState(
+        targetValue = if (peekingOriginal) 0.06f else 1f,
+        animationSpec = tween(120),
+        label = "fullPeekAlpha",
+    )
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+    ) {
+        val maxWPx = with(density) { maxWidth.toPx() }
+        val maxHPx = with(density) { maxHeight.toPx() }
+        val safeTopPx = with(density) { 46.dp.toPx() }
+        val safeBottomReservePx = with(density) { 96.dp.toPx() }
+        val marginPx = with(density) { 10.dp.toPx() }
+
+        if (scanning && blocks.isEmpty()) {
+            Row(
                 modifier = Modifier
-                    .offset { IntOffset(rect.left.coerceAtLeast(12), targetTop.coerceAtLeast(48)) }
-                    .widthIn(min = 120.dp, max = widthDp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xEB181512))
-                    .border(1.dp, LensAmber.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .align(Alignment.Center)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(LensDarkBg)
+                    .border(1.dp, LensAmber.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = if (item.translated.isBlank() && item.loading) "翻译中..." else item.translated,
-                    color = LensTextPrimary,
-                    fontSize = (fontSizeSp - 2f).coerceAtLeast(11.5f).sp,
-                    lineHeight = ((fontSizeSp - 2f).coerceAtLeast(11.5f) * 1.42f).sp,
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = LensAmber,
                 )
+                Text(
+                    text = "正在扫描整屏文字并批量翻译...",
+                    color = LensIvory,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        } else if (showBilingualSheet) {
+            // 逐段双语对照清单一览卡（学日语友好，可滚动/点段朗读/一键复制）
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(start = 16.dp, end = 16.dp, top = 52.dp, bottom = 104.dp)
+                    .widthIn(max = 520.dp)
+                    .alpha(overlayAlpha)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xF5181512),
+                border = BorderStroke(1.2.dp, LensAmber.copy(alpha = 0.48f)),
+                shadowElevation = 18.dp,
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "全屏逐段双语对照 · 共 ${blocks.size} 段",
+                            color = LensAmber,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            HeaderMiniChip(label = "复制全部", active = false, onClick = onCopyAll)
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0x1AF4EFE6))
+                                    .clickable(onClick = onDismiss),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "关闭",
+                                    tint = LensTextSecondary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        blocks.forEachIndexed { idx, item ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0x0CF4EFE6))
+                                    .border(1.dp, LensHairline, RoundedCornerShape(12.dp))
+                                    .clickable { onSpeakText(item.node.text) }
+                                    .padding(horizontal = 11.dp, vertical = 9.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Text(
+                                        text = item.node.text,
+                                        color = Color(0xFFB8AEA1),
+                                        fontSize = (fontSizeSp - 2f).coerceAtLeast(11.5f).sp,
+                                        lineHeight = ((fontSizeSp - 2f).coerceAtLeast(11.5f) * 1.48f).sp,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.VolumeUp,
+                                        contentDescription = "朗读第 ${idx + 1} 段",
+                                        tint = LensAmber.copy(alpha = 0.8f),
+                                        modifier = Modifier
+                                            .padding(start = 8.dp, top = 2.dp)
+                                            .size(14.dp),
+                                    )
+                                }
+                                if (item.translated.isBlank() && item.loading) {
+                                    Text(
+                                        text = "翻译中...",
+                                        color = LensAmber,
+                                        fontSize = 12.sp,
+                                    )
+                                } else {
+                                    Text(
+                                        text = item.translated,
+                                        color = LensTextPrimary,
+                                        fontSize = fontSizeSp.sp,
+                                        lineHeight = (fontSizeSp * 1.50f).sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            // 原位贴译覆盖模式：每段直接覆盖在原气泡 rect.top 处，避免向下踩踏下一条消息
+            blocks.forEach { item ->
+                val rect = item.node.rect
+                val minW = with(density) { 108.dp.toPx() }
+                val targetW = (rect.width + with(density) { 16.dp.toPx() })
+                    .coerceIn(minW, (maxWPx - marginPx * 2).coerceAtLeast(minW))
+                val x = (rect.left - with(density) { 6.dp.toPx() })
+                    .coerceIn(marginPx, (maxWPx - marginPx - targetW).coerceAtLeast(marginPx))
+                val y = (rect.top - with(density) { 4.dp.toPx() })
+                    .coerceIn(safeTopPx, (maxHPx - safeBottomReservePx - with(density) { 44.dp.toPx() }).coerceAtLeast(safeTopPx))
+                val maxBoxH = (rect.height + with(density) { 36.dp.toPx() })
+                    .coerceIn(with(density) { 36.dp.toPx() }, with(density) { 210.dp.toPx() })
+
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+                        .width(with(density) { targetW.toDp() })
+                        .heightIn(min = with(density) { rect.height.toDp() }.coerceAtMost(140.dp), max = with(density) { maxBoxH.toDp() })
+                        .alpha(overlayAlpha)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xF51A1612))
+                        .border(1.dp, LensAmber.copy(alpha = 0.52f), RoundedCornerShape(12.dp))
+                        .clickable { onSpeakText(item.node.text) }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        text = if (item.translated.isBlank() && item.loading) "翻译中..." else item.translated,
+                        color = LensTextPrimary,
+                        fontSize = (fontSizeSp - 0.5f).coerceAtLeast(12.5f).sp,
+                        lineHeight = ((fontSizeSp - 0.5f).coerceAtLeast(12.5f) * 1.46f).sp,
+                        fontWeight = FontWeight.Medium,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 
-        // 底部纯提示胶囊（不阻挡触摸；滑动页面或点边缘「×」耳标即可收起）
-        Box(
+        // 底部可控交互胶囊条：按住透视 / 切原位or逐段对照 / 重扫本屏 / 关闭
+        Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 42.dp)
+                .padding(bottom = 40.dp, start = 14.dp, end = 14.dp)
                 .clip(RoundedCornerShape(999.dp))
                 .background(LensDarkBg)
-                .border(1.dp, LensAmber.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
-                .padding(horizontal = 14.dp, vertical = 7.dp),
+                .border(1.2.dp, LensAmber.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(
-                text = "已对照翻译 ${blocks.size} 处 · 滑动页面或点边缘 × 收起",
-                color = LensTextSecondary,
-                fontSize = 11.5.sp,
-            )
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (peekingOriginal) LensAmber.copy(alpha = 0.28f) else Color(0x16F4EFE6))
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            peekingOriginal = true
+                            waitForUpOrCancellation()
+                            peekingOriginal = false
+                        }
+                    }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Visibility,
+                    contentDescription = null,
+                    tint = LensAmber,
+                    modifier = Modifier.size(13.dp),
+                )
+                Text(
+                    text = if (peekingOriginal) "透视中" else "按住透视",
+                    color = LensIvory,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (showBilingualSheet) LensAmber.copy(alpha = 0.22f) else Color(0x16F4EFE6))
+                    .clickable { showBilingualSheet = !showBilingualSheet }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.SwapHoriz,
+                    contentDescription = null,
+                    tint = LensAmber,
+                    modifier = Modifier.size(13.dp),
+                )
+                Text(
+                    text = if (showBilingualSheet) "原位贴译" else "逐段对照",
+                    color = LensIvory,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0x16F4EFE6))
+                    .clickable(onClick = onRescan)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Refresh,
+                    contentDescription = null,
+                    tint = LensTextPrimary,
+                    modifier = Modifier.size(13.dp),
+                )
+                Text(
+                    text = "重扫",
+                    color = LensTextPrimary,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(LensIvory)
+                    .clickable(onClick = onDismiss),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = "关闭全屏双语",
+                    tint = LensInk,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
         }
     }
 }
@@ -1137,15 +1921,75 @@ internal fun QuickSettingsOverlay(
                         fontSize = 14.5.sp,
                         fontWeight = FontWeight.Bold,
                     )
-                    Icon(
-                        imageVector = Icons.Outlined.Close,
-                        contentDescription = "关闭",
-                        tint = LensTextSecondary,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clickable(onClick = onDismiss),
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(LensAmber.copy(alpha = 0.16f))
+                                .border(1.dp, LensAmber.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                .clickable(onClick = onOpenFullHub)
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "完整设置",
+                                color = LensIvory,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = "打开完整设置",
+                                tint = LensAmber,
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "关闭",
+                            tint = LensTextSecondary,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clickable(onClick = onDismiss),
+                        )
+                    }
                 }
+
+                // 第 1 项：阅读风格（正常模式 vs 学习模式）与 译卡位置（原位贴译 vs 旁侧对照）
+                QuickSectionLabel("阅读模式 / 译卡位置")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(modifier = Modifier.weight(1.1f)) {
+                        QuickSegmentRow(
+                            options = LensReadingMode.entries.map { it.label },
+                            selectedIndex = LensReadingMode.entries.indexOf(config.readingMode).coerceAtLeast(0),
+                            onSelect = { idx ->
+                                onUpdateConfig { it.copy(readingMode = LensReadingMode.entries[idx]) }
+                            },
+                        )
+                    }
+                    Box(modifier = Modifier.weight(0.95f)) {
+                        QuickSegmentRow(
+                            options = LensResultStyle.entries.map { it.label },
+                            selectedIndex = LensResultStyle.entries.indexOf(config.resultStyle).coerceAtLeast(0),
+                            onSelect = { idx ->
+                                onUpdateConfig { it.copy(resultStyle = LensResultStyle.entries[idx]) }
+                            },
+                        )
+                    }
+                }
+                Text(
+                    text = config.readingMode.summary,
+                    color = LensTextSecondary,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                )
 
                 // 翻译引擎策略（支持本地优先！）
                 QuickSectionLabel("翻译模式（支持本地优先）")

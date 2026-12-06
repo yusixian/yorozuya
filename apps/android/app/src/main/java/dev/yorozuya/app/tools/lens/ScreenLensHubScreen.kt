@@ -774,6 +774,37 @@ private fun LensSettingsBlocks(
     YorozuyaSectionLabel("译文浮卡、隐私与缓存")
     YorozuyaCard(padding = 14.dp) {
         Text(
+            text = "阅读模式与译卡默认位置",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val readingModes = LensReadingMode.entries
+            YorozuyaSegmentedBar(
+                options = readingModes.map { it.label },
+                selectedIndex = readingModes.indexOf(config.readingMode).coerceAtLeast(0),
+                onSelect = { idx -> onUpdateConfig { it.copy(readingMode = readingModes[idx]) } },
+                modifier = Modifier.weight(1.1f),
+            )
+            val resultStyles = LensResultStyle.entries
+            YorozuyaSegmentedBar(
+                options = resultStyles.map { it.label },
+                selectedIndex = resultStyles.indexOf(config.resultStyle).coerceAtLeast(0),
+                onSelect = { idx -> onUpdateConfig { it.copy(resultStyle = resultStyles[idx]) } },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Text(
+            text = config.readingMode.summary,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        HorizontalDivider(color = extColors.hairline)
+        Text(
             text = "译文字号与浮卡底色",
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,

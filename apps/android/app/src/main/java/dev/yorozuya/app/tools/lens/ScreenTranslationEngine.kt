@@ -220,6 +220,144 @@ class ScreenTranslationEngine(
         Result.success(ScreenTranslationOutcome(translation = main, furiganaLine = furi, fromCache = false, engineTag = "AI 译文"))
     }
 
+    /**
+     * 面向「全屏双语对照」的单次批量流式翻译：
+     * 用一次请求按编号 `[1] ... [2] ...` 翻译整屏所有段落，相比并发 N 个独立请求速度提升数倍、
+     * 上下文连贯且不触发 API 并发限流；本地优先模式下先用离线包瞬出全部初稿再由 AI 逐条润色！
+     */
+    suspend fun translateBatchWithConfig(
+        sources: List<String>,
+        config: ScreenLensConfig,
+        onItemProgress: (index: Int, translated: String, done: Boolean) -> Unit,
+    ): Result<List<String>> = withContext(Dispatchers.IO) {
+        if (sources.isEmpty()) return@withContext Result.success(emptyList())
+        val cleanedList = sources.map { it.trim() }
+        val results = MutableList(cleanedList.size) { "" }
+
+        if (config.translationMode == LensTranslationMode.LOCAL_OCR_ONLY) {
+            cleanedList.forEachIndexed { i, src ->
+                results[i] = src
+                onItemProgress(i, src, true)
+            }
+            return@withContext Result.success(results)
+        }
+
+        // 先尝试命中每条缓存
+        val uncachedIndices = mutableListOf<Int>()
+        cleanedList.forEachIndexed { idx, src ->
+            val cached = cache.get(src, config.targetLanguage, false)
+            if (cached != null && config.translationMode != LensTranslationMode.LOCAL_ONLY) {
+                val (main, _) = parseTranslationOutput(cached)
+                results[idx] = main
+                onItemProgress(idx, main, true)
+            } else {
+                uncachedIndices += idx
+            }
+        }
+        if (uncachedIndices.isEmpty()) {
+            return@withContext Result.success(results)
+        }
+
+        // 本地离线模式或本地优先模式：先秒出离线译文
+        if (config.translationMode == LensTranslationMode.LOCAL_ONLY ||
+            config.translationMode == LensTranslationMode.LOCAL_FIRST_THEN_AI
+        ) {
+            var localFailedErr: Throwable? = null
+            for (idx in uncachedIndices) {
+                val localRes = localTranslateEngine.translateOffline(
+                    sourceText = cleanedList[idx],
+                    sourceLangHint = config.sourceLanguage,
+                    targetLanguage = config.targetLanguage,
+                    autoDownloadIfMissing = false,
+                )
+                val translated = localRes.getOrNull()?.trim().orEmpty()
+                if (translated.isNotEmpty()) {
+                    results[idx] = translated
+                    onItemProgress(idx, translated, config.translationMode == LensTranslationMode.LOCAL_ONLY)
+                } else if (localFailedErr == null) {
+                    localFailedErr = localRes.exceptionOrNull()
+                }
+            }
+            if (config.translationMode == LensTranslationMode.LOCAL_ONLY) {
+                return@withContext if (results.any { it.isNotBlank() }) {
+                    Result.success(results)
+                } else {
+                    Result.failure(localFailedErr ?: IllegalStateException("离线翻译未就绪，请先下载语言包"))
+                }
+            }
+        }
+
+        // AI 单次批量流式润色
+        val provider = resolveTargetProvider(config.providerIdOverride)
+        val apiKey = provider?.let { repository.getProviderApiKey(it) }
+        if (provider == null || apiKey == null) {
+            // 若已有离线译文则优雅兜底
+            if (results.any { it.isNotBlank() }) {
+                uncachedIndices.forEach { idx -> onItemProgress(idx, results[idx].ifBlank { cleanedList[idx] }, true) }
+                return@withContext Result.success(results)
+            }
+            return@withContext Result.failure(IllegalStateException("请先配置 AI 接口或下载离线语言包"))
+        }
+
+        val targetLabel = when (config.targetLanguage) {
+            "ja" -> "自然地道的日语"
+            "en" -> "自然简洁的英文"
+            else -> "自然简洁的简体中文"
+        }
+        val batchPrompt = buildString {
+            appendLine("请将以下编号段落逐条翻译为$targetLabel。")
+            appendLine("严格按 [1] 译文、[2] 译文... 的格式逐行输出，每条保留原编号且不要合并或漏条，严禁额外开场白。")
+        }.trim()
+        val userPayload = uncachedIndices.mapIndexed { pos, idx ->
+            "[${pos + 1}] ${cleanedList[idx].replace('\n', ' ')}"
+        }.joinToString("\n")
+
+        val req = AiRequest(
+            profile = provider,
+            systemPrompt = batchPrompt,
+            userPrompt = userPayload,
+            attachments = emptyList(),
+            modelOverride = config.fastModelOverride.trim().takeIf { it.isNotEmpty() },
+        )
+
+        val sb = StringBuilder()
+        var errMsg: String? = null
+        runCatching {
+            aiClient.streamAnalyze(req, apiKey).collect { event ->
+                when (event) {
+                    is AiStreamEvent.Delta -> {
+                        sb.append(event.text)
+                        val parsed = parseBatchNumberedOutput(sb.toString(), uncachedIndices.size)
+                        parsed.forEach { (localPos, translated) ->
+                            val targetIdx = uncachedIndices[localPos]
+                            results[targetIdx] = translated
+                            onItemProgress(targetIdx, translated, false)
+                        }
+                    }
+                    is AiStreamEvent.Error -> errMsg = event.message
+                    is AiStreamEvent.Completed -> Unit
+                }
+            }
+        }.onFailure { err -> errMsg = err.message }
+
+        val finalParsed = parseBatchNumberedOutput(sb.toString(), uncachedIndices.size)
+        uncachedIndices.forEachIndexed { localPos, targetIdx ->
+            val polished = finalParsed[localPos]?.takeIf { it.isNotBlank() }
+            if (polished != null) {
+                results[targetIdx] = polished
+                cache.put(cleanedList[targetIdx], config.targetLanguage, false, polished)
+                onItemProgress(targetIdx, polished, true)
+            } else {
+                onItemProgress(targetIdx, results[targetIdx].ifBlank { errMsg ?: "翻译失败" }, true)
+            }
+        }
+        if (finalParsed.isEmpty() && results.all { it.isBlank() }) {
+            Result.failure(IllegalStateException(errMsg ?: "批量翻译失败"))
+        } else {
+            Result.success(results)
+        }
+    }
+
     suspend fun deepReadImageStream(
         bitmap: Bitmap,
         ocrHint: String?,
@@ -373,6 +511,22 @@ class ScreenTranslationEngine(
     }
 
     companion object {
+        private val BATCH_ITEM_REGEX = Regex("""(?m)^\s*\[(\d+)]\s*(.+?)(?=(?:\r?\n\s*\[\d+])|\z)""", setOf(RegexOption.DOT_MATCHES_ALL))
+
+        internal fun parseBatchNumberedOutput(raw: String, expectedCount: Int): Map<Int, String> {
+            if (raw.isBlank() || expectedCount <= 0) return emptyMap()
+            val out = linkedMapOf<Int, String>()
+            BATCH_ITEM_REGEX.findAll(raw).forEach { m ->
+                val oneBased = m.groupValues[1].toIntOrNull() ?: return@forEach
+                val idx = oneBased - 1
+                if (idx in 0 until expectedCount) {
+                    val value = m.groupValues[2].trim()
+                    if (value.isNotEmpty()) out[idx] = value
+                }
+            }
+            return out
+        }
+
         internal fun parseTranslationOutput(raw: String): Pair<String, String?> {
             val trimmed = raw.trim()
             val markerIdx = trimmed.indexOf("\n读音：")
