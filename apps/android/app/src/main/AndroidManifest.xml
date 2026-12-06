@@ -17,6 +17,13 @@
         android:name="android.hardware.camera"
         android:required="false" />
 
+    <!-- Android 11+ (API 30+) 必须显式声明 TTS_SERVICE 查询权限，否则 TextToSpeech 无法发现并绑定系统语音引擎 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".YorozuyaApplication"
         android:allowBackup="false"
