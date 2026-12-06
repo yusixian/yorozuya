@@ -13,6 +13,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -34,7 +36,18 @@ data class ReleaseUpdateInfo(
     val isNewer: Boolean,
     val sha256: String? = null,
     val requiresAuthHeader: Boolean = true,
-)
+    val deltaAssetName: String? = null,
+    val deltaAssetApiUrl: String? = null,
+    val deltaAssetSizeBytes: Long = 0L,
+) {
+    val hasDeltaPatch: Boolean
+        get() = !deltaAssetApiUrl.isNullOrBlank() &&
+            deltaAssetSizeBytes > 0L &&
+            (assetSizeBytes <= 0L || deltaAssetSizeBytes < assetSizeBytes)
+
+    val effectiveDownloadSizeBytes: Long
+        get() = if (hasDeltaPatch) deltaAssetSizeBytes else assetSizeBytes
+}
 
 data class DownloadProgressSnapshot(
     val downloadedBytes: Long,
@@ -83,6 +96,7 @@ class AppUpdater(
         repoSlug: String,
         currentVersionName: String,
         githubToken: String?,
+        installedApkFile: File? = null,
     ): Result<ReleaseUpdateInfo> = withContext(Dispatchers.IO) {
         try {
             val slug = repoSlug.trim().trim('/')
@@ -120,15 +134,25 @@ class AppUpdater(
                     val title = obj["name"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: tag
                     val notes = obj["body"]?.jsonPrimitive?.content.orEmpty()
                     val assets = obj["assets"]?.jsonArray.orEmpty()
-                    val apkAsset = assets.firstOrNull { a ->
-                        a.jsonObject["name"]?.jsonPrimitive?.content?.endsWith(".apk", ignoreCase = true) == true
-                    }?.jsonObject ?: continue
+                    val apkAsset = selectBestApkAsset(assets) ?: continue
 
                     val assetName = apkAsset["name"]?.jsonPrimitive?.content ?: "update.apk"
                     val assetApiUrl = apkAsset["url"]?.jsonPrimitive?.content
                         ?: apkAsset["browser_download_url"]?.jsonPrimitive?.content
                         ?: continue
                     val size = apkAsset["size"]?.jsonPrimitive?.longOrNull ?: 0L
+                    val baseSha8 = installedApkFile
+                        ?.takeIf { it.exists() && it.isFile && it.canRead() }
+                        ?.let { runCatching { ApkDeltaPatcher.sha256Hex(it).take(8) }.getOrNull() }
+                    val deltaAsset = selectBestDeltaAsset(
+                        assets = assets,
+                        currentVersionName = currentVersionName,
+                        baseApkSha8 = baseSha8,
+                    )
+                    val deltaName = deltaAsset?.get("name")?.jsonPrimitive?.content
+                    val deltaApiUrl = deltaAsset?.get("url")?.jsonPrimitive?.content
+                        ?: deltaAsset?.get("browser_download_url")?.jsonPrimitive?.content
+                    val deltaSize = deltaAsset?.get("size")?.jsonPrimitive?.longOrNull ?: 0L
 
                     return@withContext Result.success(
                         ReleaseUpdateInfo(
@@ -139,6 +163,9 @@ class AppUpdater(
                             assetApiUrl = assetApiUrl,
                             assetSizeBytes = size,
                             isNewer = isNewerVersion(tag, currentVersionName),
+                            deltaAssetName = deltaName,
+                            deltaAssetApiUrl = deltaApiUrl,
+                            deltaAssetSizeBytes = deltaSize,
                         ),
                     )
                 }
@@ -228,9 +255,20 @@ class AppUpdater(
     }
 
     /**
-     * 查询目标版本未完成的 `.part` 断点文件已下载字节数。
+     * 查询目标版本未完成的 `.part` 断点文件已下载字节数（优先返回增量补丁断点，否则返回全量断点）。
      */
     fun getPartialBytes(updatesDir: File, info: ReleaseUpdateInfo): Long {
+        if (info.hasDeltaPatch) {
+            val deltaPart = resolveDeltaPartFile(updatesDir, info)
+            if (deltaPart != null && deltaPart.exists() && deltaPart.isFile) {
+                val len = deltaPart.length()
+                if (info.deltaAssetSizeBytes > 0L && len > info.deltaAssetSizeBytes) {
+                    deltaPart.delete()
+                } else if (len > 0L) {
+                    return len
+                }
+            }
+        }
         val part = resolvePartFile(updatesDir, info)
         if (!part.exists() || !part.isFile) return 0L
         val len = part.length()
@@ -247,21 +285,23 @@ class AppUpdater(
     fun clearTargetFiles(updatesDir: File, info: ReleaseUpdateInfo) {
         resolveFinalApkFile(updatesDir, info).delete()
         resolvePartFile(updatesDir, info).delete()
+        resolveDeltaFile(updatesDir, info)?.delete()
+        resolveDeltaPartFile(updatesDir, info)?.delete()
     }
 
     /**
-     * 支持 HTTP Range 断点续传 + 断流自动重新换取签名直链 + 指数退避重试的大文件 APK 下载。
+     * 支持增量补丁（YDP1）优先 + HTTP Range 断点续传 + 断流自动重连 + 补丁失败自动回退全量下载。
      * - 协程取消（用户暂停/取消）时会完整保留 `.part` 文件并重新抛出 `CancellationException`。
      */
     suspend fun downloadApkResumable(
         updatesDir: File,
         info: ReleaseUpdateInfo,
         githubToken: String?,
+        installedApkFile: File? = null,
         onProgress: (DownloadProgressSnapshot) -> Unit,
     ): Result<File> = withContext(Dispatchers.IO) {
         updatesDir.mkdirs()
         val finalFile = resolveFinalApkFile(updatesDir, info)
-        val partFile = resolvePartFile(updatesDir, info)
 
         // 1. 命中完整本地缓存直接秒装
         findCachedApk(updatesDir, info)?.let { cached ->
@@ -275,17 +315,104 @@ class AppUpdater(
         }
 
         val cleanToken = githubToken?.replace(Regex("\\s+"), "").orEmpty()
+
+        // 2. 若 Release 提供了匹配的增量补丁且本机基准 APK 可读，优先走增量下载 + 本地流式合成
+        val deltaUrl = info.deltaAssetApiUrl
+        val deltaFile = resolveDeltaFile(updatesDir, info)
+        val deltaPartFile = resolveDeltaPartFile(updatesDir, info)
+        if (info.hasDeltaPatch &&
+            !deltaUrl.isNullOrBlank() &&
+            deltaFile != null &&
+            deltaPartFile != null &&
+            installedApkFile != null &&
+            installedApkFile.exists() &&
+            installedApkFile.isFile &&
+            installedApkFile.canRead()
+        ) {
+            val deltaRes = downloadAssetResumable(
+                assetApiUrl = deltaUrl,
+                expectedSizeBytes = info.deltaAssetSizeBytes,
+                requiresAuthHeader = info.requiresAuthHeader,
+                partFile = deltaPartFile,
+                finalFile = deltaFile,
+                updatesDir = updatesDir,
+                cleanToken = cleanToken,
+                cleanupOtherFiles = false,
+                onProgress = onProgress,
+            )
+            val downloadedPatch = deltaRes.getOrNull()
+            if (downloadedPatch != null) {
+                val patched = runCatching {
+                    ApkDeltaPatcher.applyPatch(
+                        baseApk = installedApkFile,
+                        patchFile = downloadedPatch,
+                        outputApk = finalFile,
+                    )
+                }.getOrNull()
+                downloadedPatch.delete()
+                deltaPartFile.delete()
+                if (patched != null && patched.exists() && patched.length() > 0L) {
+                    cleanupOldUpdateFiles(updatesDir, finalFile)
+                    onProgress(
+                        DownloadProgressSnapshot(
+                            downloadedBytes = patched.length(),
+                            totalBytes = patched.length(),
+                        ),
+                    )
+                    return@withContext Result.success(patched)
+                }
+                finalFile.delete()
+            } else {
+                deltaFile.delete()
+                deltaPartFile.delete()
+            }
+        }
+
+        // 3. 全量断点续传下载（兜底 & 无补丁时的主路径）
+        downloadAssetResumable(
+            assetApiUrl = info.assetApiUrl,
+            expectedSizeBytes = info.assetSizeBytes,
+            requiresAuthHeader = info.requiresAuthHeader,
+            partFile = resolvePartFile(updatesDir, info),
+            finalFile = finalFile,
+            updatesDir = updatesDir,
+            cleanToken = cleanToken,
+            cleanupOtherFiles = true,
+            onProgress = onProgress,
+        )
+    }
+
+    private suspend fun downloadAssetResumable(
+        assetApiUrl: String,
+        expectedSizeBytes: Long,
+        requiresAuthHeader: Boolean,
+        partFile: File,
+        finalFile: File,
+        updatesDir: File,
+        cleanToken: String,
+        cleanupOtherFiles: Boolean,
+        onProgress: (DownloadProgressSnapshot) -> Unit,
+    ): Result<File> {
         var consecutiveFailures = 0
         var finalResult: Result<File>? = null
 
         while (finalResult == null) {
             currentCoroutineContext().ensureActive()
-            val existingBytes = getPartialBytes(updatesDir, info)
+            val existingBytes = if (partFile.exists() && partFile.isFile) {
+                val len = partFile.length()
+                if (expectedSizeBytes > 0L && len > expectedSizeBytes) {
+                    partFile.delete()
+                    0L
+                } else {
+                    len.coerceAtLeast(0L)
+                }
+            } else {
+                0L
+            }
 
-            // 如果 .part 已经刚好达到预期完整字节数，直接原子落盘
-            if (info.assetSizeBytes > 0L && existingBytes == info.assetSizeBytes) {
-                finalizeApk(partFile, finalFile, updatesDir)
-                onProgress(DownloadProgressSnapshot(existingBytes, info.assetSizeBytes))
+            if (expectedSizeBytes > 0L && existingBytes == expectedSizeBytes) {
+                finalizeFile(partFile, finalFile, updatesDir, cleanupOtherFiles)
+                onProgress(DownloadProgressSnapshot(existingBytes, expectedSizeBytes))
                 finalResult = Result.success(finalFile)
                 break
             }
@@ -294,7 +421,7 @@ class AppUpdater(
                 onProgress(
                     DownloadProgressSnapshot(
                         downloadedBytes = existingBytes,
-                        totalBytes = info.assetSizeBytes,
+                        totalBytes = expectedSizeBytes,
                     ),
                 )
             }
@@ -302,7 +429,9 @@ class AppUpdater(
             val bytesBeforeAttempt = existingBytes
             try {
                 val attemptResult = downloadOnce(
-                    info = info,
+                    assetApiUrl = assetApiUrl,
+                    expectedSizeBytes = expectedSizeBytes,
+                    requiresAuthHeader = requiresAuthHeader,
                     cleanToken = cleanToken,
                     partFile = partFile,
                     existingBytes = existingBytes,
@@ -311,15 +440,14 @@ class AppUpdater(
                 when (attemptResult) {
                     AttemptOutcome.Completed -> {
                         val finalLen = partFile.length()
-                        if (info.assetSizeBytes > 0L && finalLen < info.assetSizeBytes) {
-                            // 服务端提前 EOF（连接被代理静默截断），视作可续传断流
-                            throw IOException("连接提前结束（已收 ${formatBytes(finalLen)} / ${formatBytes(info.assetSizeBytes)}）")
+                        if (expectedSizeBytes > 0L && finalLen < expectedSizeBytes) {
+                            throw IOException("连接提前结束（已收 ${formatBytes(finalLen)} / ${formatBytes(expectedSizeBytes)}）")
                         }
-                        if (info.assetSizeBytes > 0L && finalLen > info.assetSizeBytes) {
+                        if (expectedSizeBytes > 0L && finalLen > expectedSizeBytes) {
                             partFile.delete()
                             throw IOException("安装包大小异常，准备重新下载")
                         }
-                        finalizeApk(partFile, finalFile, updatesDir)
+                        finalizeFile(partFile, finalFile, updatesDir, cleanupOtherFiles)
                         onProgress(
                             DownloadProgressSnapshot(
                                 downloadedBytes = finalFile.length(),
@@ -343,7 +471,6 @@ class AppUpdater(
                 throw e
             } catch (e: Exception) {
                 val bytesNow = if (partFile.exists()) partFile.length() else 0L
-                // 只要本轮有实打实的进度前进，就重置连续失败计数，确保大文件在弱网下能持续拼完
                 if (bytesNow > bytesBeforeAttempt) {
                     consecutiveFailures = 1
                 } else {
@@ -359,7 +486,7 @@ class AppUpdater(
                     onProgress(
                         DownloadProgressSnapshot(
                             downloadedBytes = bytesNow,
-                            totalBytes = info.assetSizeBytes,
+                            totalBytes = expectedSizeBytes,
                             speedBytesPerSec = 0L,
                             retryAttempt = consecutiveFailures,
                             maxRetries = maxAutoRetries,
@@ -370,7 +497,7 @@ class AppUpdater(
                 }
             }
         }
-        finalResult ?: Result.failure(IOException("下载未完成"))
+        return finalResult ?: Result.failure(IOException("下载未完成"))
     }
 
     /**
@@ -395,7 +522,9 @@ class AppUpdater(
     }
 
     private suspend fun downloadOnce(
-        info: ReleaseUpdateInfo,
+        assetApiUrl: String,
+        expectedSizeBytes: Long,
+        requiresAuthHeader: Boolean,
         cleanToken: String,
         partFile: File,
         existingBytes: Long,
@@ -403,12 +532,12 @@ class AppUpdater(
     ): AttemptOutcome {
         // 第一步：每次都向下载入口换取新鲜的 302 签名直链（避免旧签名 URL 过期）
         val step1Req = Request.Builder()
-            .url(info.assetApiUrl)
+            .url(assetApiUrl)
             .get()
             .header("User-Agent", "Yorozuya-Android")
             .header("Accept", "application/octet-stream")
             .apply {
-                if (info.requiresAuthHeader && cleanToken.isNotEmpty()) {
+                if (requiresAuthHeader && cleanToken.isNotEmpty()) {
                     header("Authorization", "Bearer $cleanToken")
                 }
                 if (existingBytes > 0L) {
@@ -435,10 +564,10 @@ class AppUpdater(
                     .build()
 
                 httpClient.newCall(step2Req).execute().use { step2Resp ->
-                    return handleBinaryResponse(step2Resp, info.assetSizeBytes, partFile, existingBytes, onProgress)
+                    return handleBinaryResponse(step2Resp, expectedSizeBytes, partFile, existingBytes, onProgress)
                 }
             }
-            return handleBinaryResponse(step1Resp, info.assetSizeBytes, partFile, existingBytes, onProgress)
+            return handleBinaryResponse(step1Resp, expectedSizeBytes, partFile, existingBytes, onProgress)
         }
     }
 
@@ -526,16 +655,26 @@ class AppUpdater(
         return AttemptOutcome.Completed
     }
 
-    private fun finalizeApk(partFile: File, finalFile: File, updatesDir: File) {
+    private fun finalizeFile(
+        partFile: File,
+        finalFile: File,
+        updatesDir: File,
+        cleanupOtherFiles: Boolean,
+    ) {
         if (finalFile.exists()) finalFile.delete()
         val renamed = partFile.renameTo(finalFile)
         if (!renamed) {
             partFile.copyTo(finalFile, overwrite = true)
             partFile.delete()
         }
-        // 清理其它旧版本的安装包与临时断点文件，避免占满存储
+        if (cleanupOtherFiles) {
+            cleanupOldUpdateFiles(updatesDir, finalFile)
+        }
+    }
+
+    private fun cleanupOldUpdateFiles(updatesDir: File, keepFile: File) {
         updatesDir.listFiles()?.forEach { f ->
-            if (f.name != finalFile.name) {
+            if (f.name != keepFile.name) {
                 f.delete()
             }
         }
@@ -551,6 +690,19 @@ class AppUpdater(
     private fun resolvePartFile(updatesDir: File, info: ReleaseUpdateInfo): File {
         val finalFile = resolveFinalApkFile(updatesDir, info)
         return File(updatesDir, "${finalFile.name}.part")
+    }
+
+    private fun resolveDeltaFile(updatesDir: File, info: ReleaseUpdateInfo): File? {
+        val raw = info.deltaAssetName?.takeIf { it.isNotBlank() } ?: return null
+        val safeTag = info.tagName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "latest" }
+        val safeName = raw.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val fileName = if (safeName.contains(safeTag, ignoreCase = true)) safeName else "${safeTag}_$safeName"
+        return File(updatesDir, fileName)
+    }
+
+    private fun resolveDeltaPartFile(updatesDir: File, info: ReleaseUpdateInfo): File? {
+        val deltaFile = resolveDeltaFile(updatesDir, info) ?: return null
+        return File(updatesDir, "${deltaFile.name}.part")
     }
 
     companion object {
@@ -593,6 +745,59 @@ class AppUpdater(
         private fun parseSemver(raw: String): List<Int> {
             val cleaned = raw.trim().removePrefix("v").removePrefix("V").substringBefore('-')
             return cleaned.split('.').mapNotNull { it.toIntOrNull() }
+        }
+
+        internal fun selectBestApkAsset(
+            assets: List<JsonElement>,
+            supportedAbis: List<String> = runCatching { Build.SUPPORTED_ABIS?.toList() }.getOrNull().orEmpty(),
+        ): JsonObject? {
+            val apkAssets = assets.mapNotNull { elem ->
+                val obj = runCatching { elem.jsonObject }.getOrNull() ?: return@mapNotNull null
+                val name = obj["name"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                if (name.endsWith(".apk", ignoreCase = true)) obj to name.lowercase() else null
+            }
+            if (apkAssets.isEmpty()) return null
+
+            val knownAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+            for (abi in supportedAbis) {
+                val needle = abi.lowercase()
+                apkAssets.firstOrNull { (_, name) -> name.contains(needle) }?.let { return it.first }
+            }
+            return apkAssets.firstOrNull { (_, name) -> knownAbis.none { name.contains(it) } }?.first
+                ?: apkAssets.first().first
+        }
+
+        internal fun selectBestDeltaAsset(
+            assets: List<JsonElement>,
+            currentVersionName: String,
+            baseApkSha8: String?,
+            supportedAbis: List<String> = runCatching { Build.SUPPORTED_ABIS?.toList() }.getOrNull().orEmpty(),
+        ): JsonObject? {
+            val deltaAssets = assets.mapNotNull { elem ->
+                val obj = runCatching { elem.jsonObject }.getOrNull() ?: return@mapNotNull null
+                val name = obj["name"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                if (name.endsWith(".ydp", ignoreCase = true)) obj to name.lowercase() else null
+            }
+            if (deltaAssets.isEmpty()) return null
+
+            val cleanSha8 = baseApkSha8?.trim()?.lowercase()?.takeIf { it.length >= 8 }
+            if (cleanSha8 != null) {
+                deltaAssets.firstOrNull { (_, name) -> name.contains("base-$cleanSha8") }?.let { return it.first }
+            }
+
+            val cleanVer = currentVersionName.trim().removePrefix("v").removePrefix("V").lowercase()
+            if (cleanVer.isEmpty()) return null
+            val versionMatched = deltaAssets.filter { (_, name) ->
+                name.contains("from-v$cleanVer") || name.contains("from-$cleanVer")
+            }
+            if (versionMatched.isEmpty()) return null
+
+            val knownAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+            for (abi in supportedAbis) {
+                val needle = abi.lowercase()
+                versionMatched.firstOrNull { (_, name) -> name.contains(needle) }?.let { return it.first }
+            }
+            return versionMatched.firstOrNull { (_, name) -> knownAbis.none { name.contains(it) } }?.first
         }
 
         /**
