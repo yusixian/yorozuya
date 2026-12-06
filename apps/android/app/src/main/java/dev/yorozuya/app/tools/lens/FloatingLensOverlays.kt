@@ -239,11 +239,14 @@ internal fun DragHighlightOverlay(
     ocrCandidates: List<ScreenTextNode> = emptyList(),
     ocrScanning: Boolean = false,
     inStashZone: Boolean,
+    dockTarget: DragDockTarget = DragDockTarget.NONE,
 ) {
     val density = LocalDensity.current
     val probeHalfW = with(density) { 96.dp.toPx() }
     val probeHalfH = with(density) { 42.dp.toPx() }
     val targetRect = snappedNode?.rect
+    val isEdgeDocking = !inStashZone && dockTarget != DragDockTarget.NONE
+    val suppressScanBox = inStashZone || isEdgeDocking
 
     val rawLeft = targetRect?.left?.toFloat() ?: (pointerX - probeHalfW)
     val rawTop = targetRect?.top?.toFloat() ?: (pointerY - probeHalfH)
@@ -268,7 +271,7 @@ internal fun DragHighlightOverlay(
 
         Canvas(modifier = Modifier.fillMaxSize()) {
             // 极淡虚线提示画面中其余可磁吸的 OCR 段落块
-            if (!inStashZone && ocrCandidates.isNotEmpty()) {
+            if (!suppressScanBox && ocrCandidates.isNotEmpty()) {
                 ocrCandidates.forEach { candidate ->
                     if (candidate.rect != targetRect) {
                         drawRoundRect(
@@ -282,7 +285,7 @@ internal fun DragHighlightOverlay(
                 }
             }
 
-            if (!inStashZone) {
+            if (!suppressScanBox) {
                 val l = animLeft
                 val t = animTop
                 val w = (animRight - animLeft).coerceAtLeast(24f)
@@ -361,7 +364,7 @@ internal fun DragHighlightOverlay(
             drawCircle(color = LensIvory, radius = 4.5f, center = Offset(pointerX, pointerY))
         }
 
-        if (!inStashZone) {
+        if (!suppressScanBox) {
             val isOcrSnap = snappedNode != null && snappedNode.packageName == OcrParagraphClusterer.SOURCE_PACKAGE_OCR
             val isExactSnap = snappedNode != null && !isOcrSnap
             val tagText = when {
@@ -411,6 +414,61 @@ internal fun DragHighlightOverlay(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
+            }
+        }
+
+        if (isEdgeDocking) {
+            val maxHPx = with(density) { maxHeight.toPx() }
+            val pillH = with(density) { 64.dp.roundToPx() }
+            val dockY = (pointerY.roundToInt() - pillH / 2).coerceIn(
+                with(density) { 72.dp.roundToPx() },
+                (maxHPx.roundToInt() - with(density) { 132.dp.roundToPx() }).coerceAtLeast(72),
+            )
+            val dockLeft = dockTarget == DragDockTarget.LEFT
+            val dockShape = if (dockLeft) {
+                RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp)
+            } else {
+                RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)
+            }
+            Row(
+                modifier = Modifier
+                    .align(if (dockLeft) Alignment.TopStart else Alignment.TopEnd)
+                    .offset { IntOffset(0, dockY) },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (dockLeft) {
+                    Box(
+                        modifier = Modifier
+                            .width(10.dp)
+                            .height(64.dp)
+                            .clip(dockShape)
+                            .background(LensAmber),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(LensDarkBg)
+                        .border(1.dp, LensAmber.copy(alpha = 0.72f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = if (dockLeft) "松手贴左侧" else "松手贴右侧",
+                        color = LensAmber,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                if (!dockLeft) {
+                    Box(
+                        modifier = Modifier
+                            .width(10.dp)
+                            .height(64.dp)
+                            .clip(dockShape)
+                            .background(LensAmber),
+                    )
+                }
             }
         }
 

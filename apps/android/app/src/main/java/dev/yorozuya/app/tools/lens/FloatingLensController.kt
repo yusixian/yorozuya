@@ -122,6 +122,8 @@ object FloatingLensController {
     private val dragOcrCandidatesState = mutableStateOf<List<ScreenTextNode>>(emptyList())
     private val dragOcrScanningState = mutableStateOf(false)
     private val dragInStashZone = mutableStateOf(false)
+    private val dragDockTargetState = mutableStateOf(DragDockTarget.NONE)
+    private var lastSnappedNodeKey: String? = null
 
     private val frozenCropInitialBoxState = mutableStateOf<ScreenRect?>(null)
     private val frozenCropOcrBlocksState = mutableStateOf<List<ScreenTextNode>>(emptyList())
@@ -259,13 +261,29 @@ object FloatingLensController {
         }
     }
 
-    private fun applyDockSideToWindow(dockOnRight: Boolean) {
+    private fun applyDockSideToWindow(dockOnRight: Boolean, targetYPx: Int? = null) {
         val wm = windowManager ?: return
         val view = dockView ?: return
         val params = dockParams ?: return
         params.gravity = Gravity.TOP or if (dockOnRight) Gravity.END else Gravity.START
         params.x = 0
+        if (targetYPx != null) {
+            params.y = targetYPx
+        }
         runCatching { wm.updateViewLayout(view, params) }
+    }
+
+    private fun updateSnappedNodeWithHaptic(node: ScreenTextNode?, feedbackView: View? = dockView) {
+        dragSnappedNode.value = node
+        val key = node?.let {
+            "${it.rect.left},${it.rect.top},${it.rect.right},${it.rect.bottom}|${it.text.take(24)}"
+        }
+        if (key != lastSnappedNodeKey) {
+            lastSnappedNodeKey = key
+            if (node != null && latestConfig.hapticFeedback) {
+                LensHaptics.tickSnap(feedbackView ?: dockView)
+            }
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -323,7 +341,6 @@ object FloatingLensController {
         var lastMoveResolveAtMs = 0L
         var pendingSingleTapRunnable: Runnable? = null
         var longPressRunnable: Runnable? = null
-        var lastSnappedText: String? = null
 
         view.setOnTouchListener { v, event ->
             val (curW, curH) = getScreenSizePx(context)
@@ -337,7 +354,7 @@ object FloatingLensController {
                     isDraggingLens = false
                     isAdjustingDockY = false
                     longPressFired = false
-                    lastSnappedText = null
+                    lastSnappedNodeKey = null
 
                     if (overlayModeState.value == OverlayMode.FULL_SCREEN_OVERLAY) {
                         // 全屏双语态下点击耳标直接收起
@@ -383,9 +400,26 @@ object FloatingLensController {
                     } else if (isDraggingLens) {
                         dragPointerX.floatValue = event.rawX
                         dragPointerY.floatValue = event.rawY
-                        val stash = event.rawY > curH - dpToPx(context, 118)
+                        val stashHeightPx = dpToPx(context, 118)
+                        val edgeThresholdPx = dpToPx(context, 28)
+                        val prevStash = dragInStashZone.value
+                        val stash = event.rawY > curH - stashHeightPx
                         dragInStashZone.value = stash
-                        if (!stash) {
+                        val prevDockTarget = dragDockTargetState.value
+                        val dockTarget = FloatingPositionCalculator.resolveDragEdgeDockTarget(
+                            pointerX = event.rawX,
+                            pointerY = event.rawY,
+                            screenWidthPx = curW,
+                            screenHeightPx = curH,
+                            edgeThresholdPx = edgeThresholdPx,
+                            stashZoneHeightPx = stashHeightPx,
+                        )
+                        dragDockTargetState.value = dockTarget
+                        if ((!prevStash && stash) || (dockTarget != DragDockTarget.NONE && dockTarget != prevDockTarget)) {
+                            if (latestConfig.hapticFeedback) LensHaptics.edgeSnap(v)
+                        }
+
+                        if (!stash && dockTarget == DragDockTarget.NONE) {
                             val rawX = event.rawX.toInt()
                             val rawY = event.rawY.toInt()
                             val now = SystemClock.uptimeMillis()
@@ -400,11 +434,7 @@ object FloatingLensController {
                                     density = context.resources.displayMetrics.density,
                                     selfPackageName = context.packageName,
                                 )
-                                dragSnappedNode.value = hit
-                                if (hit?.text != lastSnappedText) {
-                                    lastSnappedText = hit?.text
-                                    if (hit != null && latestConfig.hapticFeedback) LensHaptics.tickSnap(v)
-                                }
+                                updateSnappedNodeWithHaptic(hit, v)
                                 val needsExactPointDrill = hit == null ||
                                     hit.packageName == OcrParagraphClusterer.SOURCE_PACKAGE_OCR ||
                                     !hit.rect.contains(rawX, rawY)
@@ -421,6 +451,7 @@ object FloatingLensController {
                         } else {
                             dragPointHitJob?.cancel()
                             dragSnappedNode.value = null
+                            lastSnappedNodeKey = null
                         }
                     }
                     true
@@ -456,12 +487,40 @@ object FloatingLensController {
 
                         isDraggingLens -> {
                             val stash = dragInStashZone.value
+                            val dockTarget = dragDockTargetState.value
                             val hit = dragSnappedNode.value
                             val dropX = event.rawX.toInt()
                             val dropY = event.rawY.toInt()
                             if (stash) {
+                                if (latestConfig.hapticFeedback) LensHaptics.confirm(v)
                                 dismissStage()
                                 ScreenLensOverlayService.startStash(context.applicationContext)
+                            } else if (dockTarget != DragDockTarget.NONE) {
+                                val dockOnRight = dockTarget == DragDockTarget.RIGHT
+                                val dockH = dockView?.height?.takeIf { it > 0 } ?: dpToPx(context, 46)
+                                val targetY = (dropY - dockH / 2).coerceIn(
+                                    dpToPx(context, 60),
+                                    curH - dpToPx(context, 120),
+                                )
+                                val newFraction = (targetY.toFloat() / curH.coerceAtLeast(1)).coerceIn(0.10f, 0.88f)
+                                val expandedNow = isFoldExpanded(context, curW)
+                                latestConfig = latestConfig.copy(
+                                    dockOnRight = dockOnRight,
+                                    dockYFractionInner = if (expandedNow) newFraction else latestConfig.dockYFractionInner,
+                                    dockYFractionOuter = if (!expandedNow) newFraction else latestConfig.dockYFractionOuter,
+                                )
+                                configState.value = latestConfig
+                                applyDockSideToWindow(dockOnRight = dockOnRight, targetYPx = targetY)
+                                if (latestConfig.hapticFeedback) LensHaptics.confirm(v)
+                                dismissStage()
+                                val container = (context.applicationContext as YorozuyaApplication).container
+                                scope.launch {
+                                    container.screenLensPreferences.saveDockPosition(
+                                        isInnerScreen = expandedNow,
+                                        dockOnRight = dockOnRight,
+                                        yFraction = newFraction,
+                                    )
+                                }
                             } else {
                                 handleDragDrop(hit = hit, dropX = dropX, dropY = dropY, screenW = curW, screenH = curH)
                             }
@@ -542,20 +601,18 @@ object FloatingLensController {
                     tolerancePx = tolPx,
                 )
             }
-            if (overlayModeState.value != OverlayMode.DRAGGING || dragInStashZone.value || hit == null) {
+            if (overlayModeState.value != OverlayMode.DRAGGING ||
+                dragInStashZone.value ||
+                dragDockTargetState.value != DragDockTarget.NONE ||
+                hit == null
+            ) {
                 return@launch
             }
             cachePointAccessibilityNode(hit)
             val curX = dragPointerX.floatValue.toInt().coerceIn(0, screenW)
             val curY = dragPointerY.floatValue.toInt().coerceIn(0, screenH)
             if (hit.rect.distanceToPoint(curX, curY) <= stickDistPx) {
-                val prev = dragSnappedNode.value
-                dragSnappedNode.value = hit
-                if (latestConfig.hapticFeedback && feedbackView != null &&
-                    (prev?.text != hit.text || prev?.packageName == OcrParagraphClusterer.SOURCE_PACKAGE_OCR)
-                ) {
-                    LensHaptics.tickSnap(feedbackView)
-                }
+                updateSnappedNodeWithHaptic(hit, feedbackView)
             }
         }
     }
@@ -566,6 +623,7 @@ object FloatingLensController {
         dragOcrJob?.cancel()
         dragPointHitJob?.cancel()
         lastPointHitAtMs = 0L
+        lastSnappedNodeKey = null
         cachedOcrNodesSnapshot = emptyList()
         dragOcrCandidatesState.value = emptyList()
         dragOcrScanningState.value = false
@@ -574,6 +632,7 @@ object FloatingLensController {
         dragPointerX.floatValue = x
         dragPointerY.floatValue = y
         dragInStashZone.value = false
+        dragDockTargetState.value = DragDockTarget.NONE
         dragSnappedNode.value = NodeHitResolver.resolveAdaptiveHit(
             accessibilityNodes = cachedNodesSnapshot,
             ocrNodes = emptyList(),
@@ -617,7 +676,10 @@ object FloatingLensController {
                 for (n in a11yNodes) merged[n.rect to n.text] = n
                 cachedNodesSnapshot = merged.values.toList()
             }
-            if (cachedNodesSnapshot.isNotEmpty() && !dragInStashZone.value) {
+            if (cachedNodesSnapshot.isNotEmpty() &&
+                !dragInStashZone.value &&
+                dragDockTargetState.value == DragDockTarget.NONE
+            ) {
                 val quickHit = NodeHitResolver.resolveAdaptiveHit(
                     accessibilityNodes = cachedNodesSnapshot,
                     ocrNodes = cachedOcrNodesSnapshot,
@@ -628,8 +690,7 @@ object FloatingLensController {
                     selfPackageName = ctx.packageName,
                 )
                 if (quickHit != null) {
-                    dragSnappedNode.value = quickHit
-                    dockView?.let { dv -> if (latestConfig.hapticFeedback) LensHaptics.tickSnap(dv) }
+                    updateSnappedNodeWithHaptic(quickHit, dockView)
                 }
             }
 
@@ -661,7 +722,10 @@ object FloatingLensController {
             dragOcrCandidatesState.value = clusters
             dragOcrScanningState.value = false
 
-            if (overlayModeState.value == OverlayMode.DRAGGING && !dragInStashZone.value) {
+            if (overlayModeState.value == OverlayMode.DRAGGING &&
+                !dragInStashZone.value &&
+                dragDockTargetState.value == DragDockTarget.NONE
+            ) {
                 val refreshed = NodeHitResolver.resolveAdaptiveHit(
                     accessibilityNodes = cachedNodesSnapshot,
                     ocrNodes = clusters,
@@ -672,8 +736,7 @@ object FloatingLensController {
                     selfPackageName = ctx.packageName,
                 )
                 if (refreshed != null) {
-                    dragSnappedNode.value = refreshed
-                    dockView?.let { dv -> if (latestConfig.hapticFeedback) LensHaptics.tickSnap(dv) }
+                    updateSnappedNodeWithHaptic(refreshed, dockView)
                 }
             }
         }
@@ -1456,6 +1519,7 @@ object FloatingLensController {
                         ocrCandidates = dragOcrCandidatesState.value,
                         ocrScanning = dragOcrScanningState.value,
                         inStashZone = dragInStashZone.value,
+                        dockTarget = dragDockTargetState.value,
                     )
 
                     OverlayMode.RADIAL_MENU -> RadialArcMenuOverlay(
@@ -1900,6 +1964,8 @@ object FloatingLensController {
         frozenCropOcrJob?.cancel()
         dragOcrScanningState.value = false
         dragOcrCandidatesState.value = emptyList()
+        dragDockTargetState.value = DragDockTarget.NONE
+        lastSnappedNodeKey = null
         cachedOcrNodesSnapshot = emptyList()
         frozenCropInitialBoxState.value = null
         frozenCropOcrBlocksState.value = emptyList()

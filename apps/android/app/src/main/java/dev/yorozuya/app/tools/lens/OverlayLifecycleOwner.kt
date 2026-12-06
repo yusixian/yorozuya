@@ -1,7 +1,15 @@
 package dev.yorozuya.app.tools.lens
 
+import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Rect
 import android.os.Build
+import android.os.SystemClock
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.provider.Settings
 import android.view.Choreographer
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -52,24 +60,153 @@ internal class OverlayLifecycleOwner : LifecycleOwner, SavedStateRegistryOwner, 
 }
 
 internal object LensHaptics {
+    private const val TICK_COOLDOWN_MS = 28L
+    private var lastTickAtMs: Long = 0L
+
+    private fun resolveVibrator(context: Context): Vibrator? = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            vm?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+    }.getOrNull()?.takeIf { it.hasVibrator() }
+
+    private fun isSystemHapticEnabled(context: Context): Boolean = runCatching {
+        Settings.System.getInt(
+            context.contentResolver,
+            Settings.System.HAPTIC_FEEDBACK_ENABLED,
+            1,
+        ) != 0
+    }.getOrDefault(true)
+
+    @SuppressLint("MissingPermission")
+    private fun vibrateTouch(vibrator: Vibrator, effect: VibrationEffect) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val attrs = VibrationAttributes.Builder()
+                .setUsage(VibrationAttributes.USAGE_TOUCH)
+                .build()
+            vibrator.vibrate(effect, attrs)
+        } else {
+            vibrator.vibrate(effect)
+        }
+    }
+
+    /**
+     * 拖拽划过不同文本气泡时的清脆线性马达“哒”微震：
+     * 直接通过 Vibrator + USAGE_TOUCH 驱动硬件 PRIMITIVE_TICK / EFFECT_TICK，
+     * 解决 Android 14–16 / 澎湃 OS 上无焦点悬浮窗调用 performHapticFeedback 被静音或过弱的问题。
+     */
     fun tickSnap(view: View?) {
         if (view == null) return
-        val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
-        } else {
-            HapticFeedbackConstants.CLOCK_TICK
+        val now = SystemClock.uptimeMillis()
+        if (now - lastTickAtMs < TICK_COOLDOWN_MS) return
+        lastTickAtMs = now
+
+        val ctx = view.context
+        if (!isSystemHapticEnabled(ctx)) return
+        val vibrator = resolveVibrator(ctx)
+        if (vibrator != null) {
+            val dispatched = runCatching {
+                val effect = when {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                        vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK) -> {
+                        VibrationEffect.startComposition()
+                            .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.72f)
+                            .compose()
+                    }
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
+                        VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
+                    }
+                    else -> {
+                        VibrationEffect.createOneShot(12L, 160)
+                    }
+                }
+                vibrateTouch(vibrator, effect)
+                true
+            }.getOrDefault(false)
+            if (dispatched) return
         }
-        view.performHapticFeedback(constant)
+
+        @Suppress("DEPRECATION")
+        view.performHapticFeedback(
+            HapticFeedbackConstants.CLOCK_TICK,
+            HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING,
+        )
+    }
+
+    /**
+     * 拖进左右贴边磁吸区或底部暂隐区时的磁吸“咔哒”反馈。
+     */
+    fun edgeSnap(view: View?) {
+        if (view == null) return
+        val ctx = view.context
+        if (!isSystemHapticEnabled(ctx)) return
+        val vibrator = resolveVibrator(ctx)
+        if (vibrator != null) {
+            val dispatched = runCatching {
+                val effect = when {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                        vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK) -> {
+                        VibrationEffect.startComposition()
+                            .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.78f)
+                            .compose()
+                    }
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
+                        VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
+                    }
+                    else -> {
+                        VibrationEffect.createOneShot(16L, 200)
+                    }
+                }
+                vibrateTouch(vibrator, effect)
+                true
+            }.getOrDefault(false)
+            if (dispatched) return
+        }
+
+        @Suppress("DEPRECATION")
+        view.performHapticFeedback(
+            HapticFeedbackConstants.VIRTUAL_KEY,
+            HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING,
+        )
     }
 
     fun confirm(view: View?) {
         if (view == null) return
+        val ctx = view.context
+        if (!isSystemHapticEnabled(ctx)) return
+        val vibrator = resolveVibrator(ctx)
+        if (vibrator != null) {
+            val dispatched = runCatching {
+                val effect = when {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                        vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK) -> {
+                        VibrationEffect.startComposition()
+                            .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.92f)
+                            .compose()
+                    }
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
+                        VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
+                    }
+                    else -> {
+                        VibrationEffect.createOneShot(20L, 220)
+                    }
+                }
+                vibrateTouch(vibrator, effect)
+                true
+            }.getOrDefault(false)
+            if (dispatched) return
+        }
+
         val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             HapticFeedbackConstants.CONFIRM
         } else {
             HapticFeedbackConstants.VIRTUAL_KEY
         }
-        view.performHapticFeedback(constant)
+        @Suppress("DEPRECATION")
+        view.performHapticFeedback(constant, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)
     }
 }
 
