@@ -18,6 +18,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import dev.yorozuya.app.MainActivity
 import dev.yorozuya.app.YorozuyaApplication
+import dev.yorozuya.app.core.data.prefs.LiveTranslateMode
 import dev.yorozuya.app.core.model.CaptureRecord
 import dev.yorozuya.app.core.model.ChunkStatus
 import dev.yorozuya.app.core.model.MediaItem
@@ -27,6 +28,8 @@ import dev.yorozuya.app.core.model.RecordStatus
 import dev.yorozuya.app.core.model.RecordToolType
 import dev.yorozuya.app.core.speech.LiveAsrCallbacks
 import dev.yorozuya.app.core.speech.LiveAsrSession
+import dev.yorozuya.app.core.speech.LiveSubtitleTranslator
+import dev.yorozuya.app.core.speech.LiveTranslationStage
 import dev.yorozuya.app.core.speech.LocalSpeechRecognizerFactory
 import dev.yorozuya.app.core.speech.SpeechModelCatalog
 import dev.yorozuya.app.core.speech.SpeechModelSpec
@@ -36,6 +39,7 @@ import dev.yorozuya.app.core.util.TimeUtil
 import dev.yorozuya.app.core.util.UuidV7
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -44,6 +48,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -64,6 +69,8 @@ enum class RecordingPhase {
 
 enum class SubtitleTranslateStatus {
     TRANSLATING,
+    OFFLINE_READY,
+    AI_REFINING,
     DONE,
     RAW_ONLY,
 }
@@ -89,7 +96,9 @@ data class RecordingUiState(
     val liveSubtitlesActive: Boolean = false,
     val activeAsrModelTitle: String? = null,
     val liveTranslateEnabled: Boolean = true,
+    val liveTranslateMode: LiveTranslateMode = LiveTranslateMode.OFFLINE_FIRST_THEN_AI,
     val partialTranscript: String = "",
+    val partialTranslatedText: String = "",
     val subtitles: List<LiveSubtitleLine> = emptyList(),
     val liveSubtitleNotice: String? = null,
 )
@@ -117,7 +126,11 @@ class AudioRecordingService : Service() {
     private var liveAsrSession: LiveAsrSession? = null
     private var pcmCaptureJob: Job? = null
     private var asrWorkerJob: Job? = null
+    private var partialTranslateJob: Job? = null
     private var asrChannel: Channel<Pair<FloatArray, Long>>? = null
+    private val partialInputFlow = MutableStateFlow<Pair<String, String?>>("" to null)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val partialTranslateDispatcher = Dispatchers.Default.limitedParallelism(1)
     private val isPausedAtomic = AtomicBoolean(false)
     @Volatile
     private var latestPcmAmplitude: Float = 0.05f
@@ -148,6 +161,7 @@ class AudioRecordingService : Service() {
         tickerJob?.cancel()
         pcmCaptureJob?.cancel()
         asrWorkerJob?.cancel()
+        partialTranslateJob?.cancel()
         asrChannel?.close()
         releaseRecorderUnsafe()
         releaseAudioRecordUnsafe()
@@ -200,7 +214,9 @@ class AudioRecordingService : Service() {
             liveSubtitlesActive = false,
             activeAsrModelTitle = null,
             liveTranslateEnabled = true,
+            liveTranslateMode = LiveTranslateMode.OFFLINE_FIRST_THEN_AI,
             partialTranscript = "",
+            partialTranslatedText = "",
             subtitles = emptyList(),
             liveSubtitleNotice = null,
         )
@@ -225,15 +241,30 @@ class AudioRecordingService : Service() {
 
             var liveInitNotice: String? = null
             if (asrSpec != null) {
-                val liveErr = startLivePcmPipeline(recordId, asrSpec, prefs.liveTranslateEnabled)
+                val liveErr = startLivePcmPipeline(
+                    recordId = recordId,
+                    spec = asrSpec,
+                    translateEnabled = prefs.liveTranslateEnabled,
+                    translateMode = prefs.liveTranslateMode,
+                )
                 if (liveErr == null) {
                     usingLivePcmMode = true
+                    val offlineNotice = if (
+                        prefs.liveTranslateEnabled &&
+                        prefs.liveTranslateMode == LiveTranslateMode.OFFLINE_ONLY &&
+                        !container.localTranslateEngine.packStatus.value.isJaZhReady()
+                    ) {
+                        "离线翻译语言包未下载，当前仅显示原文（可在设置 → 离线语音字幕一键下载）"
+                    } else {
+                        null
+                    }
                     _state.update {
                         it.copy(
                             liveSubtitlesActive = true,
                             activeAsrModelTitle = asrSpec.title,
                             liveTranslateEnabled = prefs.liveTranslateEnabled,
-                            liveSubtitleNotice = null,
+                            liveTranslateMode = prefs.liveTranslateMode,
+                            liveSubtitleNotice = offlineNotice,
                         )
                     }
                     startTickerLoop()
@@ -280,6 +311,7 @@ class AudioRecordingService : Service() {
         recordId: String,
         spec: SpeechModelSpec,
         translateEnabled: Boolean,
+        translateMode: LiveTranslateMode,
     ): String? {
         val container = (application as YorozuyaApplication).container
         val modelDir = container.speechModelManager.modelDir(spec.id)
@@ -288,21 +320,35 @@ class AudioRecordingService : Service() {
         } else {
             null
         }
-        CrashDiagnostics.breadcrumb("live_init: model=${spec.id} kind=${spec.kind} vad=${vadPath != null}")
+        if (translateEnabled && translateMode != LiveTranslateMode.AI_ONLY) {
+            runCatching { container.localTranslateEngine.refreshDownloadedModels() }
+        }
+        CrashDiagnostics.breadcrumb("live_init: model=${spec.id} kind=${spec.kind} vad=${vadPath != null} tMode=$translateMode")
 
+        val enablePartialOffline = translateEnabled && translateMode != LiveTranslateMode.AI_ONLY
         val session = runCatching {
             LocalSpeechRecognizerFactory.createSession(
                 spec = spec,
                 modelDir = modelDir,
                 vadModelPath = vadPath,
                 callbacks = object : LiveAsrCallbacks {
-                    override fun onPartial(text: String) {
-                        _state.update { it.copy(partialTranscript = text) }
+                    override fun onPartial(text: String, detectedLang: String?) {
+                        _state.update {
+                            it.copy(
+                                partialTranscript = text,
+                                partialTranslatedText = if (text.isBlank()) "" else it.partialTranslatedText,
+                            )
+                        }
+                        if (enablePartialOffline) {
+                            partialInputFlow.value = text to detectedLang
+                        }
                     }
 
-                    override fun onFinal(text: String, offsetMs: Long) {
-                        CrashDiagnostics.breadcrumb("live_final: len=${text.length}")
-                        handleFinalizedSubtitle(text, offsetMs, translateEnabled)
+                    override fun onFinal(text: String, offsetMs: Long, detectedLang: String?) {
+                        CrashDiagnostics.breadcrumb("live_final: len=${text.length} lang=$detectedLang")
+                        partialInputFlow.value = "" to null
+                        _state.update { it.copy(partialTranscript = "", partialTranslatedText = "") }
+                        handleFinalizedSubtitle(text, offsetMs, translateEnabled, translateMode, detectedLang)
                     }
                 },
             )
@@ -363,6 +409,49 @@ class AudioRecordingService : Service() {
             }
         }
 
+        partialTranslateJob?.cancel()
+        partialInputFlow.value = "" to null
+        if (enablePartialOffline) {
+            partialTranslateJob = serviceScope.launch(partialTranslateDispatcher) {
+                var lastTranslatedSource = ""
+                var lastTranslateAtMs = 0L
+                partialInputFlow.collectLatest { (raw, detectedLang) ->
+                    val cleaned = raw.trim()
+                    if (cleaned.isEmpty()) {
+                        lastTranslatedSource = ""
+                        _state.update { it.copy(partialTranslatedText = "") }
+                        return@collectLatest
+                    }
+                    if (cleaned.length < LiveSubtitleTranslator.MIN_PARTIAL_TRANSLATE_CHARS) {
+                        return@collectLatest
+                    }
+                    if (cleaned == lastTranslatedSource) return@collectLatest
+                    if (
+                        lastTranslatedSource.isNotEmpty() &&
+                        abs(cleaned.length - lastTranslatedSource.length) < PARTIAL_MIN_CHAR_DELTA &&
+                        cleaned.startsWith(lastTranslatedSource.take(LiveSubtitleTranslator.MIN_PARTIAL_TRANSLATE_CHARS))
+                    ) {
+                        return@collectLatest
+                    }
+
+                    val elapsedSinceLast = System.currentTimeMillis() - lastTranslateAtMs
+                    val waitMs = PARTIAL_TRANSLATE_MIN_INTERVAL_MS - elapsedSinceLast
+                    if (waitMs > 0L) delay(waitMs)
+
+                    val previewZh = runCatching {
+                        container.liveSubtitleTranslator.translatePartialOffline(cleaned, detectedLang)
+                    }.getOrNull()
+
+                    lastTranslatedSource = cleaned
+                    lastTranslateAtMs = System.currentTimeMillis()
+
+                    if (!previewZh.isNullOrBlank() && _state.value.partialTranscript.trim() == cleaned) {
+                        _state.update { it.copy(partialTranslatedText = previewZh) }
+                    }
+                }
+            }
+        }
+
         ar.startRecording()
         pcmCaptureJob = serviceScope.launch(Dispatchers.IO) {
             val shortBuf = ShortArray(PCM_FRAME_SAMPLES)
@@ -397,7 +486,13 @@ class AudioRecordingService : Service() {
         return null
     }
 
-    private fun handleFinalizedSubtitle(text: String, offsetMs: Long, translateEnabled: Boolean) {
+    private fun handleFinalizedSubtitle(
+        text: String,
+        offsetMs: Long,
+        translateEnabled: Boolean,
+        translateMode: LiveTranslateMode,
+        detectedLang: String?,
+    ) {
         val cleaned = text.trim()
         if (cleaned.isEmpty()) return
 
@@ -424,24 +519,61 @@ class AudioRecordingService : Service() {
             val result = container.liveSubtitleTranslator.translateSentence(
                 sourceText = cleaned,
                 recentContext = contextPairs,
-                onDelta = { partialZh ->
+                mode = translateMode,
+                sourceLangHint = detectedLang,
+                onUpdate = { update ->
                     updateSubtitleLine(lineId) { line ->
-                        line.copy(translatedText = partialZh, status = SubtitleTranslateStatus.TRANSLATING)
+                        when (update.stage) {
+                            LiveTranslationStage.OFFLINE_READY -> line.copy(
+                                translatedText = update.text.ifBlank { line.translatedText },
+                                status = if (update.text.isNotBlank()) {
+                                    SubtitleTranslateStatus.OFFLINE_READY
+                                } else {
+                                    SubtitleTranslateStatus.RAW_ONLY
+                                },
+                            )
+                            LiveTranslationStage.AI_STREAMING -> line.copy(
+                                translatedText = update.text.ifBlank { line.translatedText },
+                                status = SubtitleTranslateStatus.AI_REFINING,
+                            )
+                            LiveTranslationStage.AI_DONE -> line.copy(
+                                translatedText = update.text.ifBlank { line.translatedText },
+                                status = if (update.text.isNotBlank()) {
+                                    SubtitleTranslateStatus.DONE
+                                } else {
+                                    SubtitleTranslateStatus.RAW_ONLY
+                                },
+                            )
+                            LiveTranslationStage.SKIPPED_SAME_LANGUAGE -> line.copy(
+                                status = SubtitleTranslateStatus.RAW_ONLY,
+                            )
+                        }
                     }
                 },
             )
             result.fold(
-                onSuccess = { finalZh ->
+                onSuccess = { finalUpdate ->
                     updateSubtitleLine(lineId) { line ->
-                        line.copy(
-                            translatedText = finalZh.ifBlank { line.translatedText },
-                            status = if (finalZh.isNotBlank()) SubtitleTranslateStatus.DONE else SubtitleTranslateStatus.RAW_ONLY,
-                        )
+                        val nextText = finalUpdate.text.ifBlank { line.translatedText }
+                        val nextStatus = when (finalUpdate.stage) {
+                            LiveTranslationStage.OFFLINE_READY ->
+                                if (nextText.isNotBlank()) SubtitleTranslateStatus.OFFLINE_READY else SubtitleTranslateStatus.RAW_ONLY
+                            LiveTranslationStage.AI_DONE ->
+                                if (nextText.isNotBlank()) SubtitleTranslateStatus.DONE else SubtitleTranslateStatus.RAW_ONLY
+                            LiveTranslationStage.AI_STREAMING ->
+                                if (nextText.isNotBlank()) SubtitleTranslateStatus.DONE else SubtitleTranslateStatus.RAW_ONLY
+                            LiveTranslationStage.SKIPPED_SAME_LANGUAGE -> SubtitleTranslateStatus.RAW_ONLY
+                        }
+                        line.copy(translatedText = nextText, status = nextStatus)
                     }
                 },
                 onFailure = {
                     updateSubtitleLine(lineId) { line ->
-                        line.copy(status = SubtitleTranslateStatus.RAW_ONLY)
+                        if (line.translatedText.isNotBlank()) {
+                            line.copy(status = SubtitleTranslateStatus.OFFLINE_READY)
+                        } else {
+                            line.copy(status = SubtitleTranslateStatus.RAW_ONLY)
+                        }
                     }
                 },
             )
@@ -605,6 +737,9 @@ class AudioRecordingService : Service() {
             val stopElapsedMs = _state.value.elapsedMs
             val (lastFile, lastIdx, lastDur, stopErr) = if (usingLivePcmMode) {
                 pcmCaptureJob?.cancel()
+                partialTranslateJob?.cancel()
+                partialTranslateJob = null
+                partialInputFlow.value = "" to null
                 releaseAudioRecordUnsafe()
                 asrChannel?.close()
                 asrWorkerJob?.join()
@@ -632,7 +767,10 @@ class AudioRecordingService : Service() {
             }
 
             // 等待正在进行中的末句翻译短暂收敛（最多 600ms，避免卡顿停止操作）
-            if (usingLivePcmMode && _state.value.subtitles.any { it.status == SubtitleTranslateStatus.TRANSLATING }) {
+            if (usingLivePcmMode && _state.value.subtitles.any {
+                    it.status == SubtitleTranslateStatus.TRANSLATING || it.status == SubtitleTranslateStatus.AI_REFINING
+                }
+            ) {
                 delay(600L)
             }
 
@@ -649,6 +787,7 @@ class AudioRecordingService : Service() {
                         phase = RecordingPhase.IDLE,
                         amplitudeLevel = 0f,
                         partialTranscript = "",
+                        partialTranslatedText = "",
                         errorMessage = stopErr ?: "录音时长过短或未采集到有效音频数据，请重试",
                     )
                 }
@@ -659,6 +798,7 @@ class AudioRecordingService : Service() {
                         phase = RecordingPhase.STOPPED_AWAITING_ACTION,
                         amplitudeLevel = 0f,
                         partialTranscript = "",
+                        partialTranslatedText = "",
                         errorMessage = null,
                     )
                 }
@@ -837,6 +977,8 @@ class AudioRecordingService : Service() {
         private const val AUDIO_BIT_RATE_BPS = 64_000
         private const val PCM_SAMPLE_RATE_HZ = 16_000
         private const val PCM_FRAME_SAMPLES = 1_600 // 100ms
+        private const val PARTIAL_TRANSLATE_MIN_INTERVAL_MS = 500L
+        private const val PARTIAL_MIN_CHAR_DELTA = 2
         const val CHUNK_ROTATE_INTERVAL_MS = 240_000L
 
         const val ACTION_START = "dev.yorozuya.app.audio.START"

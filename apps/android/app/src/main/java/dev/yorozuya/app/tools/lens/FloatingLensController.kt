@@ -34,6 +34,7 @@ import com.google.mlkit.nl.translate.TranslateLanguage
 import dev.yorozuya.app.MainActivity
 import dev.yorozuya.app.YorozuyaApplication
 import dev.yorozuya.app.core.speech.JapaneseTtsPlayer
+import dev.yorozuya.app.core.translate.OfflinePackStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job

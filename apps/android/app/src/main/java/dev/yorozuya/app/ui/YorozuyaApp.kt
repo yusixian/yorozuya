@@ -365,11 +365,15 @@ fun YorozuyaApp(
                         isTabletop = posture.isTabletop,
                         preferences = prefs,
                         speechModelManager = container.speechModelManager,
+                        localTranslateEngine = container.localTranslateEngine,
                         onSetLiveSubtitlesEnabled = {
                             scope.launch { container.userPreferences.setLiveSubtitlesEnabled(it) }
                         },
                         onSetLiveTranslateEnabled = {
                             scope.launch { container.userPreferences.setLiveTranslateEnabled(it) }
+                        },
+                        onSetLiveTranslateMode = { mode ->
+                            scope.launch { container.userPreferences.setLiveTranslateMode(mode) }
                         },
                         onOpenSpeechModelsSettings = {
                             navigateToSection(ActiveSection.SETTINGS, false)
@@ -404,6 +408,7 @@ fun YorozuyaApp(
                         aiClient = container.aiClient,
                         appUpdateManager = container.appUpdateManager,
                         speechModelManager = container.speechModelManager,
+                        localTranslateEngine = container.localTranslateEngine,
                         cloudSessionManager = container.cloudSessionManager,
                         onRestoreTrashRecord = { id ->
                             scope.launch { container.repository.restoreRecord(id) }
@@ -422,6 +427,9 @@ fun YorozuyaApp(
                         },
                         onSetLiveTranslateEnabled = { enabled ->
                             scope.launch { container.userPreferences.setLiveTranslateEnabled(enabled) }
+                        },
+                        onSetLiveTranslateMode = { mode ->
+                            scope.launch { container.userPreferences.setLiveTranslateMode(mode) }
                         },
                         onSetAutoRenameEnabled = { enabled ->
                             scope.launch { container.userPreferences.setAutoRenameEnabled(enabled) }

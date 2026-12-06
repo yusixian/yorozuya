@@ -14,6 +14,7 @@ import dev.yorozuya.app.core.model.MediaKind
 import dev.yorozuya.app.core.model.ProviderProfile
 import dev.yorozuya.app.core.model.RecordStatus
 import dev.yorozuya.app.core.model.RecordToolType
+import dev.yorozuya.app.core.translate.LocalTranslateEngine
 import dev.yorozuya.app.core.util.HashUtil
 import dev.yorozuya.app.core.util.TimeUtil
 import dev.yorozuya.app.core.util.UuidV7

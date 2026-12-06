@@ -17,10 +17,10 @@ import dev.yorozuya.app.core.security.SecretStore
 import dev.yorozuya.app.core.spec.SpecAssetLoader
 import dev.yorozuya.app.core.speech.LiveSubtitleTranslator
 import dev.yorozuya.app.core.speech.SpeechModelManager
+import dev.yorozuya.app.core.translate.LocalTranslateEngine
 import dev.yorozuya.app.core.update.AppUpdateManager
 import dev.yorozuya.app.core.update.AppUpdater
 import dev.yorozuya.app.tools.lens.LocalOcrEngine
-import dev.yorozuya.app.tools.lens.LocalTranslateEngine
 import dev.yorozuya.app.tools.lens.ScreenLensPreferencesRepository
 import dev.yorozuya.app.tools.lens.ScreenTranslationEngine
 import dev.yorozuya.app.tools.pocket.PocketToolConfigStore
@@ -97,6 +97,7 @@ class AppContainer(context: Context) {
         LiveSubtitleTranslator(
             repository = repository,
             aiClient = aiClient,
+            localTranslateEngine = localTranslateEngine,
         )
     }
 
