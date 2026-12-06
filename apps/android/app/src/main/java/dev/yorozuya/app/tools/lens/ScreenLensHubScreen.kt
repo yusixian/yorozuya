@@ -249,6 +249,10 @@ fun ScreenLensHubScreen(
                         when {
                             runtime.floatingVisible -> FloatingLensController.hide(context, keepNotification = false)
                             isReadyToUse -> FloatingLensController.show(context)
+                            runtime.accessibilityEnabledInSystem && !runtime.accessibilityConnected -> {
+                                Toast.makeText(context, "无障碍被系统暂停，重开开关即可恢复", Toast.LENGTH_SHORT).show()
+                                openAccessibilitySettings()
+                            }
                             else -> showPermissionGuideDialog = true
                         }
                     },
@@ -474,6 +478,7 @@ private fun LensHeroControlCard(
                 text = when {
                     runtime.floatingVisible -> "收起悬浮球"
                     isReadyToUse -> "显示悬浮球"
+                    runtime.accessibilityEnabledInSystem && !runtime.accessibilityConnected -> "重连无障碍"
                     else -> "开启权限"
                 },
                 icon = if (isReadyToUse || runtime.floatingVisible) Icons.Outlined.AutoAwesome else Icons.AutoMirrored.Outlined.HelpOutline,
@@ -1215,8 +1220,16 @@ private fun ScreenLensPermissionSection(
         PermissionChannelRow(
             icon = Icons.Outlined.AccessibilityNew,
             title = "2. 无障碍服务（推荐）",
-            desc = "已下载的应用 → 万事屋 · 屏幕翻译，仅开第一行开关",
-            badge = if (runtime.accessibilityConnected) "已开启" else "去开启",
+            desc = if (runtime.accessibilityEnabledInSystem && !runtime.accessibilityConnected) {
+                "系统已开启但服务被暂停，点此关闭再重开即可恢复"
+            } else {
+                "已下载的应用 → 万事屋 · 屏幕翻译，仅开第一行开关"
+            },
+            badge = when {
+                runtime.accessibilityConnected -> "已开启"
+                runtime.accessibilityEnabledInSystem -> "去重连"
+                else -> "去开启"
+            },
             active = runtime.accessibilityConnected,
             onClick = onOpenAccessibility,
         )

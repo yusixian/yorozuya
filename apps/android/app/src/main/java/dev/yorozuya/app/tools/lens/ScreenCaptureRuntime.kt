@@ -23,6 +23,7 @@ data class CapturedFrame(
 data class ScreenLensRuntimeState(
     val overlayPermissionGranted: Boolean = false,
     val accessibilityConnected: Boolean = false,
+    val accessibilityEnabledInSystem: Boolean = false,
     val projectionActive: Boolean = false,
     val projectionContentVisible: Boolean = true,
     val floatingVisible: Boolean = false,
@@ -38,6 +39,7 @@ data class ScreenLensRuntimeState(
             accessibilityConnected && projectionActive -> "无障碍 + 屏幕共享"
             projectionActive -> "屏幕共享模式"
             accessibilityConnected -> "无障碍主力模式"
+            accessibilityEnabledInSystem -> "无障碍待重连"
             else -> "未开启采集通道"
         }
 }
@@ -64,14 +66,30 @@ object ScreenLensRuntime {
 
     fun refreshPermissions(context: Context) {
         val overlayOk = Settings.canDrawOverlays(context)
+        val enabledInSystem = isAccessibilityEnabledInSettings(context)
         _state.update {
             it.copy(
                 overlayPermissionGranted = overlayOk,
                 accessibilityConnected = accessibilityBridge != null,
+                accessibilityEnabledInSystem = enabledInSystem,
                 projectionActive = projectionBridge?.isActive() == true,
             )
         }
     }
+
+    private fun isAccessibilityEnabledInSettings(context: Context): Boolean = runCatching {
+        val enabled = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+        ).orEmpty()
+        val pkg = context.packageName
+        val fullName = "$pkg/${ScreenLensAccessibilityService::class.java.name}"
+        val shortName = "$pkg/.tools.lens.ScreenLensAccessibilityService"
+        enabled.split(':').any { token ->
+            val t = token.trim()
+            t.equals(fullName, ignoreCase = true) || t.equals(shortName, ignoreCase = true)
+        }
+    }.getOrDefault(false)
 
     fun setAccessibilityConnected(connected: Boolean) {
         _state.update { it.copy(accessibilityConnected = connected) }

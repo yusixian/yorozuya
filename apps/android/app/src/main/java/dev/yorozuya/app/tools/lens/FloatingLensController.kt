@@ -126,6 +126,14 @@ object FloatingLensController {
     private val fullScreenScanningState = mutableStateOf(false)
     private val wordPickerText = mutableStateOf("")
 
+    private fun runOnMainSyncOrPost(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
+
     fun show(context: Context) {
         val appCtx = context.applicationContext
         ScreenLensRuntime.refreshPermissions(appCtx)
@@ -137,6 +145,10 @@ object FloatingLensController {
 
         val a11yHost = ScreenLensRuntime.accessibilityBridge?.getOverlayHostContext()
         if (a11yHost != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
+            // 若此前处于暂隐通知栏状态，恢复到无障碍宿主后自动收起暂隐通知服务
+            if (ScreenLensOverlayService.isRunning) {
+                ScreenLensOverlayService.stop(appCtx)
+            }
             attachInternal(a11yHost, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
         } else if (Settings.canDrawOverlays(appCtx)) {
             ScreenLensOverlayService.startShow(appCtx)
@@ -151,14 +163,23 @@ object FloatingLensController {
     }
 
     internal fun detachIfHostedBy(serviceContext: Context) {
-        if (hostContext === serviceContext) {
+        runOnMainSyncOrPost {
+            if (hostContext === serviceContext) {
+                detachAllWindows()
+                ScreenLensRuntime.setFloatingVisibility(visible = false, stashed = false)
+            }
+        }
+    }
+
+    internal fun hideFromNotification(context: Context) {
+        runOnMainSyncOrPost {
             detachAllWindows()
             ScreenLensRuntime.setFloatingVisibility(visible = false, stashed = false)
         }
     }
 
     fun stashToNotification(context: Context) {
-        mainHandler.post {
+        runOnMainSyncOrPost {
             dismissStage()
             removeDockWindow()
             ScreenLensRuntime.setFloatingVisibility(visible = false, stashed = true)
@@ -166,22 +187,22 @@ object FloatingLensController {
     }
 
     fun hide(context: Context, keepNotification: Boolean = false) {
-        mainHandler.post {
+        runOnMainSyncOrPost {
             detachAllWindows()
             ScreenLensRuntime.setFloatingVisibility(visible = false, stashed = keepNotification)
-            if (!keepNotification) {
-                runCatching { ScreenLensOverlayService.stop(context.applicationContext) }
+            if (!keepNotification && ScreenLensOverlayService.isRunning) {
+                ScreenLensOverlayService.stop(context.applicationContext)
             }
         }
     }
 
     private fun attachInternal(context: Context, windowType: Int) {
-        mainHandler.post {
+        runOnMainSyncOrPost {
             if (dockView != null && hostContext === context && overlayWindowType == windowType) {
                 dockView?.visibility = View.VISIBLE
                 ScreenLensRuntime.setFloatingVisibility(visible = true, stashed = false)
                 scheduleIdleSemiHide()
-                return@post
+                return@runOnMainSyncOrPost
             }
 
             detachAllWindows()
