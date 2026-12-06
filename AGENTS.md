@@ -28,3 +28,11 @@
 ```bash
 node "${ANJIAN_CLI_PATH:-<path-to-anjian>/anjian.cjs}" --help
 ```
+
+## Android 发版与增量补丁规范
+
+- 每次发布新的 Android 正式签名 Release（`vX.Y.Z`）时，除上传 `yorozuya-vX.Y.Z-arm64-v8a-release.apk` 与 `yorozuya-vX.Y.Z-x86_64-release.apk` 外，**必须**使用 `scripts/generate_apk_delta.py` 基于上一正式版生成对应 ABI 的 `.ydp` 增量补丁（加 `--verify` 逐字节校验）并一并上传至 GitHub Release：
+
+```bash
+python3 scripts/generate_apk_delta.py <prev_apk> <new_apk> --from-version vX.Y.prev --to-version vX.Y.Z --abi arm64-v8a --verify
+```
