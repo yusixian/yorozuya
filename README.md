@@ -4,6 +4,16 @@
   <img src="docs/brand/yorozuya-promo.png" alt="Yorozuya Showcase" width="100%" />
 </p>
 
+<p align="center">
+  <a href="https://github.com/yusixian/yorozuya">GitHub 仓库</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/yusixian/yorozuya/releases">Releases 下载</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/yusixian/yorozuya/issues">问题反馈</a>
+  &nbsp;·&nbsp;
+  <a href="LICENSE">AGPL-3.0 开源协议</a>
+</p>
+
 > 面向在日生活场景的多模态 AI 工具箱 —— **BYOK（自带 API Key） · Local-First（本地优先） · 折叠屏原生适配**
 >
 > 官网：[https://yorozuya.cosine.ren/](https://yorozuya.cosine.ren/)
@@ -136,11 +146,11 @@ pnpm test
 
 ## 参与贡献
 
-欢迎提交 Issue 反馈问题、提出新场景或直接发起 PR！开始前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 了解架构边界、SSOT 约定与提交流程。
+欢迎在 [GitHub Issues](https://github.com/yusixian/yorozuya/issues) 反馈问题、提出新场景，或直接向 [yusixian/yorozuya](https://github.com/yusixian/yorozuya) 发起 PR！开始前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 了解架构边界、SSOT 约定与提交流程。
 
 ## 支持项目
 
-如果 **Yorozuya** 对你的在日生活或开发有所启发，欢迎点个 ⭐ Star 支持；也可以在 [爱发电（Afdian）](https://afdian.com/a/cosyu) 请作者喝杯咖啡，感谢每一份鼓励！
+如果 **Yorozuya** 对你的在日生活或开发有所启发，欢迎前往 [GitHub 仓库](https://github.com/yusixian/yorozuya) 点个 ⭐ Star 支持；也可以在 [爱发电（Afdian）](https://afdian.com/a/cosyu) 请作者喝杯咖啡，感谢每一份鼓励！
 
 ## 许可证
 

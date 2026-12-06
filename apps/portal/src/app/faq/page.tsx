@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { ArrowRight, ChevronDown } from "lucide-react";
+import { GITHUB_ISSUES_URL, GITHUB_REPO_URL } from "@/lib/links";
 import { getLatestPublishedRelease } from "@/lib/releases";
+import { GithubMark } from "@/components/GithubMark";
 import { PortalNav } from "@/components/PortalNav";
 
 export const dynamic = "force-dynamic";
@@ -94,16 +96,37 @@ export default async function FaqPage() {
           style={{ backgroundColor: "var(--bg-elev)", borderColor: "var(--line)" }}
         >
           <span className="text-sm" style={{ color: "var(--ink-2)" }}>
-            想看最近改了哪些功能与修复？
+            开源代码、历史版本与问题反馈
           </span>
-          <Link
-            href="/changelog"
-            className="inline-flex items-center gap-1.5 font-mono text-xs font-medium hover:underline"
-            style={{ color: "var(--accent)" }}
-          >
-            <span>查看完整更新日志</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-4">
+            <a
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 font-mono text-xs font-medium hover:underline"
+              style={{ color: "var(--ink-2)" }}
+            >
+              <GithubMark className="h-3.5 w-3.5" />
+              <span>GitHub 仓库 ↗</span>
+            </a>
+            <a
+              href={GITHUB_ISSUES_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-mono text-xs font-medium hover:underline"
+              style={{ color: "var(--ink-2)" }}
+            >
+              <span>提 Issue ↗</span>
+            </a>
+            <Link
+              href="/changelog"
+              className="inline-flex items-center gap-1.5 font-mono text-xs font-medium hover:underline"
+              style={{ color: "var(--accent)" }}
+            >
+              <span>查看完整更新日志</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
         </div>
       </main>
     </div>

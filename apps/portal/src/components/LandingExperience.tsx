@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Download, Maximize2, Pause, Play, X } from "lucide-react";
 import { formatBytes } from "@/lib/format";
+import { GITHUB_REPO_SLUG, GITHUB_REPO_URL } from "@/lib/links";
 import type { PublicReleaseDto } from "@/lib/releases";
+import { GithubMark } from "./GithubMark";
 import { PortalNav } from "./PortalNav";
 
 type SceneId = "lens" | "cards" | "tools" | "ai";
@@ -303,6 +305,17 @@ export function LandingExperience({
               <span>Android 10+</span>
               <span>·</span>
               <span>免登录直接用</span>
+              <span>·</span>
+              <a
+                href={GITHUB_REPO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 transition-colors hover:underline"
+                style={{ color: "var(--ink-2)" }}
+              >
+                <GithubMark className="h-3 w-3" />
+                <span>AGPL-3.0 开源 ↗</span>
+              </a>
             </div>
 
             {/* 桌面端 4 项垂直功能目录（直接控制右侧手机画面） */}
@@ -1037,6 +1050,18 @@ export function LandingExperience({
             <p className="mt-2.5 text-xs sm:text-[13px]" style={{ color: "var(--ink-3)" }}>
               微信内无法直接下载时，请点右上角「··· → 在浏览器中打开」。覆盖安装保留全部本地数据。
             </p>
+            <p className="mt-1.5 font-mono text-xs" style={{ color: "var(--ink-3)" }}>
+              AGPL-3.0 开源 ·{" "}
+              <a
+                href={GITHUB_REPO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:underline"
+                style={{ color: "var(--ink-2)" }}
+              >
+                github.com/{GITHUB_REPO_SLUG} ↗
+              </a>
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             {latest && (
@@ -1063,6 +1088,15 @@ export function LandingExperience({
             >
               常见问题 FAQ
             </Link>
+            <a
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-outline-surface inline-flex h-10 items-center gap-1.5 rounded-[10px] border px-4 text-sm font-medium"
+            >
+              <GithubMark className="h-4 w-4" />
+              <span>GitHub</span>
+            </a>
           </div>
         </footer>
       </main>

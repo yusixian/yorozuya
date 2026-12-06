@@ -14,7 +14,9 @@ import {
   X,
 } from "lucide-react";
 import { formatBytes } from "@/lib/format";
+import { GITHUB_RELEASES_URL } from "@/lib/links";
 import type { PublicReleaseDto } from "@/lib/releases";
+import { GithubMark } from "./GithubMark";
 import { PortalNav } from "./PortalNav";
 
 function toAnchorId(rel: PublicReleaseDto): string {
@@ -293,16 +295,30 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
 
       <div className="mx-auto max-w-[1160px] px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
         {/* 页头 */}
-        <div className="border-b pb-7" style={{ borderColor: "var(--line)" }}>
-          <h1
-            className="text-2xl font-bold tracking-tight sm:text-4xl"
-            style={{ color: "var(--ink)" }}
+        <div
+          className="flex flex-col justify-between gap-4 border-b pb-7 sm:flex-row sm:items-end"
+          style={{ borderColor: "var(--line)" }}
+        >
+          <div>
+            <h1
+              className="text-2xl font-bold tracking-tight sm:text-4xl"
+              style={{ color: "var(--ink)" }}
+            >
+              更新说明与版本目录
+            </h1>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed" style={{ color: "var(--ink-2)" }}>
+              共记录 {releases.length} 个版本。服务器滚动保留最新 {downloadableCount || 3} 个版本的 APK 直链安装包，更早版本自动归档为纯说明文档。
+            </p>
+          </div>
+          <a
+            href={GITHUB_RELEASES_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-outline-surface inline-flex h-9 shrink-0 items-center gap-1.5 self-start rounded-lg border px-3.5 text-xs font-medium sm:self-end"
           >
-            更新说明与版本目录
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed" style={{ color: "var(--ink-2)" }}>
-            共记录 {releases.length} 个版本。服务器滚动保留最新 {downloadableCount || 3} 个版本的 APK 直链安装包，更早版本自动归档为纯说明文档。
-          </p>
+            <GithubMark className="h-3.5 w-3.5" />
+            <span>GitHub Releases ↗</span>
+          </a>
         </div>
 
         {/* 主体双栏：桌面端左侧吸顶目录 + 右侧精排时间线 */}
