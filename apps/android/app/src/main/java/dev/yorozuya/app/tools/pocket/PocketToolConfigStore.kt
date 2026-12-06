@@ -139,10 +139,39 @@ class PocketToolConfigStore(private val context: Context) {
         cfg.copy(enabledToolIds = list)
     }
 
+    suspend fun restoreBuiltinCustomTemplates() = update { cfg ->
+        val existingIds = cfg.customTools.map { it.id }.toSet()
+        val toRestore = BuiltinCustomToolTemplates.defaults().filter { it.id !in existingIds }
+        val restoredIds = toRestore.map { it.id }
+        cfg.copy(
+            customTools = cfg.customTools + toRestore,
+            enabledToolIds = (cfg.enabledToolIds + restoredIds).distinct(),
+            dismissedBuiltinCustomIds = emptyList(),
+        )
+    }
+
     fun exportCustomToolJson(tool: CustomPocketTool): String = json.encodeToString(tool)
 
     fun importCustomToolJson(raw: String): Result<CustomPocketTool> = runCatching {
         val cleaned = PocketToolAiGenerator.stripCodeFence(raw)
+        // 同时支持直接粘贴完整 HTML 源码一键封装为本地沙箱微应用
+        if (cleaned.startsWith("<!doctype", ignoreCase = true) || cleaned.startsWith("<html", ignoreCase = true)) {
+            val titleMatch = Regex("<title>([^<]{1,24})</title>", RegexOption.IGNORE_CASE).find(cleaned)
+            val title = titleMatch?.groupValues?.getOrNull(1)?.trim().orEmpty().ifBlank { "导入的微应用" }
+            val now = System.currentTimeMillis()
+            return@runCatching CustomPocketTool(
+                id = "imported_html_$now",
+                title = title,
+                subtitle = "手动导入的本地沙箱微应用",
+                kind = CustomToolKind.HTML_MICRO_APP,
+                iconKey = "sparkles",
+                builtinTemplate = false,
+                allowNetwork = false,
+                htmlContent = cleaned,
+                createdAt = now,
+                updatedAt = now,
+            )
+        }
         val decoded = json.decodeFromString<CustomPocketTool>(cleaned)
         require(decoded.title.isNotBlank()) { "工具名称不能为空" }
         decoded.copy(
@@ -151,6 +180,30 @@ class PocketToolConfigStore(private val context: Context) {
             allowNetwork = false, // 导入时默认关闭联网权限，由用户自行确认开启
             updatedAt = System.currentTimeMillis(),
         )
+    }
+
+    /**
+     * 按需联网刷新公开 JPY -> CNY 汇率（无需 API Key，失败不影响离线手动汇率）。
+     */
+    suspend fun fetchLiveJpyToCnyRate(): Result<Double> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val conn = java.net.URL("https://open.er-api.com/v6/latest/JPY").openConnection() as java.net.HttpURLConnection
+            conn.connectTimeout = 8_000
+            conn.readTimeout = 8_000
+            conn.requestMethod = "GET"
+            try {
+                val code = conn.responseCode
+                require(code in 200..299) { "汇率接口 HTTP $code" }
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val root = org.json.JSONObject(body)
+                val cny = root.getJSONObject("rates").getDouble("CNY")
+                require(cny in 0.005..1.0) { "汇率数值异常：$cny" }
+                setExchangeRate(cny)
+                cny
+            } finally {
+                conn.disconnect()
+            }
+        }
     }
 
     // ── 沙箱 HTML 微应用隔离持久化槽位 ──

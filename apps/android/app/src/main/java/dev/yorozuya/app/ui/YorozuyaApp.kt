@@ -202,6 +202,7 @@ fun YorozuyaApp(
     var showScreenLensHub by rememberSaveable { mutableStateOf(false) }
     var pendingVisionPresetId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingPocketToolId by rememberSaveable { mutableStateOf<String?>(null) }
+    var toolsTabResetSignal by remember { mutableStateOf(0) }
     var selectedRecordId by rememberSaveable { mutableStateOf<String?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var recordFilter by rememberSaveable { mutableStateOf(RecordFilter.ALL) }
@@ -211,6 +212,9 @@ fun YorozuyaApp(
         if (target == activeSection) {
             if (clearRecordOnSameTab && target == ActiveSection.RECORDS) {
                 selectedRecordId = null
+            }
+            if (clearRecordOnSameTab && target == ActiveSection.TOOLS) {
+                toolsTabResetSignal += 1
             }
         } else {
             if (target == ActiveSection.RECORDS) {
@@ -619,7 +623,9 @@ fun YorozuyaApp(
                             analyses = listOf(
                                 AnalysisResult(
                                     id = UuidV7.generate(),
-                                    providerProfileId = providers.firstOrNull { it.isDefault }?.id ?: "local_pocket",
+                                    providerProfileId = providers.firstOrNull { it.isDefault }?.id
+                                        ?: providers.firstOrNull()?.id
+                                        ?: "local_pocket",
                                     model = "pocket-tool",
                                     promptSnapshot = title,
                                     status = AnalysisStatus.COMPLETED,
@@ -641,8 +647,10 @@ fun YorozuyaApp(
                         config = pocketConfig,
                         configStore = container.pocketToolConfigStore,
                         imagePreprocessor = container.imagePreprocessor,
+                        hasAiProvider = providers.isNotEmpty(),
                         screenLensActive = lensRuntime.floatingVisible,
                         initialToolId = pendingPocketToolId,
+                        resetToolSignal = toolsTabResetSignal,
                         onConsumeInitialTool = { pendingPocketToolId = null },
                         onOpenScreenLens = openScreenLens,
                         onQuickJumpAudio = quickJumpAudio,
