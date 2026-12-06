@@ -31,6 +31,11 @@ class LoggingAiClient(
             if (request.history.isNotEmpty()) {
                 append(", history=${request.history.size}")
             }
+            val historyAttachmentList = request.historyAttachments.values.flatten()
+            if (historyAttachmentList.isNotEmpty()) {
+                val grouped = historyAttachmentList.groupingBy { it.mimeType.substringBefore('/') }.eachCount()
+                append(", historyAttachments=${historyAttachmentList.size}($grouped)")
+            }
         }
 
         val preview = StringBuilder()

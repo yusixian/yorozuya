@@ -172,46 +172,48 @@ class GeminiNativeClient(
         put(
             "contents",
             buildJsonArray {
-                request.history.forEach { msg ->
+                request.history.forEachIndexed { index, msg ->
+                    val msgAttachments = if (msg.role == FollowUpRole.USER) {
+                        request.historyAttachments[index].orEmpty()
+                    } else {
+                        emptyList()
+                    }
                     add(
                         buildJsonObject {
                             put("role", if (msg.role == FollowUpRole.USER) "user" else "model")
-                            put(
-                                "parts",
-                                buildJsonArray {
-                                    add(buildJsonObject { put("text", msg.content) })
-                                },
-                            )
+                            put("parts", buildContentParts(msg.content, msgAttachments))
                         },
                     )
                 }
                 add(
                     buildJsonObject {
                         put("role", "user")
-                        put(
-                            "parts",
-                            buildJsonArray {
-                                add(buildJsonObject { put("text", request.userPrompt) })
-                                request.attachments.forEach { attachment ->
-                                    val b64 = Base64.getEncoder().encodeToString(attachment.bytes)
-                                    add(
-                                        buildJsonObject {
-                                            put(
-                                                "inlineData",
-                                                buildJsonObject {
-                                                    put("mimeType", attachment.mimeType)
-                                                    put("data", b64)
-                                                },
-                                            )
-                                        },
-                                    )
-                                }
-                            },
-                        )
+                        put("parts", buildContentParts(request.userPrompt, request.attachments))
                     },
                 )
             },
         )
+    }
+
+    private fun buildContentParts(
+        text: String,
+        attachments: List<AiMediaAttachment>,
+    ) = buildJsonArray {
+        add(buildJsonObject { put("text", text) })
+        attachments.forEach { attachment ->
+            val b64 = Base64.getEncoder().encodeToString(attachment.bytes)
+            add(
+                buildJsonObject {
+                    put(
+                        "inlineData",
+                        buildJsonObject {
+                            put("mimeType", attachment.mimeType)
+                            put("data", b64)
+                        },
+                    )
+                },
+            )
+        }
     }
 
     companion object {

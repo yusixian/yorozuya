@@ -30,6 +30,7 @@ data class AiRequest(
     val userPrompt: String,
     val attachments: List<AiMediaAttachment> = emptyList(),
     val history: List<FollowUpMessage> = emptyList(),
+    val historyAttachments: Map<Int, List<AiMediaAttachment>> = emptyMap(),
     val modelOverride: String? = null,
 )
 

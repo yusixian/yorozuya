@@ -235,11 +235,20 @@ class OpenAiCompatibleClient(
                 },
             )
         }
-        request.history.forEach { msg ->
+        request.history.forEachIndexed { index, msg ->
+            val msgAttachments = if (msg.role == FollowUpRole.USER) {
+                request.historyAttachments[index].orEmpty()
+            } else {
+                emptyList()
+            }
             add(
                 buildJsonObject {
                     put("role", if (msg.role == FollowUpRole.USER) "user" else "assistant")
-                    put("content", msg.content)
+                    if (msgAttachments.isEmpty()) {
+                        put("content", msg.content)
+                    } else {
+                        put("content", buildMultimodalContentParts(msg.content, msgAttachments))
+                    }
                 },
             )
         }
@@ -254,56 +263,58 @@ class OpenAiCompatibleClient(
             add(
                 buildJsonObject {
                     put("role", "user")
-                    put(
-                        "content",
-                        buildJsonArray {
-                            add(
-                                buildJsonObject {
-                                    put("type", "text")
-                                    put("text", request.userPrompt)
-                                },
-                            )
-                            request.attachments.forEach { attachment ->
-                                val b64 = Base64.getEncoder().encodeToString(attachment.bytes)
-                                when {
-                                    attachment.mimeType.startsWith("image/") -> {
-                                        add(
-                                            buildJsonObject {
-                                                put("type", "image_url")
-                                                put(
-                                                    "image_url",
-                                                    buildJsonObject {
-                                                        put("url", "data:${attachment.mimeType};base64,$b64")
-                                                    },
-                                                )
-                                            },
-                                        )
-                                    }
-                                    attachment.mimeType.startsWith("audio/") -> {
-                                        val format = when {
-                                            attachment.mimeType.contains("wav") -> "wav"
-                                            attachment.mimeType.contains("mpeg") || attachment.mimeType.contains("mp3") -> "mp3"
-                                            else -> "mp4"
-                                        }
-                                        add(
-                                            buildJsonObject {
-                                                put("type", "input_audio")
-                                                put(
-                                                    "input_audio",
-                                                    buildJsonObject {
-                                                        put("data", b64)
-                                                        put("format", format)
-                                                    },
-                                                )
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                        },
-                    )
+                    put("content", buildMultimodalContentParts(request.userPrompt, request.attachments))
                 },
             )
+        }
+    }
+
+    private fun buildMultimodalContentParts(
+        text: String,
+        attachments: List<AiMediaAttachment>,
+    ): JsonArray = buildJsonArray {
+        add(
+            buildJsonObject {
+                put("type", "text")
+                put("text", text)
+            },
+        )
+        attachments.forEach { attachment ->
+            val b64 = Base64.getEncoder().encodeToString(attachment.bytes)
+            when {
+                attachment.mimeType.startsWith("image/") -> {
+                    add(
+                        buildJsonObject {
+                            put("type", "image_url")
+                            put(
+                                "image_url",
+                                buildJsonObject {
+                                    put("url", "data:${attachment.mimeType};base64,$b64")
+                                },
+                            )
+                        },
+                    )
+                }
+                attachment.mimeType.startsWith("audio/") -> {
+                    val format = when {
+                        attachment.mimeType.contains("wav") -> "wav"
+                        attachment.mimeType.contains("mpeg") || attachment.mimeType.contains("mp3") -> "mp3"
+                        else -> "mp4"
+                    }
+                    add(
+                        buildJsonObject {
+                            put("type", "input_audio")
+                            put(
+                                "input_audio",
+                                buildJsonObject {
+                                    put("data", b64)
+                                    put("format", format)
+                                },
+                            )
+                        },
+                    )
+                }
+            }
         }
     }
 

@@ -299,7 +299,13 @@ class YorozuyaRepository(
         promptPresetId = src.record.promptPresetId,
         tags = runCatching { json.decodeFromString<List<String>>(src.record.tagsJson) }.getOrDefault(emptyList()),
         mediaItems = src.mediaItems
-            .sortedWith(compareBy<MediaItemEntity>({ it.chunkIndex ?: Int.MAX_VALUE }, { it.capturedAt }))
+            .sortedWith(
+                compareBy<MediaItemEntity>(
+                    { it.chunkIndex ?: Int.MAX_VALUE },
+                    { it.capturedAt },
+                    { it.relativePath },
+                ),
+            )
             .map { m ->
                 MediaItem(
                     id = m.id,
