@@ -1,0 +1,13 @@
+# 工具箱与设置页切换 E2E 冒烟剧本
+appId: dev.yorozuya.app
+---
+- launchApp:
+    clearState: false
+- tapOn:
+    text: "工具|小工具"
+    optional: true
+- takeScreenshot: "03_pocket_tools"
+- tapOn:
+    text: "设置"
+    optional: true
+- takeScreenshot: "04_settings"

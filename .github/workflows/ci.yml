@@ -34,15 +34,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-home-cache-cleanup: true
-      - name: Run unit tests and Android/Compose lint
+      - name: Run unit tests, UI snapshot verification & Android/Compose lint
         working-directory: apps/android
-        run: ./gradlew :app:testDebugUnitTest :app:lintDebug --stacktrace
-      - name: Upload Lint report on failure
+        run: ./gradlew :app:verifyRoborazziDebug :app:lintDebug --stacktrace
+      - name: Upload Lint & UI Snapshot diff artifacts on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: android-lint-report
-          path: apps/android/app/build/reports/lint-results-debug.html
+          name: android-lint-and-ui-diffs
+          path: |
+            apps/android/app/build/reports/lint-results-debug.html
+            apps/android/app/build/outputs/roborazzi/
           if-no-files-found: ignore
 
   portal:

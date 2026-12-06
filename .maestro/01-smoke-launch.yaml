@@ -1,0 +1,8 @@
+# Yorozuya 核心冷启动与主导航 E2E 冒烟剧本（用于验证 Release R8 混淆包不崩溃）
+appId: dev.yorozuya.app
+---
+- launchApp:
+    clearState: false
+- assertVisible:
+    text: "万事屋|记录|工具|设置|浮镜译"
+- takeScreenshot: "01_home_launch"

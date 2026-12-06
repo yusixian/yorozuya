@@ -577,7 +577,7 @@ private fun LensHeroControlCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LensSettingsBlocks(
+internal fun LensSettingsBlocks(
     config: ScreenLensConfig,
     packStatus: OfflinePackStatus,
     providers: List<ProviderProfile>,

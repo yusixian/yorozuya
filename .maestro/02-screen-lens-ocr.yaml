@@ -1,0 +1,12 @@
+# 屏幕翻译（浮镜译）引擎设置与 UI 验收 E2E 剧本
+appId: dev.yorozuya.app
+---
+- launchApp:
+    clearState: false
+- tapOn:
+    text: "屏幕翻译|浮镜译"
+    optional: true
+- assertVisible:
+    text: "PP-OCRv5 高精度"
+    optional: true
+- takeScreenshot: "02_screen_lens_hub"
