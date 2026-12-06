@@ -71,6 +71,7 @@ import dev.yorozuya.app.core.model.CaptureRecord
 import dev.yorozuya.app.core.model.MediaKind
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.core.util.TimeUtil
+import dev.yorozuya.app.ui.components.yorozuyaClickable
 import dev.yorozuya.app.ui.components.yorozuyaPressScale
 import kotlinx.coroutines.delay
 import java.io.File
@@ -393,7 +394,7 @@ fun AudioPlaybackBar(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(extColors.brandWarm.copy(alpha = 0.10f))
-                                .clickable {
+                                .yorozuyaClickable(pressedScale = 0.94f, haptic = true) {
                                     val target = AudioChunkLocator.resolveSeekTarget(audioChunks, mark.offsetMs)
                                     player.seekTo(target.mediaItemIndex, target.positionInChunkMs)
                                     player.play()

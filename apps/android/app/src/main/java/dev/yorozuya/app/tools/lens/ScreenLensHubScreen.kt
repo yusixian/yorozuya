@@ -4,6 +4,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -73,10 +76,12 @@ import dev.yorozuya.app.ui.components.YorozuyaDialog
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaGhostIconButton
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
+import dev.yorozuya.app.ui.components.YorozuyaMotion
 import dev.yorozuya.app.ui.components.YorozuyaSectionLabel
 import dev.yorozuya.app.ui.components.YorozuyaSegmentedBar
 import dev.yorozuya.app.ui.components.YorozuyaSwitch
 import dev.yorozuya.app.ui.components.YorozuyaTextField
+import dev.yorozuya.app.ui.components.yorozuyaClickable
 import kotlinx.coroutines.launch
 
 /**
@@ -173,7 +178,11 @@ fun ScreenLensHubScreen(
                 )
             }
 
-            val statusColor = if (runtime.floatingVisible) extColors.success else MaterialTheme.colorScheme.onSurfaceVariant
+            val statusColor by animateColorAsState(
+                targetValue = if (runtime.floatingVisible) extColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                animationSpec = tween(180),
+                label = "lensStatusColor",
+            )
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
@@ -265,7 +274,7 @@ fun ScreenLensHubScreen(
                                     .clip(RoundedCornerShape(11.dp))
                                     .background(extColors.recessedSurface)
                                     .border(1.dp, extColors.hairline, RoundedCornerShape(11.dp))
-                                    .clickable {
+                                    .yorozuyaClickable(pressedScale = 0.97f, haptic = true) {
                                         val nextTarget = when (config.targetLanguage) {
                                             "zh-Hans" -> "ja"
                                             "ja" -> "en"
@@ -770,8 +779,8 @@ private fun PermissionChannelRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
+            .yorozuyaClickable(pressedScale = 0.985f, haptic = true, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 5.dp),
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -840,8 +849,14 @@ private fun GestureConfigRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(vertical = 3.dp),
+            .then(
+                if (onClick != null) {
+                    Modifier.yorozuyaClickable(pressedScale = 0.985f, haptic = true, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -968,7 +983,7 @@ private fun ScreenLensPermissionSection(
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(999.dp))
-                .clickable(onClick = onOpenGuideDialog)
+                .yorozuyaClickable(pressedScale = 0.94f, haptic = true, onClick = onOpenGuideDialog)
                 .padding(horizontal = 6.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -987,11 +1002,16 @@ private fun ScreenLensPermissionSection(
         }
     }
 
-    if (!allCoreReady) {
+    AnimatedVisibility(
+        visible = !allCoreReady,
+        enter = YorozuyaMotion.drawerEnter,
+        exit = YorozuyaMotion.drawerExit,
+    ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onOpenGuideDialog),
+                .clip(RoundedCornerShape(12.dp))
+                .yorozuyaClickable(pressedScale = 0.98f, haptic = true, onClick = onOpenGuideDialog),
             shape = RoundedCornerShape(12.dp),
             color = extColors.brandWarm.copy(alpha = 0.10f),
             border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.30f)),

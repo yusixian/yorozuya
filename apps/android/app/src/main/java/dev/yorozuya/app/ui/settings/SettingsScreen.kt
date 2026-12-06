@@ -3,14 +3,10 @@ package dev.yorozuya.app.ui.settings
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -116,7 +112,9 @@ import dev.yorozuya.app.ui.components.YorozuyaChoiceChip
 import dev.yorozuya.app.ui.components.YorozuyaDialog
 import dev.yorozuya.app.ui.components.YorozuyaDropdownMenu
 import dev.yorozuya.app.ui.components.YorozuyaMarkdown
+import dev.yorozuya.app.ui.components.YorozuyaMotion
 import dev.yorozuya.app.ui.components.YorozuyaProgressBar
+import dev.yorozuya.app.ui.components.yorozuyaClickable
 import dev.yorozuya.app.ui.components.yorozuyaPressScale
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaGhostIconButton
@@ -397,68 +395,82 @@ fun SettingsScreen(
                     }
 
                     val info = updateInfo
-                    if (info != null && info.notes.isNotBlank()) {
-                        ReleaseNotesMarkdownBox(
-                            tagName = info.tagName,
-                            markdown = info.notes.trim(),
-                        )
+                    AnimatedVisibility(
+                        visible = info != null && info.notes.isNotBlank(),
+                        enter = YorozuyaMotion.drawerEnter,
+                        exit = YorozuyaMotion.drawerExit,
+                    ) {
+                        if (info != null && info.notes.isNotBlank()) {
+                            ReleaseNotesMarkdownBox(
+                                tagName = info.tagName,
+                                markdown = info.notes.trim(),
+                            )
+                        }
                     }
-                    if (info != null && info.isNewer) {
-                        downloadProgress?.let { progress ->
-                            YorozuyaProgressBar(
-                                progress = progress,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Text(
-                                text = "下载中 ${(progress * 100).roundToInt()}%",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = extColors.brandWarm,
-                            )
-                        }
-                        val readyFile = downloadedApkFile
-                        val sizeMb = if (info.assetSizeBytes > 0L) {
-                            " (%.1f MB)".format(info.assetSizeBytes / (1024f * 1024f))
-                        } else {
-                            ""
-                        }
-                        YorozuyaIvoryButton(
-                            text = if (readyFile != null) "安装 ${info.tagName}" else "下载并更新 ${info.tagName}$sizeMb",
-                            enabled = downloadProgress == null,
-                            pill = false,
-                            height = 42.dp,
-                            onClick = {
-                                if (readyFile != null && readyFile.exists()) {
-                                    val launched = AppUpdater.triggerApkInstall(context, readyFile)
-                                    if (!launched) {
-                                        updateStatusMsg = "请在系统设置中允许「安装未知应用」，返回后再点一次安装"
-                                    }
-                                } else {
-                                    scope.launch {
-                                        downloadProgress = 0f
-                                        val res = appUpdater.downloadApk(
-                                            cacheDir = context.cacheDir,
-                                            info = info,
-                                            githubToken = getGithubToken(),
-                                            onProgress = { p -> downloadProgress = p },
-                                        )
-                                        downloadProgress = null
-                                        res.fold(
-                                            onSuccess = { file ->
-                                                downloadedApkFile = file
-                                                val launched = AppUpdater.triggerApkInstall(context, file)
-                                                if (!launched) {
-                                                    updateStatusMsg = "下载完成，请允许「安装未知应用」后再次点击安装"
-                                                }
-                                            },
-                                            onFailure = { e ->
-                                                updateStatusMsg = "下载失败：${e.message}"
-                                            },
-                                        )
-                                    }
+                    AnimatedVisibility(
+                        visible = info != null && info.isNewer,
+                        enter = YorozuyaMotion.drawerEnter,
+                        exit = YorozuyaMotion.drawerExit,
+                    ) {
+                        if (info != null && info.isNewer) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                downloadProgress?.let { progress ->
+                                    YorozuyaProgressBar(
+                                        progress = progress,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    Text(
+                                        text = "下载中 ${(progress * 100).roundToInt()}%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = extColors.brandWarm,
+                                    )
                                 }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                                val readyFile = downloadedApkFile
+                                val sizeMb = if (info.assetSizeBytes > 0L) {
+                                    " (%.1f MB)".format(info.assetSizeBytes / (1024f * 1024f))
+                                } else {
+                                    ""
+                                }
+                                YorozuyaIvoryButton(
+                                    text = if (readyFile != null) "安装 ${info.tagName}" else "下载并更新 ${info.tagName}$sizeMb",
+                                    enabled = downloadProgress == null,
+                                    pill = false,
+                                    height = 42.dp,
+                                    onClick = {
+                                        if (readyFile != null && readyFile.exists()) {
+                                            val launched = AppUpdater.triggerApkInstall(context, readyFile)
+                                            if (!launched) {
+                                                updateStatusMsg = "请在系统设置中允许「安装未知应用」，返回后再点一次安装"
+                                            }
+                                        } else {
+                                            scope.launch {
+                                                downloadProgress = 0f
+                                                val res = appUpdater.downloadApk(
+                                                    cacheDir = context.cacheDir,
+                                                    info = info,
+                                                    githubToken = getGithubToken(),
+                                                    onProgress = { p -> downloadProgress = p },
+                                                )
+                                                downloadProgress = null
+                                                res.fold(
+                                                    onSuccess = { file ->
+                                                        downloadedApkFile = file
+                                                        val launched = AppUpdater.triggerApkInstall(context, file)
+                                                        if (!launched) {
+                                                            updateStatusMsg = "下载完成，请允许「安装未知应用」后再次点击安装"
+                                                        }
+                                                    },
+                                                    onFailure = { e ->
+                                                        updateStatusMsg = "下载失败：${e.message}"
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1094,8 +1106,9 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { showLogsDialog = true }
-                        .padding(vertical = 4.dp),
+                        .clip(RoundedCornerShape(10.dp))
+                        .yorozuyaClickable(pressedScale = 0.985f) { showLogsDialog = true }
+                        .padding(horizontal = 4.dp, vertical = 5.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1123,8 +1136,9 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { crashReportText = CrashDiagnostics.buildReport(context) }
-                        .padding(vertical = 4.dp),
+                        .clip(RoundedCornerShape(10.dp))
+                        .yorozuyaClickable(pressedScale = 0.985f) { crashReportText = CrashDiagnostics.buildReport(context) }
+                        .padding(horizontal = 4.dp, vertical = 5.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1148,14 +1162,15 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable {
+                        .clip(RoundedCornerShape(10.dp))
+                        .yorozuyaClickable(pressedScale = 0.985f) {
                             if (effectiveRepoSlug.isNotBlank()) {
                                 openExternalUrl("https://github.com/$effectiveRepoSlug")
                             } else {
                                 showUpdateConfigDialog = true
                             }
                         }
-                        .padding(vertical = 4.dp),
+                        .padding(horizontal = 4.dp, vertical = 5.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1180,8 +1195,11 @@ fun SettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { openExternalUrl("https://github.com/$effectiveRepoSlug/releases") }
-                            .padding(vertical = 4.dp),
+                            .clip(RoundedCornerShape(10.dp))
+                            .yorozuyaClickable(pressedScale = 0.985f) {
+                                openExternalUrl("https://github.com/$effectiveRepoSlug/releases")
+                            }
+                            .padding(horizontal = 4.dp, vertical = 5.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1206,8 +1224,11 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { openExternalUrl("https://github.com/settings/personal-access-tokens/new") }
-                        .padding(vertical = 4.dp),
+                        .clip(RoundedCornerShape(10.dp))
+                        .yorozuyaClickable(pressedScale = 0.985f) {
+                            openExternalUrl("https://github.com/settings/personal-access-tokens/new")
+                        }
+                        .padding(horizontal = 4.dp, vertical = 5.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1367,11 +1388,7 @@ fun SettingsScreen(
 
                 AnimatedContent(
                     targetState = selectedCategory,
-                    transitionSpec = {
-                        (fadeIn(tween(170, easing = FastOutSlowInEasing)) +
-                            slideInVertically(tween(170, easing = FastOutSlowInEasing)) { 10 }) togetherWith
-                            fadeOut(tween(110))
-                    },
+                    transitionSpec = { YorozuyaMotion.pageTransition() },
                     modifier = Modifier.weight(1f),
                     label = "settingsCategoryWide",
                 ) { _ ->
@@ -1455,11 +1472,7 @@ fun SettingsScreen(
                 HorizontalDivider(color = extColors.hairline)
                 AnimatedContent(
                     targetState = selectedCategory,
-                    transitionSpec = {
-                        (fadeIn(tween(160, easing = FastOutSlowInEasing)) +
-                            slideInVertically(tween(160, easing = FastOutSlowInEasing)) { 8 }) togetherWith
-                            fadeOut(tween(100))
-                    },
+                    transitionSpec = { YorozuyaMotion.pageTransition() },
                     modifier = Modifier.weight(1f),
                     label = "settingsCategoryNarrow",
                 ) { _ ->
@@ -1599,7 +1612,8 @@ fun SettingsScreen(
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { inspectingLog = log },
+                                .clip(RoundedCornerShape(11.dp))
+                                .yorozuyaClickable(pressedScale = 0.985f) { inspectingLog = log },
                             shape = RoundedCornerShape(11.dp),
                             color = extColors.recessedSurface,
                             border = BorderStroke(
@@ -2214,7 +2228,7 @@ private fun ReleaseNotesMarkdownBox(
                     color = extColors.brandWarm,
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .clickable { expanded = !expanded }
+                        .yorozuyaClickable(pressedScale = 0.94f, haptic = true) { expanded = !expanded }
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
@@ -2254,7 +2268,7 @@ private fun ReleaseNotesMarkdownBox(
                                 ),
                             ),
                         )
-                        .clickable { expanded = true },
+                        .yorozuyaClickable(pressedScale = 1f, haptic = true) { expanded = true },
                 )
             }
         }
@@ -2264,7 +2278,7 @@ private fun ReleaseNotesMarkdownBox(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { expanded = !expanded }
+                    .yorozuyaClickable(pressedScale = 0.985f, haptic = true) { expanded = !expanded }
                     .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
