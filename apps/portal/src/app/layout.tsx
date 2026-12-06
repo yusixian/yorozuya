@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -15,24 +16,29 @@ const THEME_INIT_SCRIPT = `
 (function () {
   try {
     var saved = localStorage.getItem("yorozuya-theme");
-    if (saved === "light" || saved === "dark") {
-      document.documentElement.setAttribute("data-theme", saved);
-    } else {
-      document.documentElement.setAttribute("data-theme", "dark");
+    var m = document.cookie.match(/(?:^|;\\s*)yorozuya-theme=(light|dark)/);
+    var resolved = (saved === "light" || saved === "dark") ? saved : (m ? m[1] : null);
+    if (resolved) {
+      document.documentElement.setAttribute("data-theme", resolved);
+      if (!m || m[1] !== resolved) {
+        document.cookie = "yorozuya-theme=" + resolved + "; path=/; max-age=31536000; SameSite=Lax";
+      }
     }
-  } catch (e) {
-    document.documentElement.setAttribute("data-theme", "dark");
-  }
+  } catch (e) {}
 })();
 `;
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const cookieStore = await cookies();
+  const cookieTheme = cookieStore.get("yorozuya-theme")?.value;
+  const initialTheme: "dark" | "light" = cookieTheme === "light" ? "light" : "dark";
+
   return (
-    <html lang="zh-CN" data-theme="dark" suppressHydrationWarning>
+    <html lang="zh-CN" data-theme={initialTheme} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>

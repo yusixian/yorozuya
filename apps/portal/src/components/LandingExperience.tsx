@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Download, Pause, Play, X } from "lucide-react";
+import { Download, Maximize2, Pause, Play, X } from "lucide-react";
 import { formatBytes } from "@/lib/format";
 import type { PublicReleaseDto } from "@/lib/releases";
 import { PortalNav } from "./PortalNav";
@@ -37,9 +37,9 @@ const SCENES: { id: SceneId; name: string; desc: string; short: string }[] = [
 ];
 
 const VIDEO_PHASES = [
-  { label: "拖近段落自动吸附", step: "1 / 3" },
-  { label: "松手原地出译卡", step: "2 / 3" },
-  { label: "按住透视日文原图", step: "3 / 3" },
+  { label: "拖近段落自动吸附", step: "1 / 3", seekSec: 1.3 },
+  { label: "松手原地出译卡", step: "2 / 3", seekSec: 3.8 },
+  { label: "按住透视日文原图", step: "3 / 3", seekSec: 5.8 },
 ];
 
 const SANDBOX_ITEMS = [
@@ -116,6 +116,7 @@ export function LandingExperience({
   const [xrayHolding, setXrayHolding] = useState(false);
 
   const [cardIdx, setCardIdx] = useState(0);
+  const [cardFullscreen, setCardFullscreen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [isWechat, setIsWechat] = useState(false);
 
@@ -154,13 +155,21 @@ export function LandingExperience({
   }, []);
 
   useEffect(() => {
-    if (!qrOpen) return;
+    if (!qrOpen && !cardFullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setQrOpen(false);
+      if (e.key === "Escape") {
+        setQrOpen(false);
+        setCardFullscreen(false);
+      }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [qrOpen]);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [qrOpen, cardFullscreen]);
 
   const toggleVideo = () => {
     const v = videoRef.current;
@@ -171,6 +180,20 @@ export function LandingExperience({
     } else {
       v.pause();
       setVideoPaused(true);
+    }
+  };
+
+  const seekVideoPhase = (phaseIdx: number) => {
+    const v = videoRef.current;
+    const target = VIDEO_PHASES[phaseIdx];
+    if (!target) return;
+    setVideoPhase(phaseIdx);
+    if (v) {
+      v.currentTime = target.seekSec;
+      if (v.paused) {
+        v.play().catch(() => {});
+        setVideoPaused(false);
+      }
     }
   };
 
@@ -232,7 +255,7 @@ export function LandingExperience({
               {latest ? (
                 <a
                   href={latest.downloadPath}
-                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-[11px] px-5 text-sm font-semibold transition-transform active:scale-[0.96] sm:w-auto"
+                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-[11px] px-5 text-sm font-semibold transition-[opacity,transform] hover:opacity-90 active:scale-[0.96] sm:w-auto"
                   style={{ backgroundColor: "var(--cta-bg)", color: "var(--cta-ink)" }}
                 >
                   <Download className="h-4 w-4" />
@@ -241,12 +264,7 @@ export function LandingExperience({
               ) : (
                 <Link
                   href="/admin"
-                  className="inline-flex h-11 items-center gap-2 rounded-[11px] border px-5 text-sm font-medium"
-                  style={{
-                    backgroundColor: "var(--bg-elev)",
-                    borderColor: "var(--line-strong)",
-                    color: "var(--ink-2)",
-                  }}
+                  className="btn-outline-surface inline-flex h-11 items-center gap-2 rounded-[11px] border px-5 text-sm font-medium"
                 >
                   <span>前往控制台发布版本</span>
                 </Link>
@@ -256,12 +274,7 @@ export function LandingExperience({
                 <button
                   type="button"
                   onClick={() => setQrOpen(true)}
-                  className="hidden h-11 items-center rounded-[11px] border px-4 text-[13.5px] font-medium transition-colors hover:border-[var(--accent-line)] active:scale-[0.96] sm:inline-flex"
-                  style={{
-                    backgroundColor: "var(--bg-elev)",
-                    borderColor: "var(--line-strong)",
-                    color: "var(--ink)",
-                  }}
+                  className="btn-outline-surface hidden h-11 items-center rounded-[11px] border px-4 text-[13.5px] font-medium sm:inline-flex"
                 >
                   扫码安装
                 </button>
@@ -269,8 +282,7 @@ export function LandingExperience({
 
               <Link
                 href="/changelog"
-                className="hidden h-11 items-center px-2 text-[13.5px] transition-colors sm:inline-flex"
-                style={{ color: "var(--ink-2)" }}
+                className="nav-link hidden h-11 items-center px-2 text-[13.5px] sm:inline-flex"
               >
                 更新日志 ↗
               </Link>
@@ -309,7 +321,7 @@ export function LandingExperience({
                     role="tab"
                     aria-selected={active}
                     onClick={() => setActiveScene(scene.id)}
-                    className="relative grid w-full grid-cols-[28px_112px_1fr] items-center gap-2.5 border-b px-1 py-3 text-left transition-colors"
+                    className="group relative grid w-full grid-cols-[28px_112px_1fr] items-center gap-2.5 border-b px-1 py-3 text-left transition-colors hover:bg-[var(--bg-elev)]/60"
                     style={{ borderColor: "var(--line)" }}
                   >
                     <span
@@ -330,7 +342,7 @@ export function LandingExperience({
                       0{idx + 1}
                     </span>
                     <span
-                      className="text-sm font-semibold"
+                      className="text-sm font-semibold transition-colors group-hover:text-[var(--ink)]"
                       style={{ color: active ? "var(--ink)" : "var(--ink-2)" }}
                     >
                       {scene.name}
@@ -372,7 +384,7 @@ export function LandingExperience({
                 className="relative aspect-[840/1180] w-full overflow-hidden rounded-[33px] bg-[#11100F] sm:rounded-[34px]"
                 style={{ outline: "1px solid rgba(255,255,255,0.08)", outlineOffset: "-1px" }}
               >
-                {/* 01: 贴边划译实机视频 */}
+                {/* 01: 贴边划译实机视频（支持点击直接暂停/继续，移动端也可控） */}
                 <video
                   ref={videoRef}
                   src="/demo/screen-lens-demo.mp4"
@@ -382,8 +394,21 @@ export function LandingExperience({
                   loop
                   playsInline
                   onTimeUpdate={handleTimeUpdate}
-                  className="block h-full w-full object-cover"
+                  onClick={activeScene === "lens" ? toggleVideo : undefined}
+                  className={`block h-full w-full object-cover ${activeScene === "lens" ? "cursor-pointer" : ""}`}
                 />
+
+                {activeScene === "lens" && videoPaused && (
+                  <button
+                    type="button"
+                    onClick={toggleVideo}
+                    aria-label="继续播放演示视频"
+                    className="absolute left-1/2 top-1/2 z-10 inline-flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-full border border-white/20 bg-black/75 px-3.5 py-2 text-xs font-medium text-[#F4EFE6] backdrop-blur-md transition-transform active:scale-[0.96]"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    <span>已暂停 · 点击继续</span>
+                  </button>
+                )}
 
                 {/* 02: 日语出示卡真机画面 */}
                 <div
@@ -490,9 +515,9 @@ export function LandingExperience({
               </div>
             </div>
 
-            {/* 桌面端轻旁注（仅贴边划译视频播放时显示） */}
+            {/* 桌面端轻旁注（3 段进度条均可点击直跳对应演示阶段） */}
             <div
-              className="absolute -right-2 bottom-14 z-20 hidden w-[170px] rounded-[13px] border px-3.5 py-2.5 shadow-2xl backdrop-blur-md transition-opacity duration-200 lg:block"
+              className="absolute -right-2 bottom-14 z-20 hidden w-[178px] rounded-[13px] border px-3.5 py-2.5 shadow-2xl backdrop-blur-md transition-opacity duration-200 lg:block"
               style={{
                 backgroundColor: "color-mix(in srgb, var(--bg-elev) 92%, transparent)",
                 borderColor: "var(--line-strong)",
@@ -506,25 +531,32 @@ export function LandingExperience({
               <div className="mt-0.5 text-[12.5px] font-semibold" style={{ color: "var(--ink)" }}>
                 {VIDEO_PHASES[videoPhase].label}
               </div>
-              <div className="mt-2 flex items-center justify-between">
-                <div className="flex gap-1.5">
-                  {[0, 1, 2].map((i) => (
-                    <span
-                      key={i}
-                      className="h-[2.5px] rounded-full transition-[width,background-color] duration-200"
-                      style={{
-                        width: videoPhase === i ? 20 : 12,
-                        backgroundColor: videoPhase === i ? "var(--accent)" : "var(--line-strong)",
-                      }}
-                    />
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1">
+                  {VIDEO_PHASES.map((phase, i) => (
+                    <button
+                      key={phase.step}
+                      type="button"
+                      onClick={() => seekVideoPhase(i)}
+                      title={`跳至：${phase.label}`}
+                      aria-label={`跳至阶段 ${i + 1}：${phase.label}`}
+                      className="flex h-4 items-center px-0.5"
+                    >
+                      <span
+                        className="block h-[3px] rounded-full transition-[width,background-color] duration-200"
+                        style={{
+                          width: videoPhase === i ? 22 : 13,
+                          backgroundColor: videoPhase === i ? "var(--accent)" : "var(--line-strong)",
+                        }}
+                      />
+                    </button>
                   ))}
                 </div>
                 <button
                   type="button"
                   onClick={toggleVideo}
                   aria-label={videoPaused ? "播放演示视频" : "暂停演示视频"}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-full border transition-transform active:scale-[0.96]"
-                  style={{ borderColor: "var(--line-strong)", color: "var(--ink-2)" }}
+                  className="icon-control inline-flex h-6 w-6 items-center justify-center rounded-full border"
                 >
                   {videoPaused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
                 </button>
@@ -573,7 +605,11 @@ export function LandingExperience({
         </section>
 
         {/* 区块一：屏幕贴边划译（在线试玩滑移吸附 + 按住透视） */}
-        <section id="tryout" className="border-t py-16 sm:py-20" style={{ borderColor: "var(--line)" }}>
+        <section
+          id="tryout"
+          className="scroll-mt-20 border-t py-16 sm:py-20"
+          style={{ borderColor: "var(--line)" }}
+        >
           <div className="grid gap-10 lg:grid-cols-[350px_1fr] lg:items-start lg:gap-14">
             <div>
               <h2
@@ -594,9 +630,9 @@ export function LandingExperience({
                       key={item.title}
                       type="button"
                       onClick={() => setSandboxIdx(idx)}
-                      className="w-full rounded-[11px] border px-3.5 py-3 text-left transition-colors"
+                      className="w-full rounded-[11px] border px-3.5 py-3 text-left transition-colors hover:bg-[var(--bg-elev)]/60"
                       style={{
-                        backgroundColor: active ? "var(--bg-elev)" : "transparent",
+                        backgroundColor: active ? "var(--bg-elev)" : undefined,
                         borderColor: active ? "var(--accent-line)" : "transparent",
                       }}
                     >
@@ -704,11 +740,15 @@ export function LandingExperience({
                         onPointerDown={() => setXrayHolding(true)}
                         onPointerUp={() => setXrayHolding(false)}
                         onPointerLeave={() => setXrayHolding(false)}
+                        onContextMenu={(e) => e.preventDefault()}
                         onKeyDown={(e) => {
-                          if (e.key === " " || e.key === "Enter") setXrayHolding(true);
+                          if (e.key === " " || e.key === "Enter") {
+                            e.preventDefault();
+                            setXrayHolding(true);
+                          }
                         }}
                         onKeyUp={() => setXrayHolding(false)}
-                        className="select-none rounded-lg border px-3 py-1.5 text-xs font-medium transition-transform active:scale-[0.96]"
+                        className="touch-none select-none rounded-lg border px-3 py-1.5 text-xs font-medium transition-[background-color,color,transform] active:scale-[0.96]"
                         style={{
                           backgroundColor: xrayHolding ? "var(--cta-bg)" : "var(--bg-chip)",
                           borderColor: xrayHolding ? "var(--cta-bg)" : "var(--line-strong)",
@@ -743,7 +783,11 @@ export function LandingExperience({
         </section>
 
         {/* 区块二：常用日语小卡片 & 7 项断网小工具 */}
-        <section id="pocket" className="border-t py-16 sm:py-20" style={{ borderColor: "var(--line)" }}>
+        <section
+          id="pocket"
+          className="scroll-mt-20 border-t py-16 sm:py-20"
+          style={{ borderColor: "var(--line)" }}
+        >
           <h2
             className="text-2xl font-bold tracking-tight sm:text-[32px] sm:leading-[1.22]"
             style={{ color: "var(--ink)" }}
@@ -756,27 +800,38 @@ export function LandingExperience({
 
           <div className="mt-8 grid gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:items-start">
             <div>
-              <div className="mb-3.5 flex flex-wrap gap-2" role="tablist" aria-label="出示卡示例">
-                {SHOW_CARDS.map((card, idx) => {
-                  const active = cardIdx === idx;
-                  return (
-                    <button
-                      key={card.tab}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setCardIdx(idx)}
-                      className="rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors active:scale-[0.96]"
-                      style={{
-                        backgroundColor: active ? "var(--cta-bg)" : "transparent",
-                        borderColor: active ? "var(--cta-bg)" : "var(--line-strong)",
-                        color: active ? "var(--cta-ink)" : "var(--ink-2)",
-                      }}
-                    >
-                      {card.tab}
-                    </button>
-                  );
-                })}
+              <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-2" role="tablist" aria-label="出示卡示例">
+                  {SHOW_CARDS.map((card, idx) => {
+                    const active = cardIdx === idx;
+                    return (
+                      <button
+                        key={card.tab}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setCardIdx(idx)}
+                        className="rounded-full border px-3.5 py-1.5 text-xs font-medium transition-[background-color,color,border-color,transform] active:scale-[0.96]"
+                        style={{
+                          backgroundColor: active ? "var(--cta-bg)" : "transparent",
+                          borderColor: active ? "var(--cta-bg)" : "var(--line-strong)",
+                          color: active ? "var(--cta-ink)" : "var(--ink-2)",
+                        }}
+                      >
+                        {card.tab}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setCardFullscreen(true)}
+                  className="nav-link inline-flex items-center gap-1 text-xs"
+                >
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  <span>全屏亮卡预览</span>
+                </button>
               </div>
 
               {/* 真实全屏和纸出示卡预览 */}
@@ -848,7 +903,11 @@ export function LandingExperience({
         </section>
 
         {/* 区块三：AI 自定义、拍照读信与本机优先 */}
-        <section id="ai" className="border-t py-16 sm:py-20" style={{ borderColor: "var(--line)" }}>
+        <section
+          id="ai"
+          className="scroll-mt-20 border-t py-16 sm:py-20"
+          style={{ borderColor: "var(--line)" }}
+        >
           <h2
             className="text-2xl font-bold tracking-tight sm:text-[32px] sm:leading-[1.22]"
             style={{ color: "var(--ink)" }}
@@ -983,7 +1042,7 @@ export function LandingExperience({
             {latest && (
               <a
                 href={latest.downloadPath}
-                className="inline-flex h-10 items-center rounded-[10px] px-4 text-sm font-semibold transition-transform active:scale-[0.96]"
+                className="inline-flex h-10 items-center rounded-[10px] px-4 text-sm font-semibold transition-[opacity,transform] hover:opacity-90 active:scale-[0.96]"
                 style={{ backgroundColor: "var(--cta-bg)", color: "var(--cta-ink)" }}
               >
                 下载 Android 版
@@ -993,30 +1052,57 @@ export function LandingExperience({
               <button
                 type="button"
                 onClick={() => setQrOpen(true)}
-                className="hidden h-10 items-center rounded-[10px] border px-4 text-sm font-medium transition-colors hover:border-[var(--accent-line)] active:scale-[0.96] sm:inline-flex"
-                style={{
-                  backgroundColor: "var(--bg-elev)",
-                  borderColor: "var(--line-strong)",
-                  color: "var(--ink)",
-                }}
+                className="btn-outline-surface hidden h-10 items-center rounded-[10px] border px-4 text-sm font-medium sm:inline-flex"
               >
                 扫码安装
               </button>
             )}
             <Link
               href="/faq"
-              className="inline-flex h-10 items-center rounded-[10px] border px-4 text-sm font-medium transition-colors hover:border-[var(--accent-line)]"
-              style={{
-                backgroundColor: "var(--bg-elev)",
-                borderColor: "var(--line-strong)",
-                color: "var(--ink-2)",
-              }}
+              className="btn-outline-surface inline-flex h-10 items-center rounded-[10px] border px-4 text-sm font-medium"
             >
               常见问题 FAQ
             </Link>
           </div>
         </footer>
       </main>
+
+      {/* 全屏和纸出示卡亮屏预览 */}
+      {cardFullscreen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={() => setCardFullscreen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="全屏出示卡预览"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl rounded-3xl bg-[#F5F0E6] p-7 text-[#1B1815] shadow-2xl sm:p-10"
+          >
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-xs font-semibold tracking-wide text-[#A85E24]">
+                {currentCard.cat}
+              </span>
+              <button
+                type="button"
+                onClick={() => setCardFullscreen(false)}
+                aria-label="关闭全屏卡片"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#1B1815]/8 text-[#1B1815] transition-colors hover:bg-[#1B1815]/14"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-6 text-3xl font-bold leading-[1.4] tracking-tight sm:text-4xl">
+              {currentCard.ja}
+            </div>
+            <div className="mt-3 text-sm text-[#6E665C] sm:text-base">{currentCard.kana}</div>
+            <div className="mt-8 border-t border-[#1B1815]/12 pt-4 text-sm text-[#5E574D]">
+              {currentCard.zh}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 扫码安装弹窗 */}
       {qrOpen && qrDataUrl && (
@@ -1040,8 +1126,7 @@ export function LandingExperience({
                 type="button"
                 onClick={() => setQrOpen(false)}
                 aria-label="关闭弹窗"
-                className="rounded-full p-1 transition-opacity hover:opacity-80"
-                style={{ color: "var(--ink-3)" }}
+                className="icon-control inline-flex h-7 w-7 items-center justify-center rounded-full border border-transparent"
               >
                 <X className="h-4 w-4" />
               </button>

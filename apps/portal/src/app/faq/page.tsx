@@ -65,8 +65,7 @@ export default async function FaqPage() {
             <details
               key={item.q}
               open={idx < 2}
-              className="group rounded-2xl border p-5 transition-colors"
-              style={{ backgroundColor: "var(--bg-elev)", borderColor: "var(--line)" }}
+              className="faq-item group rounded-2xl border p-5"
             >
               <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[14.5px] font-semibold">
                 <span style={{ color: "var(--ink)" }}>

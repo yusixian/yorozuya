@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -46,7 +46,15 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
     releases[0] ? toAnchorId(releases[0]) : "",
   );
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerClosing, setDrawerClosing] = useState(false);
+  const [dragY, setDragY] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const dragStateRef = useRef<{ pointerId: number; startY: number; startTime: number } | null>(
+    null,
+  );
+  const chipRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   const downloadableCount = useMemo(
     () => releases.filter((r) => r.apkAvailable).length,
@@ -71,6 +79,15 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
     });
   }, [releases, query, onlyDownloadable]);
 
+  // 初始直链 #hash 同步高亮
+  useEffect(() => {
+    const hash = window.location.hash.replace(/^#/, "");
+    if (hash && releases.some((r) => toAnchorId(r) === hash)) {
+      setActiveId(hash);
+    }
+  }, [releases]);
+
+  // 滚动联动高亮
   useEffect(() => {
     if (filtered.length === 0) return;
     const elements = filtered
@@ -94,25 +111,105 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
     return () => observer.disconnect();
   }, [filtered]);
 
+  // 移动端顶栏横向胶囊自动将当前版本滚到中间可见
+  useEffect(() => {
+    if (!activeId) return;
+    const chip = chipRefs.current[activeId];
+    if (chip && typeof chip.scrollIntoView === "function") {
+      chip.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    }
+  }, [activeId]);
+
+  const closeDrawer = () => {
+    setIsDragging(false);
+    setDrawerClosing(true);
+    setDragY(520);
+    window.setTimeout(() => {
+      setDrawerOpen(false);
+      setDrawerClosing(false);
+      setDragY(0);
+    }, 180);
+  };
+
+  const openDrawer = () => {
+    setDragY(0);
+    setDrawerClosing(false);
+    setDrawerOpen(true);
+  };
+
+  // 打开抽屉时锁定背景滚动 + 支持 Esc 关闭
   useEffect(() => {
     if (!drawerOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setDrawerOpen(false);
+      if (e.key === "Escape") closeDrawer();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
   }, [drawerOpen]);
+
+  // 底部抽屉顶部拉杆真实手势拖拽关闭
+  const handleSheetPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    dragStateRef.current = {
+      pointerId: e.pointerId,
+      startY: e.clientY,
+      startTime: performance.now(),
+    };
+    setIsDragging(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleSheetPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = dragStateRef.current;
+    if (!st || st.pointerId !== e.pointerId) return;
+    const delta = e.clientY - st.startY;
+    // 向下 1:1 跟随；向上轻微橡皮筋阻尼，手感自然
+    if (delta >= 0) {
+      setDragY(delta);
+    } else {
+      setDragY(Math.max(-18, delta * 0.22));
+    }
+  };
+
+  const finishSheetDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = dragStateRef.current;
+    if (!st || st.pointerId !== e.pointerId) return;
+    dragStateRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    const delta = e.clientY - st.startY;
+    const elapsed = Math.max(1, performance.now() - st.startTime);
+    const velocity = delta / elapsed; // px/ms
+
+    if (delta > 88 || (delta > 28 && velocity > 0.45)) {
+      closeDrawer();
+    } else {
+      setIsDragging(false);
+      setDragY(0);
+    }
+  };
 
   const jumpTo = (anchor: string) => {
     setActiveId(anchor);
-    setDrawerOpen(false);
-    const el = document.getElementById(anchor);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "start" });
-      if (typeof history !== "undefined") {
-        history.replaceState(null, "", `#${anchor}`);
-      }
+    if (drawerOpen) {
+      setDrawerOpen(false);
+      setDrawerClosing(false);
+      setDragY(0);
     }
+    requestAnimationFrame(() => {
+      const el = document.getElementById(anchor);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+        if (typeof history !== "undefined") {
+          history.replaceState(null, "", `#${anchor}`);
+        }
+      }
+    });
   };
 
   const copyAnchor = (anchor: string) => {
@@ -121,8 +218,12 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
       navigator.clipboard.writeText(url).catch(() => {});
     }
     setCopiedId(anchor);
-    window.setTimeout(() => setCopiedId((prev) => (prev === anchor ? null : prev)), 1400);
+    window.setTimeout(() => setCopiedId((prev) => (prev === anchor ? null : prev)), 1600);
   };
+
+  const backdropOpacity = drawerClosing
+    ? 0
+    : Math.max(0.12, 0.64 * (1 - Math.max(0, dragY) / 360));
 
   return (
     <div className="min-h-screen">
@@ -132,7 +233,7 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
         latestVersion={latestDownloadable?.versionName ?? null}
       />
 
-      {/* 手机端吸顶快捷版本条（1 秒跳转任意版本） */}
+      {/* 手机端吸顶快捷版本条（支持全部版本横向滚动与自动居中追踪） */}
       <div
         className="sticky top-16 z-30 border-b backdrop-blur-md lg:hidden"
         style={{
@@ -143,8 +244,8 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
         <div className="flex items-center gap-2 px-4 py-2.5">
           <button
             type="button"
-            onClick={() => setDrawerOpen(true)}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium"
+            onClick={openDrawer}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-transform active:scale-[0.96]"
             style={{
               backgroundColor: "var(--bg-elev)",
               borderColor: "var(--accent-line)",
@@ -157,15 +258,18 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
           </button>
 
           <div className="flex flex-1 items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {filtered.slice(0, 14).map((rel) => {
+            {filtered.map((rel) => {
               const anchor = toAnchorId(rel);
               const isActive = activeId === anchor;
               return (
                 <button
                   key={rel.id}
+                  ref={(el) => {
+                    chipRefs.current[anchor] = el;
+                  }}
                   type="button"
                   onClick={() => jumpTo(anchor)}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[11.5px] transition"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[11.5px] transition-[background-color,color,border-color,transform] active:scale-[0.96]"
                   style={{
                     backgroundColor: isActive ? "var(--cta-bg)" : "var(--bg-elev)",
                     borderColor: isActive ? "var(--cta-bg)" : "var(--line)",
@@ -228,6 +332,7 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
                       type="button"
                       onClick={() => setQuery("")}
                       aria-label="清空搜索"
+                      className="transition-opacity hover:opacity-75"
                       style={{ color: "var(--ink-3)" }}
                     >
                       <X className="h-3.5 w-3.5" />
@@ -239,7 +344,7 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
                   <button
                     type="button"
                     onClick={() => setOnlyDownloadable(false)}
-                    className="rounded-lg border py-1 font-medium transition"
+                    className="rounded-lg border py-1 font-medium transition-colors"
                     style={{
                       backgroundColor: !onlyDownloadable ? "var(--bg-chip)" : "transparent",
                       borderColor: !onlyDownloadable ? "var(--line-strong)" : "var(--line)",
@@ -251,7 +356,7 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
                   <button
                     type="button"
                     onClick={() => setOnlyDownloadable(true)}
-                    className="rounded-lg border py-1 font-medium transition"
+                    className="rounded-lg border py-1 font-medium transition-colors"
                     style={{
                       backgroundColor: onlyDownloadable ? "var(--accent-soft)" : "transparent",
                       borderColor: onlyDownloadable ? "var(--accent-line)" : "var(--line)",
@@ -280,9 +385,9 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
                         key={rel.id}
                         type="button"
                         onClick={() => jumpTo(anchor)}
-                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left transition"
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-[var(--bg-chip)]"
                         style={{
-                          backgroundColor: isActive ? "var(--accent-soft)" : "transparent",
+                          backgroundColor: isActive ? "var(--accent-soft)" : undefined,
                           color: isActive ? "var(--accent)" : "var(--ink-2)",
                         }}
                       >
@@ -327,6 +432,7 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
               filtered.map((rel, idx) => {
                 const anchor = toAnchorId(rel);
                 const isLatest = idx === 0 && !query && !onlyDownloadable && rel.apkAvailable;
+                const isCopied = copiedId === anchor;
                 return (
                   <article
                     key={rel.id}
@@ -353,14 +459,14 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
                             onClick={() => copyAnchor(anchor)}
                             title="复制此版本直达链接"
                             aria-label={`复制 v${rel.versionName} 链接`}
-                            className="inline-flex h-6 w-6 items-center justify-center rounded-md border transition hover:opacity-100"
-                            style={{
-                              borderColor: "var(--line)",
-                              color: copiedId === anchor ? "var(--green)" : "var(--ink-3)",
-                            }}
+                            className="icon-control inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[11px]"
+                            style={isCopied ? { color: "var(--green)", borderColor: "var(--green)" } : undefined}
                           >
-                            {copiedId === anchor ? (
-                              <Check className="h-3 w-3" />
+                            {isCopied ? (
+                              <>
+                                <Check className="h-3 w-3" />
+                                <span>已复制</span>
+                              </>
                             ) : (
                               <Hash className="h-3 w-3" />
                             )}
@@ -410,7 +516,7 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
                         </div>
 
                         <div
-                          className="mt-1.5 flex flex-wrap items-center gap-x-2 font-mono text-xs"
+                          className="mt-1.5 flex flex-wrap items-center gap-x-2 font-mono text-xs tabular-nums"
                           style={{ color: "var(--ink-3)" }}
                         >
                           <span>{formatDate(rel.publishedAt)}</span>
@@ -432,7 +538,7 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
                       {rel.apkAvailable ? (
                         <a
                           href={rel.downloadPath}
-                          className="inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition hover:opacity-90"
+                          className="inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-[opacity,transform] hover:opacity-90 active:scale-[0.96]"
                           style={{ backgroundColor: "var(--cta-bg)", color: "var(--cta-ink)" }}
                         >
                           <Download className="h-3.5 w-3.5" />
@@ -481,7 +587,7 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
                     {rel.apkAvailable && rel.sha256 && (
                       <details className="mt-4">
                         <summary
-                          className="cursor-pointer select-none font-mono text-[11px]"
+                          className="cursor-pointer select-none font-mono text-[11px] transition-colors hover:text-[var(--ink)]"
                           style={{ color: "var(--ink-3)" }}
                         >
                           校验信息 (SHA-256)
@@ -506,39 +612,59 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
         </div>
       </div>
 
-      {/* 手机端版本目录底部抽屉 */}
+      {/* 手机端可真实下拉关闭的版本目录底部抽屉 */}
       {drawerOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end bg-black/65 backdrop-blur-sm lg:hidden"
-          onClick={() => setDrawerOpen(false)}
+          className="fixed inset-0 z-50 flex items-end backdrop-blur-sm transition-[background-color] duration-150 lg:hidden"
+          style={{ backgroundColor: `rgba(0, 0, 0, ${backdropOpacity})` }}
+          onClick={closeDrawer}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-label="快速跳转版本目录"
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[78vh] w-full flex-col rounded-t-3xl border-t p-5"
-            style={{ backgroundColor: "var(--bg-elev)", borderColor: "var(--line-strong)" }}
+            className="flex h-[74vh] max-h-[640px] w-full flex-col rounded-t-3xl border-t px-5 pb-5 pt-2"
+            style={{
+              backgroundColor: "var(--bg-elev)",
+              borderColor: "var(--line-strong)",
+              transform: `translate3d(0, ${dragY}px, 0)`,
+              transition: isDragging
+                ? "none"
+                : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+            }}
           >
-            <div className="mx-auto mb-3 h-1 w-10 rounded-full" style={{ backgroundColor: "var(--line-strong)" }} />
-
-            <div className="flex items-center justify-between">
-              <div className="text-sm font-semibold" style={{ color: "var(--ink)" }}>
-                版本目录（{releases.length} 个版本）
+            {/* 真实可拖拽顶部拉杆区（支持手指下滑关闭 + 回弹） */}
+            <div
+              onPointerDown={handleSheetPointerDown}
+              onPointerMove={handleSheetPointerMove}
+              onPointerUp={finishSheetDrag}
+              onPointerCancel={finishSheetDrag}
+              className="touch-none select-none pb-2 pt-2 cursor-grab active:cursor-grabbing"
+              aria-label="向下拖动关闭版本目录"
+            >
+              <div
+                className="mx-auto mb-3 h-1.5 w-11 rounded-full"
+                style={{ backgroundColor: "var(--line-strong)" }}
+              />
+              <div className="flex items-center justify-between">
+                <div className="text-sm font-semibold" style={{ color: "var(--ink)" }}>
+                  版本目录（{releases.length} 个版本）
+                </div>
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={closeDrawer}
+                  aria-label="关闭目录"
+                  className="icon-control inline-flex h-7 w-7 items-center justify-center rounded-full border border-transparent"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setDrawerOpen(false)}
-                aria-label="关闭目录"
-                className="rounded-full p-1"
-                style={{ color: "var(--ink-3)" }}
-              >
-                <X className="h-4 w-4" />
-              </button>
             </div>
 
             <div
-              className="mt-3 flex items-center gap-2 rounded-xl border px-3 py-2"
+              className="mt-2 flex items-center gap-2 rounded-xl border px-3 py-2"
               style={{ backgroundColor: "var(--bg)", borderColor: "var(--line)" }}
             >
               <Search className="h-4 w-4 shrink-0" style={{ color: "var(--ink-3)" }} />
@@ -547,11 +673,16 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="搜版本号（如 0.1.34）或关键词…"
-                className="w-full bg-transparent text-sm outline-none placeholder:text-[var(--ink-3)]"
+                className="w-full bg-transparent text-base outline-none placeholder:text-[var(--ink-3)]"
                 style={{ color: "var(--ink)" }}
               />
               {query && (
-                <button type="button" onClick={() => setQuery("")} style={{ color: "var(--ink-3)" }}>
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  aria-label="清空搜索"
+                  style={{ color: "var(--ink-3)" }}
+                >
                   <X className="h-4 w-4" />
                 </button>
               )}
@@ -561,7 +692,7 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
               <button
                 type="button"
                 onClick={() => setOnlyDownloadable(false)}
-                className="flex-1 rounded-lg border py-1.5 font-medium"
+                className="flex-1 rounded-lg border py-2 font-medium transition-colors"
                 style={{
                   backgroundColor: !onlyDownloadable ? "var(--bg-chip)" : "transparent",
                   borderColor: !onlyDownloadable ? "var(--line-strong)" : "var(--line)",
@@ -573,7 +704,7 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
               <button
                 type="button"
                 onClick={() => setOnlyDownloadable(true)}
-                className="flex-1 rounded-lg border py-1.5 font-medium"
+                className="flex-1 rounded-lg border py-2 font-medium transition-colors"
                 style={{
                   backgroundColor: onlyDownloadable ? "var(--accent-soft)" : "transparent",
                   borderColor: onlyDownloadable ? "var(--accent-line)" : "var(--line)",
@@ -584,38 +715,47 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
               </button>
             </div>
 
-            <div className="mt-3 grid flex-1 grid-cols-2 gap-2 overflow-y-auto pb-4">
-              {filtered.map((rel) => {
-                const anchor = toAnchorId(rel);
-                const isActive = activeId === anchor;
-                return (
-                  <button
-                    key={rel.id}
-                    type="button"
-                    onClick={() => jumpTo(anchor)}
-                    className="flex flex-col items-start rounded-xl border px-3 py-2.5 text-left transition"
-                    style={{
-                      backgroundColor: isActive ? "var(--accent-soft)" : "var(--bg)",
-                      borderColor: isActive ? "var(--accent-line)" : "var(--line)",
-                    }}
-                  >
-                    <div className="flex w-full items-center justify-between font-mono text-xs font-semibold">
-                      <span style={{ color: isActive ? "var(--accent)" : "var(--ink)" }}>
-                        v{rel.versionName}
+            <div className="mt-3 grid flex-1 content-start grid-cols-2 gap-2 overflow-y-auto overscroll-contain pb-4">
+              {filtered.length === 0 ? (
+                <div
+                  className="col-span-2 py-12 text-center text-xs"
+                  style={{ color: "var(--ink-3)" }}
+                >
+                  没有匹配的版本
+                </div>
+              ) : (
+                filtered.map((rel) => {
+                  const anchor = toAnchorId(rel);
+                  const isActive = activeId === anchor;
+                  return (
+                    <button
+                      key={rel.id}
+                      type="button"
+                      onClick={() => jumpTo(anchor)}
+                      className="flex flex-col items-start rounded-xl border px-3 py-2.5 text-left transition-transform active:scale-[0.97]"
+                      style={{
+                        backgroundColor: isActive ? "var(--accent-soft)" : "var(--bg)",
+                        borderColor: isActive ? "var(--accent-line)" : "var(--line)",
+                      }}
+                    >
+                      <div className="flex w-full items-center justify-between font-mono text-xs font-semibold">
+                        <span style={{ color: isActive ? "var(--accent)" : "var(--ink)" }}>
+                          v{rel.versionName}
+                        </span>
+                        {rel.apkAvailable && (
+                          <span
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{ backgroundColor: "var(--green)" }}
+                          />
+                        )}
+                      </div>
+                      <span className="mt-1 font-mono text-[10.5px]" style={{ color: "var(--ink-3)" }}>
+                        {formatDate(rel.publishedAt)}
                       </span>
-                      {rel.apkAvailable && (
-                        <span
-                          className="h-1.5 w-1.5 rounded-full"
-                          style={{ backgroundColor: "var(--green)" }}
-                        />
-                      )}
-                    </div>
-                    <span className="mt-1 font-mono text-[10.5px]" style={{ color: "var(--ink-3)" }}>
-                      {formatDate(rel.publishedAt)}
-                    </span>
-                  </button>
-                );
-              })}
+                    </button>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>
