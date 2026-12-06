@@ -1,18 +1,30 @@
 package dev.yorozuya.app.tools.audio
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -40,8 +52,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -57,6 +71,7 @@ import dev.yorozuya.app.core.model.CaptureRecord
 import dev.yorozuya.app.core.model.MediaKind
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.core.util.TimeUtil
+import dev.yorozuya.app.ui.components.yorozuyaPressScale
 import kotlinx.coroutines.delay
 import java.io.File
 
@@ -149,8 +164,14 @@ fun AudioPlaybackBar(
         }
     }
 
+    val haptic = LocalHapticFeedback.current
+    var isScrubbing by remember(player) { mutableStateOf(false) }
+    var scrubRatio by remember(player) { mutableFloatStateOf(0f) }
+
     val globalPosMs = (chunkOffsets.getOrElse(currentChunkIdx) { 0L } + currentPosMs).coerceAtMost(totalMs.coerceAtLeast(1L))
-    val progress = if (totalMs > 0L) (globalPosMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f) else 0f
+    val playbackProgress = if (totalMs > 0L) (globalPosMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f) else 0f
+    val effectiveProgress = if (isScrubbing) scrubRatio else playbackProgress
+    val displayedPosMs = if (isScrubbing && totalMs > 0L) (scrubRatio * totalMs).toLong() else globalPosMs
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -167,13 +188,19 @@ fun AudioPlaybackBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                // 34dp 象牙白圆形播放键
+                // 34dp 象牙白圆形播放键（含按压微缩、图标淡变与光学居中微调）
+                val playInteraction = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
                         .size(34.dp)
+                        .yorozuyaPressScale(playInteraction, pressedScale = 0.92f)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary)
-                        .clickable {
+                        .clickable(
+                            interactionSource = playInteraction,
+                            indication = null,
+                        ) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             playbackError = null
                             if (player.isPlaying) {
                                 player.pause()
@@ -185,23 +212,44 @@ fun AudioPlaybackBar(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "暂停" else "播放",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    AnimatedContent(
+                        targetState = isPlaying,
+                        transitionSpec = {
+                            (fadeIn(tween(140)) + scaleIn(initialScale = 0.72f, animationSpec = tween(140))) togetherWith
+                                (fadeOut(tween(100)) + scaleOut(targetScale = 0.72f, animationSpec = tween(100)))
+                        },
+                        label = "playPauseIcon",
+                    ) { playing ->
+                        Icon(
+                            imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (playing) "暂停" else "播放",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .padding(start = if (playing) 0.dp else 1.dp),
+                        )
+                    }
                 }
 
-                // 细进度轨道（点击定位）+ 底部等宽时间戳
+                // 细进度轨道（24dp 舒适热区，支持点按跳转 + 横向拖拽寻址）+ 底部等宽时间戳
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Box(
+                    val trackHeight by animateDpAsState(
+                        targetValue = if (isScrubbing) 6.dp else 4.dp,
+                        animationSpec = tween(140),
+                        label = "audioTrackHeight",
+                    )
+                    val thumbSize by animateDpAsState(
+                        targetValue = if (isScrubbing) 11.dp else 0.dp,
+                        animationSpec = tween(140),
+                        label = "audioThumbSize",
+                    )
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(10.dp)
+                            .height(22.dp)
                             .pointerInput(totalMs, audioChunks) {
                                 detectTapGestures { offset ->
                                     if (size.width > 0 && totalMs > 0L) {
@@ -209,15 +257,44 @@ fun AudioPlaybackBar(
                                         val targetMs = (ratio * totalMs).toLong()
                                         val target = AudioChunkLocator.resolveSeekTarget(audioChunks, targetMs)
                                         player.seekTo(target.mediaItemIndex, target.positionInChunkMs)
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
                                 }
+                            }
+                            .pointerInput(totalMs, audioChunks) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { offset ->
+                                        if (size.width > 0 && totalMs > 0L) {
+                                            isScrubbing = true
+                                            scrubRatio = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                        }
+                                    },
+                                    onHorizontalDrag = { change, _ ->
+                                        if (size.width > 0 && totalMs > 0L) {
+                                            change.consume()
+                                            scrubRatio = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        if (isScrubbing && totalMs > 0L) {
+                                            val targetMs = (scrubRatio * totalMs).toLong()
+                                            val target = AudioChunkLocator.resolveSeekTarget(audioChunks, targetMs)
+                                            player.seekTo(target.mediaItemIndex, target.positionInChunkMs)
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        isScrubbing = false
+                                    },
+                                    onDragCancel = {
+                                        isScrubbing = false
+                                    },
+                                )
                             },
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(4.dp)
+                                .height(trackHeight)
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(
                                     if (extColors.isDark) Color(0x1AF4EFE6) else Color(0x1A1F1C19),
@@ -225,10 +302,19 @@ fun AudioPlaybackBar(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(progress)
+                                    .fillMaxWidth(effectiveProgress)
                                     .fillMaxHeight()
                                     .clip(RoundedCornerShape(999.dp))
                                     .background(extColors.brandWarm),
+                            )
+                        }
+                        if (thumbSize > 0.dp) {
+                            Box(
+                                modifier = Modifier
+                                    .offset(x = ((maxWidth - thumbSize) * effectiveProgress).coerceAtLeast(0.dp))
+                                    .size(thumbSize)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary),
                             )
                         }
                     }
@@ -239,12 +325,12 @@ fun AudioPlaybackBar(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = TimeUtil.formatDurationMs(globalPosMs),
+                            text = TimeUtil.formatDurationMs(displayedPosMs),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace,
                             ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (isScrubbing) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
                             text = buildString {
@@ -260,12 +346,18 @@ fun AudioPlaybackBar(
                     }
                 }
 
-                // 单击循环倍速胶囊（告别 5 格大按钮）
+                // 单击循环倍速胶囊（按压微缩 + 轻触触感）
+                val speedInteraction = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
+                        .yorozuyaPressScale(speedInteraction, pressedScale = 0.94f)
                         .clip(RoundedCornerShape(999.dp))
                         .background(extColors.brandWarm.copy(alpha = 0.14f))
-                        .clickable {
+                        .clickable(
+                            interactionSource = speedInteraction,
+                            indication = null,
+                        ) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             val nextIdx = (PLAYBACK_SPEEDS.indexOf(speed) + 1) % PLAYBACK_SPEEDS.size
                             speed = PLAYBACK_SPEEDS[nextIdx]
                             player.playbackParameters = PlaybackParameters(speed)
@@ -274,7 +366,7 @@ fun AudioPlaybackBar(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = if (speed == 1.0f || speed == 2.0f) "${speed}x" else "${speed}x",
+                        text = "${speed}x",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,

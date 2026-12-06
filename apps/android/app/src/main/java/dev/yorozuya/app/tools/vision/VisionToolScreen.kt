@@ -6,11 +6,19 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -59,7 +67,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -81,6 +91,7 @@ import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
 import dev.yorozuya.app.ui.components.YorozuyaSectionLabel
 import dev.yorozuya.app.ui.components.YorozuyaTextField
+import dev.yorozuya.app.ui.components.yorozuyaPressScale
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -338,6 +349,7 @@ fun VisionToolScreen(
     val presetGrid: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             YorozuyaSectionLabel(text = "解读场景预设")
+            val presetHaptic = LocalHapticFeedback.current
             visionPresets.chunked(2).forEach { pair ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -345,19 +357,41 @@ fun VisionToolScreen(
                 ) {
                     pair.forEach { preset ->
                         val active = selectedPresetId == preset.id
+                        val interaction = remember { MutableInteractionSource() }
+                        val cardBg by animateColorAsState(
+                            targetValue = if (active) MaterialTheme.colorScheme.primary else extColors.cardSurface,
+                            animationSpec = tween(150),
+                            label = "visionPresetBg",
+                        )
+                        val cardBorder by animateColorAsState(
+                            targetValue = if (active) MaterialTheme.colorScheme.primary else extColors.hairline,
+                            animationSpec = tween(150),
+                            label = "visionPresetBorder",
+                        )
+                        val iconTint by animateColorAsState(
+                            targetValue = if (active) MaterialTheme.colorScheme.onPrimary else extColors.brandWarm,
+                            animationSpec = tween(150),
+                            label = "visionPresetIcon",
+                        )
+                        val textColor by animateColorAsState(
+                            targetValue = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                            animationSpec = tween(150),
+                            label = "visionPresetText",
+                        )
                         Row(
                             modifier = Modifier
                                 .weight(1f)
+                                .yorozuyaPressScale(interaction, pressedScale = 0.96f)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (active) MaterialTheme.colorScheme.primary else extColors.cardSurface,
-                                )
-                                .border(
-                                    1.dp,
-                                    if (active) MaterialTheme.colorScheme.primary else extColors.hairline,
-                                    RoundedCornerShape(12.dp),
-                                )
-                                .clickable { selectedPresetId = preset.id }
+                                .background(cardBg)
+                                .border(1.dp, cardBorder, RoundedCornerShape(12.dp))
+                                .clickable(
+                                    interactionSource = interaction,
+                                    indication = null,
+                                ) {
+                                    if (!active) presetHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedPresetId = preset.id
+                                }
                                 .padding(horizontal = 11.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -365,7 +399,7 @@ fun VisionToolScreen(
                             Icon(
                                 imageVector = presetIconFor(preset),
                                 contentDescription = null,
-                                tint = if (active) MaterialTheme.colorScheme.onPrimary else extColors.brandWarm,
+                                tint = iconTint,
                                 modifier = Modifier.size(15.dp),
                             )
                             Text(
@@ -374,7 +408,7 @@ fun VisionToolScreen(
                                     fontSize = 12.sp,
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 ),
-                                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                color = textColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -594,12 +628,21 @@ fun VisionToolScreen(
                             }
                         } else {
                             val safeIdx = activePreviewIdx.coerceIn(0, selectedUris.lastIndex)
-                            AsyncImage(
-                                model = selectedUris[safeIdx],
-                                contentDescription = "当前预览第 ${safeIdx + 1} 页",
-                                contentScale = ContentScale.Fit,
+                            AnimatedContent(
+                                targetState = selectedUris[safeIdx],
+                                transitionSpec = {
+                                    fadeIn(tween(170, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(120))
+                                },
                                 modifier = Modifier.fillMaxSize(),
-                            )
+                                label = "visionStageImage",
+                            ) { previewUri ->
+                                AsyncImage(
+                                    model = previewUri,
+                                    contentDescription = "当前预览第 ${safeIdx + 1} 页",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
                                 color = Color(0xD6141210),
