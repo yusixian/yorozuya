@@ -38,12 +38,19 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.HomeWork
+import androidx.compose.material.icons.outlined.LocalShipping
 import androidx.compose.material.icons.outlined.MedicalServices
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.RestaurantMenu
 import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.ShoppingBag
+import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material.icons.outlined.Train
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -96,12 +103,63 @@ import dev.yorozuya.app.ui.components.yorozuyaPressScale
 import kotlinx.coroutines.launch
 import java.io.File
 
-private fun presetIconFor(preset: PromptPreset): ImageVector = when {
-    preset.id.contains("medical") || preset.title.contains("医嘱") -> Icons.Outlined.MedicalServices
-    preset.id.contains("housing") || preset.title.contains("租房") -> Icons.Outlined.HomeWork
-    preset.id.contains("menu") || preset.title.contains("菜单") -> Icons.Outlined.RestaurantMenu
-    preset.id.contains("official") || preset.title.contains("公文") -> Icons.Outlined.Description
-    else -> Icons.Outlined.AutoAwesome
+internal const val DEFAULT_VISION_PRESET_ID = "freeform-ask"
+
+/**
+ * 过滤拍照模式支持的预设，并始终将「自由提问」置顶作为默认首选，其余保持原有排序。
+ */
+internal fun prioritizeVisionPresets(presets: List<PromptPreset>): List<PromptPreset> {
+    val filtered = presets.filter { ToolKind.VISION in it.supportedTools }.ifEmpty { presets }
+    val defaultIdx = filtered.indexOfFirst { it.id == DEFAULT_VISION_PRESET_ID }
+    return if (defaultIdx > 0) {
+        listOf(filtered[defaultIdx]) + filtered.filterIndexed { index, _ -> index != defaultIdx }
+    } else {
+        filtered
+    }
+}
+
+private fun presetIconFor(preset: PromptPreset): ImageVector = when (preset.iconKey) {
+    "chat_bubble_outline" -> Icons.Outlined.AutoAwesome
+    "mail" -> Icons.Outlined.Email
+    "receipt_long" -> Icons.Outlined.Description
+    "medication" -> Icons.Outlined.MedicalServices
+    "home_work" -> Icons.Outlined.HomeWork
+    "restaurant_menu" -> Icons.Outlined.RestaurantMenu
+    "shopping_bag" -> Icons.Outlined.ShoppingBag
+    "tune" -> Icons.Outlined.Tune
+    "edit_note" -> Icons.Outlined.EditNote
+    "local_shipping" -> Icons.Outlined.LocalShipping
+    "train" -> Icons.Outlined.Train
+    "smartphone" -> Icons.Outlined.Smartphone
+    else -> when {
+        preset.id.contains("email") || preset.title.contains("邮件") -> Icons.Outlined.Email
+        preset.id.contains("medical") || preset.title.contains("医嘱") -> Icons.Outlined.MedicalServices
+        preset.id.contains("housing") || preset.title.contains("租房") -> Icons.Outlined.HomeWork
+        preset.id.contains("menu") || preset.title.contains("菜单") -> Icons.Outlined.RestaurantMenu
+        preset.id.contains("official") || preset.title.contains("公文") -> Icons.Outlined.Description
+        preset.id.contains("product") || preset.title.contains("商品") -> Icons.Outlined.ShoppingBag
+        preset.id.contains("appliance") || preset.title.contains("家电") -> Icons.Outlined.Tune
+        preset.id.contains("form") || preset.title.contains("表格") -> Icons.Outlined.EditNote
+        preset.id.contains("delivery") || preset.title.contains("快递") -> Icons.Outlined.LocalShipping
+        preset.id.contains("transit") || preset.title.contains("交通") -> Icons.Outlined.Train
+        preset.id.contains("app-screen") || preset.title.contains("界面") -> Icons.Outlined.Smartphone
+        else -> Icons.Outlined.AutoAwesome
+    }
+}
+
+private fun notePlaceholderFor(presetId: String?): String = when (presetId) {
+    "japanese-email-reply" -> "例如：帮我按礼貌婉拒/申请改期到下周三的语气写回复"
+    "official-doc-bill" -> "例如：需要回执吗？能在便利店刷卡吗？"
+    "medical-rx-guide" -> "例如：这两种药能一起吃吗？喝酒或开车要注意什么？"
+    "housing-contract-check" -> "例如：重点看短期解约违约金和退租清扫费"
+    "restaurant-menu-order" -> "例如：不吃生食和内脏，两人推荐怎么点？"
+    "product-label-guide" -> "例如：微波炉怎么加热？含不含酒精或过敏原？"
+    "appliance-panel-guide" -> "例如：只想快洗加烘干，应该按哪几个键？"
+    "form-filling-guide" -> "例如：我是留学生/上班族，哪些栏位可以留空？"
+    "delivery-notice-guide" -> "例如：怎么预约今晚 19 点后再配达？需要人在家吗？"
+    "transit-ticket-guide" -> "例如：这两张票怎么过闸机？几号站台上车？"
+    "app-screen-guide" -> "例如：这一步报错怎么改？哪个选项不要勾选？"
+    else -> "例如：帮我翻译重点，或指定你想问的具体问题"
 }
 
 @Composable
@@ -122,7 +180,7 @@ fun VisionToolScreen(
     val scope = rememberCoroutineScope()
 
     val visionPresets = remember(presets) {
-        presets.filter { ToolKind.VISION in it.supportedTools }.ifEmpty { presets }
+        prioritizeVisionPresets(presets)
     }
 
     val uriListSaver = remember {
@@ -134,7 +192,7 @@ fun VisionToolScreen(
     var selectedUris by rememberSaveable(stateSaver = uriListSaver) { mutableStateOf<List<Uri>>(emptyList()) }
     var activePreviewIdx by rememberSaveable { mutableStateOf(0) }
     var selectedPresetId by remember(visionPresets) {
-        mutableStateOf(visionPresets.firstOrNull()?.id)
+        mutableStateOf(visionPresets.firstOrNull()?.id ?: DEFAULT_VISION_PRESET_ID)
     }
 
     LaunchedEffect(initialPresetId, visionPresets) {
@@ -445,7 +503,7 @@ fun VisionToolScreen(
                 YorozuyaTextField(
                     value = userNote,
                     onValueChange = { userNote = it },
-                    placeholder = "例如：需要回执吗？能在便利店刷卡吗？",
+                    placeholder = notePlaceholderFor(selectedPresetId),
                     singleLine = false,
                     minHeight = 76.dp,
                     cornerRadius = 12.dp,
@@ -634,7 +692,7 @@ fun VisionToolScreen(
                                             )
                                         }
                                         Text(
-                                            text = "拍公文、账单、药袋或菜单",
+                                            text = "拍邮件、公文、商品、家电或菜单",
                                             style = MaterialTheme.typography.titleMedium,
                                             color = MaterialTheme.colorScheme.onSurface,
                                         )

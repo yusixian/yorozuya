@@ -106,6 +106,27 @@ enum class PromptCategory {
     @SerialName("dining")
     DINING,
 
+    @SerialName("email")
+    EMAIL,
+
+    @SerialName("shopping")
+    SHOPPING,
+
+    @SerialName("appliance")
+    APPLIANCE,
+
+    @SerialName("forms")
+    FORMS,
+
+    @SerialName("delivery")
+    DELIVERY,
+
+    @SerialName("transit")
+    TRANSIT,
+
+    @SerialName("app_ui")
+    APP_UI,
+
     @SerialName("audio_general")
     AUDIO_GENERAL,
 
