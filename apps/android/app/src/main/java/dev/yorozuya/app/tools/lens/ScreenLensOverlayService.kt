@@ -23,11 +23,22 @@ class ScreenLensOverlayService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        isRunning = true
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ensureNotificationChannel()
         when (intent?.action) {
             ACTION_STOP -> {
-                FloatingLensController.hide(applicationContext, keepNotification = false)
+                // 仅卸载自己托管的窗口（若由用户点通知栏「关闭」，同时清理无障碍窗口；不跨宿主误杀刚重开的悬浮球）
+                val fromNotification = intent.getBooleanExtra(EXTRA_FROM_NOTIFICATION, false)
+                if (fromNotification) {
+                    FloatingLensController.hideFromNotification(applicationContext)
+                } else {
+                    FloatingLensController.detachIfHostedBy(this)
+                }
                 stopForegroundCompat()
                 stopSelf()
                 return START_NOT_STICKY
@@ -38,6 +49,13 @@ class ScreenLensOverlayService : Service() {
                 return START_STICKY
             }
             else -> {
+                // 通知栏点击「恢复显示」：优先走已连接的无障碍宿主，否则走本 Service 的悬浮窗宿主，彻底消除无障碍用户点通知无反应的问题
+                if (ScreenLensRuntime.accessibilityBridge != null) {
+                    FloatingLensController.show(applicationContext)
+                    stopForegroundCompat()
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 startForegroundCompat(stashed = false)
                 FloatingLensController.attachFromService(this)
                 return START_STICKY
@@ -46,6 +64,7 @@ class ScreenLensOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        isRunning = false
         FloatingLensController.detachIfHostedBy(this)
         super.onDestroy()
     }
@@ -101,6 +120,7 @@ class ScreenLensOverlayService : Service() {
         )
         val stopIntent = Intent(this, ScreenLensOverlayService::class.java).apply {
             action = ACTION_STOP
+            putExtra(EXTRA_FROM_NOTIFICATION, true)
         }
         val stopPending = PendingIntent.getService(
             this,
@@ -120,11 +140,16 @@ class ScreenLensOverlayService : Service() {
     }
 
     companion object {
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
         private const val CHANNEL_ID = "yorozuya_screen_lens_overlay"
         private const val NOTIFICATION_ID = 4201
         const val ACTION_SHOW = "dev.yorozuya.app.lens.ACTION_SHOW_OVERLAY"
         const val ACTION_STASH = "dev.yorozuya.app.lens.ACTION_STASH_OVERLAY"
         const val ACTION_STOP = "dev.yorozuya.app.lens.ACTION_STOP_OVERLAY"
+        private const val EXTRA_FROM_NOTIFICATION = "extra_from_notification"
 
         fun startShow(context: Context) {
             val intent = Intent(context, ScreenLensOverlayService::class.java).apply {
@@ -141,10 +166,12 @@ class ScreenLensOverlayService : Service() {
         }
 
         fun stop(context: Context) {
+            if (!isRunning) return
             val intent = Intent(context, ScreenLensOverlayService::class.java).apply {
                 action = ACTION_STOP
+                putExtra(EXTRA_FROM_NOTIFICATION, false)
             }
-            context.startService(intent)
+            runCatching { context.startService(intent) }
         }
     }
 }

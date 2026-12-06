@@ -30,7 +30,8 @@ class ScreenLensTileService : TileService() {
         }
         if (runtime.canShowFloating) {
             FloatingLensController.show(applicationContext)
-            syncTileState()
+            // attachInternal 的配置首帧读取在异步协程中完成，延迟一拍同步磁贴亮起状态
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ syncTileState() }, 220L)
             return
         }
 
