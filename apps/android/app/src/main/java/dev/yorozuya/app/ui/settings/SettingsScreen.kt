@@ -496,12 +496,15 @@ fun SettingsScreen(
                         )
                     }
 
+                    val notesMatchCurrentOrNewer = info != null &&
+                        info.notes.isNotBlank() &&
+                        (info.isNewer || info.tagName.removePrefix("v") == BuildConfig.VERSION_NAME)
                     AnimatedVisibility(
-                        visible = info != null && info.notes.isNotBlank(),
+                        visible = notesMatchCurrentOrNewer,
                         enter = YorozuyaMotion.drawerEnter,
                         exit = YorozuyaMotion.drawerExit,
                     ) {
-                        if (info != null && info.notes.isNotBlank()) {
+                        if (info != null && notesMatchCurrentOrNewer) {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 HorizontalDivider(color = extColors.hairline)
                                 ReleaseNotesEditorialSection(
