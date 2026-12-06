@@ -64,31 +64,14 @@ import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
@@ -134,7 +117,12 @@ import dev.yorozuya.app.tools.vision.VisionToolScreen
 import dev.yorozuya.app.ui.adaptive.FoldableLayoutMode
 import dev.yorozuya.app.ui.adaptive.layoutModeForWidth
 import dev.yorozuya.app.ui.adaptive.rememberFoldablePosture
+import dev.yorozuya.app.ui.components.YorozuyaCheckbox
+import dev.yorozuya.app.ui.components.YorozuyaDialog
+import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaGhostIconButton
+import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
+import dev.yorozuya.app.ui.components.YorozuyaLabeledField
 import dev.yorozuya.app.ui.components.YorozuyaPillTabs
 import dev.yorozuya.app.ui.components.YorozuyaSearchField
 import dev.yorozuya.app.ui.detail.RecordDetailPane
@@ -599,83 +587,14 @@ fun YorozuyaApp(
                     FoldableLayoutMode.EXPANDED -> {
                         val showRecordSidebar = sidebarExpanded && activeSection == ActiveSection.RECORDS
                         Row(modifier = Modifier.fillMaxSize()) {
-                            val railItemColors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = extColors.brandWarm,
-                                selectedTextColor = extColors.brandWarm,
-                                indicatorColor = extColors.brandWarm.copy(alpha = 0.16f),
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            YorozuyaSideNavRail(
+                                activeSection = activeSection,
+                                isRecordingNow = isRecordingNow,
+                                showSidebarToggle = activeSection == ActiveSection.RECORDS,
+                                sidebarExpanded = sidebarExpanded,
+                                onToggleSidebar = { sidebarExpanded = !sidebarExpanded },
+                                onSelect = { activeSection = it },
                             )
-                            NavigationRail(
-                                modifier = Modifier.width(68.dp),
-                                containerColor = MaterialTheme.colorScheme.background,
-                            ) {
-                                Spacer(Modifier.height(8.dp))
-                                if (activeSection == ActiveSection.RECORDS) {
-                                    IconButton(
-                                        onClick = { sidebarExpanded = !sidebarExpanded },
-                                        modifier = Modifier.defaultMinSize(48.dp, 48.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = if (sidebarExpanded) Icons.AutoMirrored.Outlined.MenuOpen else Icons.Outlined.Menu,
-                                            contentDescription = if (sidebarExpanded) "收起列表" else "展开列表",
-                                            tint = extColors.brandWarm,
-                                        )
-                                    }
-                                    Spacer(Modifier.height(4.dp))
-                                }
-                                NavigationRailItem(
-                                    selected = activeSection == ActiveSection.RECORDS,
-                                    onClick = { activeSection = ActiveSection.RECORDS },
-                                    colors = railItemColors,
-                                    icon = {
-                                        Icon(
-                                            if (activeSection == ActiveSection.RECORDS) Icons.Rounded.Bookmarks else Icons.Outlined.Bookmarks,
-                                            contentDescription = "记录",
-                                        )
-                                    },
-                                    label = { Text("记录", style = MaterialTheme.typography.labelSmall) },
-                                )
-                                NavigationRailItem(
-                                    selected = activeSection == ActiveSection.VISION,
-                                    onClick = { activeSection = ActiveSection.VISION },
-                                    colors = railItemColors,
-                                    icon = {
-                                        Icon(
-                                            if (activeSection == ActiveSection.VISION) Icons.Rounded.PhotoCamera else Icons.Outlined.PhotoCamera,
-                                            contentDescription = "拍照",
-                                        )
-                                    },
-                                    label = { Text("拍照", style = MaterialTheme.typography.labelSmall) },
-                                )
-                                NavigationRailItem(
-                                    selected = activeSection == ActiveSection.AUDIO,
-                                    onClick = { activeSection = ActiveSection.AUDIO },
-                                    colors = railItemColors,
-                                    icon = {
-                                        Icon(
-                                            if (activeSection == ActiveSection.AUDIO) Icons.Rounded.Mic else Icons.Outlined.MicNone,
-                                            contentDescription = "录音",
-                                            tint = if (isRecordingNow) extColors.recording else LocalContentColor.current,
-                                        )
-                                    },
-                                    label = { Text("录音", style = MaterialTheme.typography.labelSmall) },
-                                )
-                                Spacer(Modifier.weight(1f))
-                                NavigationRailItem(
-                                    selected = activeSection == ActiveSection.SETTINGS,
-                                    onClick = { activeSection = ActiveSection.SETTINGS },
-                                    colors = railItemColors,
-                                    icon = {
-                                        Icon(
-                                            if (activeSection == ActiveSection.SETTINGS) Icons.Rounded.Tune else Icons.Outlined.Tune,
-                                            contentDescription = "设置",
-                                        )
-                                    },
-                                    label = { Text("设置", style = MaterialTheme.typography.labelSmall) },
-                                )
-                                Spacer(Modifier.height(8.dp))
-                            }
                             VerticalDivider(color = extColors.hairline)
 
                             AnimatedVisibility(
@@ -813,22 +732,129 @@ private fun YorozuyaBottomNavBar(
 }
 
 @Composable
+private fun YorozuyaSideNavRail(
+    activeSection: ActiveSection,
+    isRecordingNow: Boolean,
+    showSidebarToggle: Boolean,
+    sidebarExpanded: Boolean,
+    onToggleSidebar: () -> Unit,
+    onSelect: (ActiveSection) -> Unit,
+) {
+    val extColors = LocalYorozuyaColors.current
+    val topItems = listOf(
+        Triple(ActiveSection.RECORDS, "记录", Pair(Icons.Rounded.Bookmarks, Icons.Outlined.Bookmarks)),
+        Triple(ActiveSection.VISION, "拍照", Pair(Icons.Rounded.PhotoCamera, Icons.Outlined.PhotoCamera)),
+        Triple(ActiveSection.AUDIO, if (isRecordingNow) "录音中" else "录音", Pair(Icons.Rounded.Mic, Icons.Outlined.MicNone)),
+    )
+
+    Column(
+        modifier = Modifier
+            .width(64.dp)
+            .fillMaxHeight()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (showSidebarToggle) {
+            YorozuyaGhostIconButton(
+                icon = if (sidebarExpanded) Icons.AutoMirrored.Outlined.MenuOpen else Icons.Outlined.Menu,
+                contentDescription = if (sidebarExpanded) "收起列表" else "展开列表",
+                active = sidebarExpanded,
+                onClick = onToggleSidebar,
+                size = 34.dp,
+            )
+            Spacer(Modifier.height(4.dp))
+        }
+
+        topItems.forEach { (section, label, icons) ->
+            SideNavItem(
+                label = label,
+                icon = if (activeSection == section) icons.first else icons.second,
+                selected = activeSection == section,
+                highlightRecording = section == ActiveSection.AUDIO && isRecordingNow,
+                onClick = { onSelect(section) },
+            )
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        SideNavItem(
+            label = "设置",
+            icon = if (activeSection == ActiveSection.SETTINGS) Icons.Rounded.Tune else Icons.Outlined.Tune,
+            selected = activeSection == ActiveSection.SETTINGS,
+            highlightRecording = false,
+            onClick = { onSelect(ActiveSection.SETTINGS) },
+        )
+    }
+}
+
+@Composable
+private fun SideNavItem(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    highlightRecording: Boolean,
+    onClick: () -> Unit,
+) {
+    val extColors = LocalYorozuyaColors.current
+    val activeTint = if (highlightRecording) extColors.recording else extColors.brandWarm
+    val pillBg = if (highlightRecording) extColors.recording.copy(alpha = 0.16f) else extColors.brandWarm.copy(alpha = 0.16f)
+    val contentTint = when {
+        selected -> activeTint
+        highlightRecording -> extColors.recording
+        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (selected) pillBg else Color.Transparent)
+                .padding(horizontal = 13.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = contentTint,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            ),
+            color = contentTint,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 private fun SidebarExpandButton(
     count: Int,
     onClick: () -> Unit,
 ) {
     val extColors = LocalYorozuyaColors.current
-    OutlinedButton(
+    YorozuyaGhostButton(
+        text = "列表 ($count)",
+        icon = Icons.Outlined.Menu,
+        height = 32.dp,
+        cornerRadius = 9.dp,
+        textColor = extColors.brandWarm,
+        borderColor = extColors.brandWarm.copy(alpha = 0.35f),
         onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.4f)),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-        modifier = Modifier.defaultMinSize(minHeight = 36.dp),
-    ) {
-        Icon(Icons.Outlined.Menu, contentDescription = "展开列表", tint = extColors.brandWarm, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(4.dp))
-        Text("列表 ($count)", style = MaterialTheme.typography.labelMedium, color = extColors.brandWarm, maxLines = 1)
-    }
+    )
 }
 
 @Composable
@@ -1038,46 +1064,58 @@ private fun RecordListPane(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(
-                        onClick = {
-                            selectedIds = if (allSelected) emptySet() else records.map { it.id }.toSet()
-                        },
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                    Text(
+                        text = if (allSelected) "取消全选" else "全选 (${records.size})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = extColors.brandWarm,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable {
+                                selectedIds = if (allSelected) emptySet() else records.map { it.id }.toSet()
+                            }
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(if (allSelected) "取消全选" else "全选 (${records.size})", style = MaterialTheme.typography.labelMedium)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(
-                            enabled = selectedIds.isNotEmpty(),
-                            onClick = { confirmBatchDelete = true },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                        val canDel = selectedIds.isNotEmpty()
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(enabled = canDel) { confirmBatchDelete = true }
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Icon(
                                 Icons.Outlined.Delete,
                                 contentDescription = null,
-                                tint = if (selectedIds.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
+                                tint = if (canDel) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp),
                             )
-                            Spacer(Modifier.width(2.dp))
                             Text(
                                 text = "删除(${selectedIds.size})",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (selectedIds.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (canDel) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        TextButton(
-                            onClick = {
-                                selectionMode = false
-                                selectedIds = emptySet()
-                            },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                        ) {
-                            Text("完成", style = MaterialTheme.typography.labelMedium)
-                        }
+                        Text(
+                            text = "完成",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable {
+                                    selectionMode = false
+                                    selectedIds = emptySet()
+                                }
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                        )
                     }
                 }
             }
@@ -1306,12 +1344,12 @@ private fun RecordListPane(
                                     enter = expandHorizontally(animationSpec = tween(160)) + fadeIn(animationSpec = tween(140)),
                                     exit = shrinkHorizontally(animationSpec = tween(140)) + fadeOut(animationSpec = tween(100)),
                                 ) {
-                                    Checkbox(
+                                    YorozuyaCheckbox(
                                         checked = isChecked,
                                         onCheckedChange = { checked ->
                                             selectedIds = if (checked) selectedIds + rec.id else selectedIds - rec.id
                                         },
-                                        modifier = Modifier.size(22.dp),
+                                        modifier = Modifier.padding(top = 2.dp),
                                     )
                                 }
                                 if (!selectionMode) {
@@ -1423,97 +1461,112 @@ private fun RecordListPane(
 
     renamingRecord?.let { target ->
         var draftTitle by remember(target.id, target.title) { mutableStateOf(target.title) }
-        AlertDialog(
+        YorozuyaDialog(
+            title = "重命名记录",
+            subtitle = "手动修改标题，或让小海獭按内容自动概括",
             onDismissRequest = { if (!isAiRenaming) renamingRecord = null },
-            title = { Text("重命名记录") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = draftTitle,
-                        onValueChange = { draftTitle = it },
-                        label = { Text("标题") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedButton(
-                        enabled = !isAiRenaming,
-                        onClick = {
-                            scope.launch {
-                                isAiRenaming = true
-                                renameError = null
-                                val res = onAutoRenameRecord(target.id)
-                                isAiRenaming = false
-                                res.fold(
-                                    onSuccess = { renamingRecord = null },
-                                    onFailure = { e -> renameError = e.message ?: "生成失败" },
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (isAiRenaming) "AI 生成标题中..." else "AI 按内容自动重命名")
-                    }
-                    renameError?.let { err ->
-                        Text(err, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
+            actions = {
+                YorozuyaGhostButton(
+                    text = "取消",
+                    enabled = !isAiRenaming,
+                    height = 34.dp,
+                    onClick = { renamingRecord = null },
+                )
+                YorozuyaIvoryButton(
+                    text = "保存",
                     enabled = !isAiRenaming && draftTitle.trim().isNotEmpty(),
+                    height = 34.dp,
                     onClick = {
                         onManualRenameRecord(target.id, draftTitle.trim())
                         renamingRecord = null
                     },
-                ) {
-                    Text("保存")
-                }
+                )
             },
-            dismissButton = {
-                TextButton(enabled = !isAiRenaming, onClick = { renamingRecord = null }) { Text("取消") }
-            },
-        )
+        ) {
+            YorozuyaLabeledField(
+                label = "标题",
+                value = draftTitle,
+                onValueChange = { draftTitle = it },
+                placeholder = "输入新标题...",
+                singleLine = true,
+            )
+            YorozuyaGhostButton(
+                text = if (isAiRenaming) "AI 生成标题中..." else "AI 按内容自动重命名",
+                icon = Icons.Outlined.AutoAwesome,
+                enabled = !isAiRenaming,
+                height = 38.dp,
+                cornerRadius = 11.dp,
+                textColor = extColors.brandWarm,
+                borderColor = extColors.brandWarm.copy(alpha = 0.32f),
+                containerColor = extColors.brandWarm.copy(alpha = 0.08f),
+                onClick = {
+                    scope.launch {
+                        isAiRenaming = true
+                        renameError = null
+                        val res = onAutoRenameRecord(target.id)
+                        isAiRenaming = false
+                        res.fold(
+                            onSuccess = { renamingRecord = null },
+                            onFailure = { e -> renameError = e.message ?: "生成失败" },
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            renameError?.let { err ->
+                Text(err, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+            }
+        }
     }
 
     pendingSwipeDeleteRecord?.let { target ->
-        AlertDialog(
+        YorozuyaDialog(
+            title = "移入回收站",
+            subtitle = "30 天内可随时恢复，到期后自动彻底清理",
             onDismissRequest = { pendingSwipeDeleteRecord = null },
-            title = { Text("移入回收站") },
-            text = { Text("将「${target.title}」移入回收站？30 天内可在「设置 → 回收站」随时恢复，过期后自动清理。") },
-            confirmButton = {
-                Button(
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
+            actions = {
+                YorozuyaGhostButton(
+                    text = "取消",
+                    height = 34.dp,
+                    onClick = { pendingSwipeDeleteRecord = null },
+                )
+                YorozuyaIvoryButton(
+                    text = "移入回收站",
+                    height = 34.dp,
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = Color.White,
                     onClick = {
                         val id = target.id
                         pendingSwipeDeleteRecord = null
                         onBatchDeleteRecords(setOf(id))
                     },
-                ) {
-                    Text("移入回收站")
-                }
+                )
             },
-            dismissButton = {
-                TextButton(onClick = { pendingSwipeDeleteRecord = null }) { Text("取消") }
-            },
-        )
+        ) {
+            Text(
+                text = "确认将「${target.title}」移入回收站？可在「设置 → 回收站」中随时一键恢复。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 
     if (confirmBatchDelete) {
-        AlertDialog(
+        YorozuyaDialog(
+            title = "批量移入回收站",
+            subtitle = "共选中 ${selectedIds.size} 条记录 · 保留 30 天",
             onDismissRequest = { confirmBatchDelete = false },
-            title = { Text("移入回收站") },
-            text = { Text("将已选中的 ${selectedIds.size} 条记录移入回收站？30 天内可在「设置 → 回收站」恢复，过期后自动清理。") },
-            confirmButton = {
-                Button(
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
+            actions = {
+                YorozuyaGhostButton(
+                    text = "取消",
+                    height = 34.dp,
+                    onClick = { confirmBatchDelete = false },
+                )
+                YorozuyaIvoryButton(
+                    text = "移入回收站",
+                    height = 34.dp,
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = Color.White,
                     onClick = {
                         val toDelete = selectedIds
                         confirmBatchDelete = false
@@ -1521,14 +1574,15 @@ private fun RecordListPane(
                         selectedIds = emptySet()
                         onBatchDeleteRecords(toDelete)
                     },
-                ) {
-                    Text("移入回收站")
-                }
+                )
             },
-            dismissButton = {
-                TextButton(onClick = { confirmBatchDelete = false }) { Text("取消") }
-            },
-        )
+        ) {
+            Text(
+                text = "将已选中的 ${selectedIds.size} 条记录移入回收站？30 天内可在「设置 → 回收站」恢复，过期后自动清理。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -1625,26 +1679,20 @@ private fun EmptyWorkspaceWelcome(
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
+                YorozuyaIvoryButton(
+                    text = "开始录音",
+                    icon = Icons.Rounded.Mic,
+                    height = 42.dp,
+                    containerColor = extColors.recording,
+                    contentColor = Color(0xFFFFF9F5),
                     onClick = onOpenAudio,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = extColors.recording,
-                        contentColor = Color.White,
-                    ),
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                ) {
-                    Icon(Icons.Rounded.Mic, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("开始录音")
-                }
-                Button(
+                )
+                YorozuyaIvoryButton(
+                    text = "拍照解读",
+                    icon = Icons.Rounded.PhotoCamera,
+                    height = 42.dp,
                     onClick = onOpenVision,
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                ) {
-                    Icon(Icons.Rounded.PhotoCamera, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("拍照解读")
-                }
+                )
             }
         }
     }

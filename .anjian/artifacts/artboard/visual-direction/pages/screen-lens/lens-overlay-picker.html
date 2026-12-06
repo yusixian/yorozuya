@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    width: 680px;
+    height: 960px;
+    overflow: hidden;
+    background: #141210;
+    color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "PingFang SC", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell { height: 100%; display: flex; flex-direction: column; }
+  .sysbar {
+    height: 34px; padding: 0 20px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; font-weight: 600; color: #8E857A;
+  }
+  .split-head {
+    height: 46px; padding: 0 18px;
+    border-top: 1px solid rgba(244, 239, 230, 0.06);
+    border-bottom: 1px solid rgba(244, 239, 230, 0.07);
+    display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 18px;
+  }
+  .sh-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 13px; font-weight: 700; color: #EFE9DE; white-space: nowrap;
+  }
+  .sh-tag {
+    font-size: 10.5px; font-weight: 600; color: #D9A773;
+    background: rgba(217, 167, 115, 0.14); padding: 2px 9px; border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .main {
+    flex: 1; display: grid; grid-template-columns: 1fr 1fr; min-height: 0;
+  }
+
+  /* Left Pane: Full-screen In-place Bilingual Overlay */
+  .pane-l {
+    border-right: 1px solid rgba(244, 239, 230, 0.08);
+    background: #171513;
+    padding: 16px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .mock-feed {
+    background: #1E1C1A; border: 1px solid rgba(244, 239, 230, 0.07);
+    border-radius: 14px; padding: 13px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .mf-user { font-size: 11px; color: #8E857A; display: flex; justify-content: space-between; }
+  .mf-jp { font-size: 12.5px; line-height: 1.55; color: #CFC6BA; }
+  .bilingual-bar {
+    background: rgba(217, 167, 115, 0.11);
+    border-left: 2.5px solid #D9A773;
+    border-radius: 0 9px 9px 0;
+    padding: 7px 10px;
+    font-size: 12.5px; line-height: 1.55; color: #F7EFE3;
+  }
+
+  .overlay-ctrl {
+    margin-top: auto;
+    background: #1E1B18;
+    border: 1px solid rgba(217, 167, 115, 0.30);
+    border-radius: 999px; padding: 7px 8px 7px 14px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 11.5px; color: #CFC6BA;
+  }
+  .overlay-ctrl span { white-space: nowrap; }
+  .oc-pill {
+    background: #EFE9DE; color: #161412; font-weight: 700;
+    padding: 5px 12px; border-radius: 999px; font-size: 11px;
+    white-space: nowrap; flex-shrink: 0;
+  }
+
+  /* Right Pane: Balanced Word Picker + Input Box Reverse Translate */
+  .pane-r {
+    background: #141210;
+    padding: 16px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .panel-card {
+    background: #1C1916; border: 1px solid rgba(244, 239, 230, 0.08);
+    border-radius: 15px; padding: 14px;
+    display: flex; flex-direction: column; gap: 11px;
+  }
+  .panel-card.accent { border-color: rgba(217, 167, 115, 0.26); }
+  .pk-head {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12.5px; font-weight: 700; color: #F4EFE6;
+  }
+  .pk-sub { font-size: 10.5px; color: #8E857A; font-weight: 500; }
+
+  .tokens { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tok {
+    padding: 5px 9px; border-radius: 8px;
+    background: #26221E; border: 1px solid rgba(244, 239, 230, 0.08);
+    font-size: 12.5px; color: #E6DFD3; white-space: nowrap;
+  }
+  .tok.sel {
+    background: rgba(217, 167, 115, 0.22);
+    border-color: #D9A773; color: #FFF5E6; font-weight: 700;
+  }
+
+  .dict-card {
+    background: #141210; border: 1px solid rgba(244, 239, 230, 0.07);
+    border-radius: 12px; padding: 11px 12px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .dc-top { display: flex; align-items: center; justify-content: space-between; }
+  .dc-word { font-size: 15px; font-weight: 700; color: #F4EFE6; }
+  .dc-kana { font-size: 11.5px; color: #D9A773; margin-left: 6px; }
+  .dc-tts {
+    width: 26px; height: 26px; border-radius: 50%;
+    background: rgba(217, 167, 115, 0.14); color: #D9A773;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .dc-mean { font-size: 12px; color: #D8D0C5; line-height: 1.55; }
+  .dc-acts { display: flex; gap: 6px; padding-top: 4px; }
+  .mini-btn {
+    padding: 4px 10px; border-radius: 7px;
+    background: #24201C; color: #D8D0C5;
+    font-size: 11px; font-weight: 600; white-space: nowrap;
+  }
+
+  .rp-tone { display: flex; gap: 6px; }
+  .tone-chip {
+    font-size: 11px; padding: 4px 10px; border-radius: 999px;
+    background: #26221E; color: #9C9387; font-weight: 600; white-space: nowrap;
+  }
+  .tone-chip.on {
+    background: rgba(217, 167, 115, 0.20); color: #E7BA85;
+    border: 1px solid rgba(217, 167, 115, 0.35);
+  }
+  .rp-input {
+    background: #141210; border: 1px solid rgba(244, 239, 230, 0.07);
+    border-radius: 10px; padding: 10px 11px;
+    font-size: 12px; color: #9C9387; line-height: 1.5;
+  }
+  .rp-input b { color: #F4EFE6; font-weight: 600; }
+  .rp-out {
+    background: rgba(136, 179, 151, 0.10);
+    border: 1px solid rgba(136, 179, 151, 0.26);
+    border-radius: 11px; padding: 11px 12px;
+    font-size: 13px; line-height: 1.6; color: #EEF5F0;
+  }
+  .rp-act { display: grid; grid-template-columns: 0.8fr 1.2fr; gap: 8px; }
+  .rp-btn {
+    height: 36px; border-radius: 10px;
+    background: #EFE9DE; color: #161412;
+    font-size: 12px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; gap: 5px;
+    white-space: nowrap;
+  }
+  .rp-btn.sec { background: #26221E; color: #CFC6BA; font-weight: 600; }
+
+  .home-bar {
+    height: 24px; display: flex; align-items: center; justify-content: center;
+    background: #141210;
+  }
+  .home-bar span { width: 112px; height: 4px; border-radius: 999px; background: rgba(244, 239, 230, 0.22); }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="sysbar">
+    <span>03:42</span>
+    <span>•••</span>
+    <span>5G · 88%</span>
+  </div>
+
+  <div class="split-head">
+    <div class="sh-item">
+      <span>全屏原位双语译</span>
+      <span class="sh-tag">双击浮球</span>
+    </div>
+    <div class="sh-item">
+      <span>屏幕取字与输入回译</span>
+      <span class="sh-tag">轮盘工具</span>
+    </div>
+  </div>
+
+  <div class="main">
+    <!-- Left Pane: Full-screen In-place Bilingual Overlay -->
+    <section class="pane-l">
+      <div class="mock-feed">
+        <div class="mf-user"><span>@tokyo_walk_log</span><span>2時間前</span></div>
+        <div class="mf-jp">
+          本日14時より、渋谷区役所のマイナンバーカード窓口は大変混雑しております。オンライン予約をおすすめします。
+        </div>
+        <div class="bilingual-bar">
+          今日 14:00 起，涩谷区役所个人编号卡窗口非常拥挤，建议改用线上预约。
+        </div>
+      </div>
+
+      <div class="mock-feed">
+        <div class="mf-user"><span>@kissa_notes</span><span>3時間前</span></div>
+        <div class="mf-jp">
+          雨の日はポイント2倍。現金のほか、交通系IC・QR決済もご利用いただけます。
+        </div>
+        <div class="bilingual-bar">
+          雨天双倍积分。除现金外，支持交通卡及扫码支付。
+        </div>
+      </div>
+
+      <div class="mock-feed">
+        <div class="mf-user"><span>@clinic_info_jp</span><span>昨日</span></div>
+        <div class="mf-jp">
+          初診の方は保険証と紹介状（お持ちの場合）を受付へご提示ください。
+        </div>
+        <div class="bilingual-bar">
+          初诊患者请向前台出示医保卡及转诊介绍信（如有）。
+        </div>
+      </div>
+
+      <div class="overlay-ctrl">
+        <span>已对照翻译 3 处</span>
+        <span class="oc-pill">收起译文</span>
+      </div>
+    </section>
+
+    <!-- Right Pane: Word Picker + Input Box Reverse Translate -->
+    <section class="pane-r">
+      <div class="panel-card accent">
+        <div class="pk-head">
+          <span>屏幕取字</span>
+          <span class="pk-sub">点击分词查义或复制</span>
+        </div>
+
+        <div class="tokens">
+          <span class="tok">初診の方</span>
+          <span class="tok">は</span>
+          <span class="tok">保険証</span>
+          <span class="tok">と</span>
+          <span class="tok sel">紹介状</span>
+          <span class="tok">を</span>
+          <span class="tok">受付へ</span>
+          <span class="tok sel">ご提示</span>
+          <span class="tok">ください</span>
+        </div>
+
+        <div class="dict-card">
+          <div class="dc-top">
+            <div>
+              <span class="dc-word">紹介状</span>
+              <span class="dc-kana">しょうかいじょう</span>
+            </div>
+            <span class="dc-tts"><anjian-icon name="volume-2" size="13"></anjian-icon></span>
+          </div>
+          <div class="dc-mean">转诊介绍信。日本大医院初诊若无此信，通常需额外支付初诊特别费。</div>
+          <div class="dc-acts">
+            <span class="mini-btn">复制词条</span>
+            <span class="mini-btn">朗读发音</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="pk-head">
+          <span>输入框回译</span>
+          <span class="pk-sub">自动识别当前输入框</span>
+        </div>
+
+        <div class="rp-tone">
+          <span class="tone-chip on">礼貌敬语</span>
+          <span class="tone-chip">自然口语</span>
+          <span class="tone-chip">简短回复</span>
+        </div>
+
+        <div class="rp-input">
+          原文：<b>不好意思，请问周六下午两点还能改约吗？</b>
+        </div>
+
+        <div class="rp-out">
+          恐れ入りますが、土曜日の14時に予約を変更することは可能でしょうか？
+        </div>
+
+        <div class="rp-act">
+          <span class="rp-btn sec">复制</span>
+          <span class="rp-btn">填入输入框</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="home-bar"><span></span></div>
+</div>
+</body>
+</html>

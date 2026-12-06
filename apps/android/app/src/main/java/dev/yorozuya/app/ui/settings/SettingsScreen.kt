@@ -45,25 +45,13 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VpnKey
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -112,9 +100,13 @@ import dev.yorozuya.app.core.theme.LocalYorozuyaSpacing
 import dev.yorozuya.app.core.util.CrashDiagnostics
 import dev.yorozuya.app.core.util.TimeUtil
 import dev.yorozuya.app.core.util.UuidV7
+import dev.yorozuya.app.ui.components.YorozuyaChoiceChip
+import dev.yorozuya.app.ui.components.YorozuyaDialog
+import dev.yorozuya.app.ui.components.YorozuyaDropdownMenu
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaGhostIconButton
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
+import dev.yorozuya.app.ui.components.YorozuyaLabeledField
 import dev.yorozuya.app.ui.components.YorozuyaSectionLabel
 import dev.yorozuya.app.ui.components.YorozuyaSegmentedBar
 import dev.yorozuya.app.ui.components.YorozuyaStatusPill
@@ -1398,175 +1390,179 @@ fun SettingsScreen(
     }
 
     if (confirmEmptyTrash) {
-        AlertDialog(
+        YorozuyaDialog(
+            title = "清空回收站？",
+            subtitle = "共 ${trashRecords.size} 条记录 · 此操作不可撤销",
             onDismissRequest = { confirmEmptyTrash = false },
-            title = { Text("清空回收站？") },
-            text = {
-                Text("将永久删除回收站中的全部 ${trashRecords.size} 条记录以及本地音频/图片文件，此操作无法恢复。")
-            },
-            confirmButton = {
-                Button(
+            actions = {
+                YorozuyaGhostButton(
+                    text = "取消",
+                    height = 34.dp,
+                    onClick = { confirmEmptyTrash = false },
+                )
+                YorozuyaIvoryButton(
+                    text = "确认清空",
+                    height = 34.dp,
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = Color.White,
                     onClick = {
                         confirmEmptyTrash = false
                         onEmptyTrash()
                     },
-                ) {
-                    Text("确认清空")
-                }
+                )
             },
-            dismissButton = {
-                TextButton(onClick = { confirmEmptyTrash = false }) { Text("取消") }
-            },
-        )
+        ) {
+            Text(
+                text = "将永久删除回收站中的全部 ${trashRecords.size} 条记录以及本地音频/图片文件，无法恢复。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 
     crashReportText?.let { report ->
-        AlertDialog(
+        YorozuyaDialog(
+            title = "崩溃诊断报告",
+            subtitle = "已脱敏本地日志与系统退出信息",
+            maxWidth = 520.dp,
+            scrollableBody = true,
             onDismissRequest = { crashReportText = null },
-            title = { Text("崩溃诊断报告") },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    Text(
-                        text = report,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
+            headerAction = {
+                YorozuyaGhostButton(
+                    text = "清空",
+                    height = 28.dp,
+                    textColor = MaterialTheme.colorScheme.error,
+                    borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.35f),
+                    onClick = {
+                        CrashDiagnostics.clear(context)
+                        crashReportText = CrashDiagnostics.buildReport(context)
+                    },
+                )
             },
-            confirmButton = {
-                Button(
+            actions = {
+                YorozuyaGhostButton(
+                    text = "关闭",
+                    height = 34.dp,
+                    onClick = { crashReportText = null },
+                )
+                YorozuyaIvoryButton(
+                    text = "复制报告",
+                    icon = Icons.Outlined.ContentCopy,
+                    height = 34.dp,
                     onClick = {
                         clipboard.setText(AnnotatedString(report))
                         crashReportText = null
                     },
-                ) {
-                    Text("复制报告")
-                }
+                )
             },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(
-                        onClick = {
-                            CrashDiagnostics.clear(context)
-                            crashReportText = CrashDiagnostics.buildReport(context)
-                        },
-                    ) {
-                        Text("清空", color = MaterialTheme.colorScheme.error)
-                    }
-                    TextButton(onClick = { crashReportText = null }) {
-                        Text("关闭")
-                    }
-                }
-            },
-        )
+        ) {
+            Text(
+                text = report,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+            )
+        }
     }
 
     if (showLogsDialog) {
-        AlertDialog(
+        YorozuyaDialog(
+            title = "请求日志（${requestLogs.size}）",
+            subtitle = "点击任意记录可查看并复制脱敏详情",
+            maxWidth = 520.dp,
             onDismissRequest = { showLogsDialog = false },
-            title = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("请求日志（${requestLogs.size}）")
-                    if (requestLogs.isNotEmpty()) {
-                        TextButton(onClick = onClearRequestLogs) {
-                            Text("清空", color = MaterialTheme.colorScheme.error)
-                        }
-                    }
+            headerAction = {
+                if (requestLogs.isNotEmpty()) {
+                    YorozuyaGhostButton(
+                        text = "清空",
+                        height = 28.dp,
+                        textColor = MaterialTheme.colorScheme.error,
+                        borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.35f),
+                        onClick = onClearRequestLogs,
+                    )
                 }
             },
-            text = {
+            actions = {
+                YorozuyaIvoryButton(
+                    text = "关闭",
+                    height = 34.dp,
+                    onClick = { showLogsDialog = false },
+                )
+            },
+        ) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                YorozuyaChoiceChip(
+                    label = "全部 (${requestLogs.size})",
+                    selected = !onlyFailedLogs,
+                    onClick = { onlyFailedLogs = false },
+                )
+                YorozuyaChoiceChip(
+                    label = "失败 ($failedCount)",
+                    selected = onlyFailedLogs,
+                    onClick = { onlyFailedLogs = true },
+                )
+            }
+            if (displayedLogs.isEmpty()) {
+                Text(
+                    text = if (onlyFailedLogs) "没有失败记录" else "暂无请求记录",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 420.dp),
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = !onlyFailedLogs,
-                            onClick = { onlyFailedLogs = false },
-                            label = { Text("全部 (${requestLogs.size})") },
-                        )
-                        FilterChip(
-                            selected = onlyFailedLogs,
-                            onClick = { onlyFailedLogs = true },
-                            label = { Text("失败 ($failedCount)") },
-                        )
-                    }
-                    if (displayedLogs.isEmpty()) {
-                        Text(
-                            text = if (onlyFailedLogs) "没有失败记录" else "暂无请求记录",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        Column(
+                    displayedLogs.take(40).forEach { log ->
+                        Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                .clickable { inspectingLog = log },
+                            shape = RoundedCornerShape(11.dp),
+                            color = extColors.recessedSurface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (log.success) extColors.hairline else MaterialTheme.colorScheme.error.copy(alpha = 0.42f),
+                            ),
                         ) {
-                            displayedLogs.take(40).forEach { log ->
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { inspectingLog = log },
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (log.success) extColors.hairline else MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
-                                    ),
+                            Column(
+                                modifier = Modifier.padding(11.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Column(
-                                        modifier = Modifier.padding(10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                        ) {
-                                            Text(
-                                                text = "${if (log.success) "✓" else "✗"} ${log.operation}",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = if (log.success) extColors.success else MaterialTheme.colorScheme.error,
-                                            )
-                                            Text(
-                                                text = "${log.httpStatus ?: "NET"} · ${log.latencyMs}ms",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                        Text(
-                                            text = "${log.providerName} · ${TimeUtil.formatLocalTime(log.createdAt)}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Text(
-                                            text = log.responseSummary,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
+                                    Text(
+                                        text = "${if (log.success) "✓" else "✗"} ${log.operation}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (log.success) extColors.success else MaterialTheme.colorScheme.error,
+                                    )
+                                    Text(
+                                        text = "${log.httpStatus ?: "NET"} · ${log.latencyMs}ms",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
+                                Text(
+                                    text = "${log.providerName} · ${TimeUtil.formatLocalTime(log.createdAt)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = log.responseSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showLogsDialog = false }) { Text("关闭") }
-            },
-        )
+            }
+        }
     }
 
     inspectingLog?.let { log ->
@@ -1583,83 +1579,84 @@ fun SettingsScreen(
             appendLine("Request: ${log.requestSummary}")
             appendLine("Response: ${log.responseSummary}")
         }
-        AlertDialog(
+        YorozuyaDialog(
+            title = "请求详情（已脱敏）",
+            maxWidth = 500.dp,
+            scrollableBody = true,
             onDismissRequest = { inspectingLog = null },
-            title = { Text("请求详情（已脱敏）") },
-            text = {
-                Text(
-                    text = reportText,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
+            actions = {
+                YorozuyaGhostButton(
+                    text = "关闭",
+                    height = 34.dp,
+                    onClick = { inspectingLog = null },
                 )
-            },
-            confirmButton = {
-                Button(
+                YorozuyaIvoryButton(
+                    text = "复制日志",
+                    icon = Icons.Outlined.ContentCopy,
+                    height = 34.dp,
                     onClick = {
                         clipboard.setText(AnnotatedString(reportText))
                         inspectingLog = null
                     },
-                ) {
-                    Text("复制日志")
-                }
+                )
             },
-            dismissButton = {
-                TextButton(onClick = { inspectingLog = null }) { Text("关闭") }
-            },
-        )
+        ) {
+            Text(
+                text = reportText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+            )
+        }
     }
 
     if (showRenameConfigDialog) {
         var selectedPid by remember(preferences.renameProviderId) { mutableStateOf(preferences.renameProviderId) }
         var modelInput by remember(preferences.renameModelOverride) { mutableStateOf(preferences.renameModelOverride) }
-        AlertDialog(
+        YorozuyaDialog(
+            title = "配置重命名模型",
+            subtitle = "可指定更轻快便宜的接口或小模型专门用于概括标题",
             onDismissRequest = { showRenameConfigDialog = false },
-            title = { Text("配置重命名模型") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "可指定更轻快、便宜的接口或小模型专门用于生成会话标题：",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(
-                            selected = selectedPid.isBlank(),
-                            onClick = { selectedPid = "" },
-                            label = { Text("跟随默认接口") },
-                        )
-                        providers.forEach { p ->
-                            FilterChip(
-                                selected = selectedPid == p.id,
-                                onClick = { selectedPid = p.id },
-                                label = { Text(p.name) },
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = modelInput,
-                        onValueChange = { modelInput = it },
-                        label = { Text("轻量模型名（可选，留空用该接口默认模型）") },
-                        placeholder = { Text("如 gpt-4o-mini / gemini-2.5-flash-lite") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
+            actions = {
+                YorozuyaGhostButton(
+                    text = "取消",
+                    height = 34.dp,
+                    onClick = { showRenameConfigDialog = false },
+                )
+                YorozuyaIvoryButton(
+                    text = "保存",
+                    height = 34.dp,
                     onClick = {
                         onSaveRenameModelConfig(selectedPid, modelInput)
                         showRenameConfigDialog = false
                     },
-                ) {
-                    Text("保存")
+                )
+            },
+        ) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                YorozuyaChoiceChip(
+                    label = "跟随默认接口",
+                    selected = selectedPid.isBlank(),
+                    onClick = { selectedPid = "" },
+                )
+                providers.forEach { p ->
+                    YorozuyaChoiceChip(
+                        label = p.name,
+                        selected = selectedPid == p.id,
+                        onClick = { selectedPid = p.id },
+                    )
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRenameConfigDialog = false }) { Text("取消") }
-            },
-        )
+            }
+            YorozuyaLabeledField(
+                label = "轻量模型名（可选，留空沿用接口默认模型）",
+                value = modelInput,
+                onValueChange = { modelInput = it },
+                placeholder = "如 gpt-4o-mini / gemini-2.5-flash-lite",
+                singleLine = true,
+            )
+        }
     }
 
     if (showUpdateConfigDialog) {
@@ -1714,43 +1711,41 @@ private fun UpdateConfigDialog(
     var repoSlug by remember { mutableStateOf(initialRepo) }
     var token by remember { mutableStateOf("") }
 
-    AlertDialog(
+    YorozuyaDialog(
+        title = "应用更新配置",
+        subtitle = "配置私有仓库只读 Token（仅需 Contents: Read）",
         onDismissRequest = onDismiss,
-        title = { Text("应用更新配置") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = repoSlug,
-                    onValueChange = { repoSlug = it },
-                    label = { Text("GitHub 仓库（owner/repo）") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = token,
-                    onValueChange = { token = it },
-                    label = {
-                        Text(if (hasExistingToken) "更新只读 Token（留空保持不变）" else "GitHub 只读 Token（Contents: Read）")
-                    },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        confirmButton = {
-            Button(
+        actions = {
+            YorozuyaGhostButton(
+                text = "取消",
+                height = 34.dp,
+                onClick = onDismiss,
+            )
+            YorozuyaIvoryButton(
+                text = "保存",
+                height = 34.dp,
                 onClick = {
                     onSave(repoSlug.trim(), token.trim().takeIf { it.isNotBlank() })
                 },
-            ) {
-                Text("保存")
-            }
+            )
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
+    ) {
+        YorozuyaLabeledField(
+            label = "GitHub 仓库（owner/repo）",
+            value = repoSlug,
+            onValueChange = { repoSlug = it },
+            placeholder = "owner/repo",
+            singleLine = true,
+        )
+        YorozuyaLabeledField(
+            label = if (hasExistingToken) "更新只读 Token（留空保持不变）" else "GitHub 只读 Token",
+            value = token,
+            onValueChange = { token = it },
+            placeholder = "github_pat_...",
+            singleLine = true,
+            isPassword = true,
+        )
+    }
 }
 
 @Composable
@@ -1847,168 +1842,170 @@ private fun ProviderEditorDialog(
         )
     }
 
-    AlertDialog(
+    YorozuyaDialog(
+        title = if (initial == null) "新增 BYOK 提供商" else "编辑 BYOK 提供商",
+        subtitle = "API Key 仅使用 Android Keystore AES-GCM 加密保存",
+        maxWidth = 480.dp,
+        scrollableBody = true,
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "新增 BYOK 提供商" else "编辑 BYOK 提供商") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("显示名称") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = protocol == ProviderProtocol.OPENAI_COMPATIBLE,
-                        onClick = {
-                            protocol = ProviderProtocol.OPENAI_COMPATIBLE
-                            if (baseUrl.contains("googleapis")) baseUrl = "https://api.openai.com/v1"
-                            if (audioMode == ProviderAudioMode.NATIVE_INLINE) audioMode = ProviderAudioMode.OPENAI_INPUT_AUDIO
-                        },
-                        label = { Text("OpenAI 兼容") },
-                    )
-                    FilterChip(
-                        selected = protocol == ProviderProtocol.GEMINI_NATIVE,
-                        onClick = {
-                            protocol = ProviderProtocol.GEMINI_NATIVE
-                            if (baseUrl.contains("openai")) baseUrl = "https://generativelanguage.googleapis.com"
-                            audioMode = ProviderAudioMode.NATIVE_INLINE
-                        },
-                        label = { Text("Gemini 原生") },
-                    )
-                }
-                OutlinedTextField(
-                    value = baseUrl,
-                    onValueChange = { baseUrl = it },
-                    label = { Text("Base URL") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = { apiKey = it },
-                    label = { Text(if (initial == null) "API Key（Keystore 加密）" else "更新 API Key（留空保持不变）") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    OutlinedTextField(
-                        value = defaultModel,
-                        onValueChange = { defaultModel = it },
-                        label = { Text("默认模型") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedButton(
-                        enabled = !fetchingModels,
-                        onClick = {
-                            scope.launch {
-                                fetchingModels = true
-                                val candidate = buildCandidateProfile()
-                                val keyToUse = apiKey.trim().ifBlank { existingApiKey }
-                                val res = aiClient.fetchModels(candidate, keyToUse)
-                                res.fold(
-                                    onSuccess = { models ->
-                                        discoveredModels = models
-                                        fetchMessage = "拉取到 ${models.size} 个模型"
-                                        if (models.isNotEmpty()) modelDropdownExpanded = true
-                                    },
-                                    onFailure = { e ->
-                                        fetchMessage = "拉取失败：${e.message}"
-                                    },
-                                )
-                                fetchingModels = false
-                            }
-                        },
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Text(if (fetchingModels) "拉取中" else "拉取模型")
-                    }
-                }
-                if (discoveredModels.isNotEmpty()) {
-                    DropdownMenu(
-                        expanded = modelDropdownExpanded,
-                        onDismissRequest = { modelDropdownExpanded = false },
-                    ) {
-                        discoveredModels.take(30).forEach { m ->
-                            DropdownMenuItem(
-                                text = { Text(m) },
-                                onClick = {
-                                    defaultModel = m
-                                    modelDropdownExpanded = false
-                                },
-                            )
-                        }
-                    }
-                }
-                fetchMessage?.let { msg ->
-                    Text(
-                        text = msg,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (msg.startsWith("拉取到")) extColors.success else MaterialTheme.colorScheme.error,
-                    )
-                }
-
-                if (protocol == ProviderProtocol.OPENAI_COMPATIBLE) {
-                    Text("音频发送方式", style = MaterialTheme.typography.labelMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = audioMode == ProviderAudioMode.OPENAI_INPUT_AUDIO,
-                            onClick = { audioMode = ProviderAudioMode.OPENAI_INPUT_AUDIO },
-                            label = { Text("input_audio 直传") },
-                        )
-                        FilterChip(
-                            selected = audioMode == ProviderAudioMode.OPENAI_STT_TWO_STAGE,
-                            onClick = { audioMode = ProviderAudioMode.OPENAI_STT_TWO_STAGE },
-                            label = { Text("Whisper 两段式") },
-                        )
-                    }
-                    if (audioMode == ProviderAudioMode.OPENAI_STT_TWO_STAGE) {
-                        OutlinedTextField(
-                            value = sttModel,
-                            onValueChange = { sttModel = it },
-                            label = { Text("STT 模型名（如 whisper-1）") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-
-                OutlinedTextField(
-                    value = extraHeadersText,
-                    onValueChange = { extraHeadersText = it },
-                    label = { Text("自定义请求头（可选，每行 Key: Value）") },
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        confirmButton = {
-            Button(
+        actions = {
+            YorozuyaGhostButton(
+                text = "取消",
+                height = 34.dp,
+                onClick = onDismiss,
+            )
+            YorozuyaIvoryButton(
+                text = "保存",
+                height = 34.dp,
                 onClick = {
                     val profile = buildCandidateProfile()
                     onSave(profile, apiKey.trim().takeIf { it.isNotBlank() })
                 },
-            ) {
-                Text("保存")
+            )
+        },
+    ) {
+        YorozuyaLabeledField(
+            label = "显示名称",
+            value = name,
+            onValueChange = { name = it },
+            placeholder = "如 OpenAI 兼容主力",
+            singleLine = true,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("接口协议", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                YorozuyaChoiceChip(
+                    label = "OpenAI 兼容",
+                    selected = protocol == ProviderProtocol.OPENAI_COMPATIBLE,
+                    onClick = {
+                        protocol = ProviderProtocol.OPENAI_COMPATIBLE
+                        if (baseUrl.contains("googleapis")) baseUrl = "https://api.openai.com/v1"
+                        if (audioMode == ProviderAudioMode.NATIVE_INLINE) audioMode = ProviderAudioMode.OPENAI_INPUT_AUDIO
+                    },
+                )
+                YorozuyaChoiceChip(
+                    label = "Gemini 原生",
+                    selected = protocol == ProviderProtocol.GEMINI_NATIVE,
+                    onClick = {
+                        protocol = ProviderProtocol.GEMINI_NATIVE
+                        if (baseUrl.contains("openai")) baseUrl = "https://generativelanguage.googleapis.com"
+                        audioMode = ProviderAudioMode.NATIVE_INLINE
+                    },
+                )
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
+        }
+        YorozuyaLabeledField(
+            label = "Base URL",
+            value = baseUrl,
+            onValueChange = { baseUrl = it },
+            placeholder = "https://api.openai.com/v1",
+            singleLine = true,
+        )
+        YorozuyaLabeledField(
+            label = if (initial == null) "API Key（Keystore 加密）" else "更新 API Key（留空保持不变）",
+            value = apiKey,
+            onValueChange = { apiKey = it },
+            placeholder = "sk-...",
+            singleLine = true,
+            isPassword = true,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            YorozuyaLabeledField(
+                label = "默认模型",
+                value = defaultModel,
+                onValueChange = { defaultModel = it },
+                placeholder = "gpt-4o-mini",
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            YorozuyaGhostButton(
+                text = if (fetchingModels) "拉取中" else "拉取模型",
+                enabled = !fetchingModels,
+                height = 40.dp,
+                cornerRadius = 11.dp,
+                onClick = {
+                    scope.launch {
+                        fetchingModels = true
+                        val candidate = buildCandidateProfile()
+                        val keyToUse = apiKey.trim().ifBlank { existingApiKey }
+                        val res = aiClient.fetchModels(candidate, keyToUse)
+                        res.fold(
+                            onSuccess = { models ->
+                                discoveredModels = models
+                                fetchMessage = "拉取到 ${models.size} 个模型"
+                                if (models.isNotEmpty()) modelDropdownExpanded = true
+                            },
+                            onFailure = { e ->
+                                fetchMessage = "拉取失败：${e.message}"
+                            },
+                        )
+                        fetchingModels = false
+                    }
+                },
+            )
+        }
+        if (discoveredModels.isNotEmpty()) {
+            YorozuyaDropdownMenu(
+                expanded = modelDropdownExpanded,
+                onDismissRequest = { modelDropdownExpanded = false },
+            ) {
+                discoveredModels.take(30).forEach { m ->
+                    DropdownMenuItem(
+                        text = { Text(m) },
+                        onClick = {
+                            defaultModel = m
+                            modelDropdownExpanded = false
+                        },
+                    )
+                }
+            }
+        }
+        fetchMessage?.let { msg ->
+            Text(
+                text = msg,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (msg.startsWith("拉取到")) extColors.success else MaterialTheme.colorScheme.error,
+            )
+        }
+
+        if (protocol == ProviderProtocol.OPENAI_COMPATIBLE) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("音频发送方式", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    YorozuyaChoiceChip(
+                        label = "input_audio 直传",
+                        selected = audioMode == ProviderAudioMode.OPENAI_INPUT_AUDIO,
+                        onClick = { audioMode = ProviderAudioMode.OPENAI_INPUT_AUDIO },
+                    )
+                    YorozuyaChoiceChip(
+                        label = "Whisper 两段式",
+                        selected = audioMode == ProviderAudioMode.OPENAI_STT_TWO_STAGE,
+                        onClick = { audioMode = ProviderAudioMode.OPENAI_STT_TWO_STAGE },
+                    )
+                }
+            }
+            if (audioMode == ProviderAudioMode.OPENAI_STT_TWO_STAGE) {
+                YorozuyaLabeledField(
+                    label = "STT 模型名（如 whisper-1）",
+                    value = sttModel,
+                    onValueChange = { sttModel = it },
+                    singleLine = true,
+                )
+            }
+        }
+
+        YorozuyaLabeledField(
+            label = "自定义请求头（可选，每行 Key: Value）",
+            value = extraHeadersText,
+            onValueChange = { extraHeadersText = it },
+            singleLine = false,
+            minHeight = 64.dp,
+        )
+    }
 }
 
 @Composable
@@ -2022,48 +2019,21 @@ private fun PromptPresetEditorDialog(
     var systemPrompt by remember { mutableStateOf(initial.systemPrompt) }
     var userTemplate by remember { mutableStateOf(initial.userPromptTemplate) }
 
-    AlertDialog(
+    YorozuyaDialog(
+        title = "编辑自定义 Prompt 预设",
+        subtitle = "建议保留 ## 核心结论与行动项，以便自动渲染暖色便利贴",
+        maxWidth = 480.dp,
+        scrollableBody = true,
         onDismissRequest = onDismiss,
-        title = { Text("编辑自定义 Prompt 预设") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("场景标题") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = subtitle,
-                    onValueChange = { subtitle = it },
-                    label = { Text("一句话说明") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = systemPrompt,
-                    onValueChange = { systemPrompt = it },
-                    label = { Text("System Prompt（建议保留 ## 核心结论与行动项）") },
-                    minLines = 4,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = userTemplate,
-                    onValueChange = { userTemplate = it },
-                    label = { Text("User 模板（支持 {{userNote}} 占位）") },
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        confirmButton = {
-            Button(
+        actions = {
+            YorozuyaGhostButton(
+                text = "取消",
+                height = 34.dp,
+                onClick = onDismiss,
+            )
+            YorozuyaIvoryButton(
+                text = "保存预设",
+                height = 34.dp,
                 onClick = {
                     onSave(
                         initial.copy(
@@ -2075,14 +2045,38 @@ private fun PromptPresetEditorDialog(
                         ),
                     )
                 },
-            ) {
-                Text("保存预设")
-            }
+            )
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
+    ) {
+        YorozuyaLabeledField(
+            label = "场景标题",
+            value = title,
+            onValueChange = { title = it },
+            placeholder = "如 快递单 / 租房排查",
+            singleLine = true,
+        )
+        YorozuyaLabeledField(
+            label = "一句话说明",
+            value = subtitle,
+            onValueChange = { subtitle = it },
+            placeholder = "简要描述适用场景",
+            singleLine = true,
+        )
+        YorozuyaLabeledField(
+            label = "System Prompt",
+            value = systemPrompt,
+            onValueChange = { systemPrompt = it },
+            singleLine = false,
+            minHeight = 112.dp,
+        )
+        YorozuyaLabeledField(
+            label = "User 模板（支持 {{userNote}} 占位）",
+            value = userTemplate,
+            onValueChange = { userTemplate = it },
+            singleLine = false,
+            minHeight = 68.dp,
+        )
+    }
 }
 
 private fun remainingTrashDays(deletedAtIso: String?, retentionDays: Long = 30L): Int {

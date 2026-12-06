@@ -39,7 +39,6 @@ import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.RestaurantMenu
 import androidx.compose.material.icons.outlined.Save
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -77,6 +76,7 @@ import dev.yorozuya.app.core.model.ToolKind
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.core.util.TimeUtil
 import dev.yorozuya.app.core.util.UuidV7
+import dev.yorozuya.app.ui.components.YorozuyaDropdownMenu
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
 import dev.yorozuya.app.ui.components.YorozuyaSectionLabel
@@ -445,7 +445,7 @@ fun VisionToolScreen(
                                 )
                             }
                         }
-                        DropdownMenu(
+                        YorozuyaDropdownMenu(
                             expanded = providerMenuExpanded,
                             onDismissRequest = { providerMenuExpanded = false },
                         ) {

@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: #141210; color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "PingFang SC", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell { height: 100%; display: flex; flex-direction: column; }
+  .sysbar {
+    height: 34px; padding: 0 20px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; font-weight: 600; color: #8E857A;
+  }
+  .main { flex: 1; display: flex; min-height: 0; border-top: 1px solid rgba(244,239,230,0.06); }
+
+  /* Left Settings Rail (216px) — identical to v0.1.17 */
+  .rail {
+    width: 216px; border-right: 1px solid rgba(244,239,230,0.07);
+    padding: 18px 12px; display: flex; flex-direction: column; gap: 5px;
+    background: #141210;
+  }
+  .rail-title { font-size: 18px; font-weight: 700; padding: 0 10px 10px; }
+  .nav-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 11px; border-radius: 11px;
+    font-size: 12.5px; color: #A69C90; font-weight: 500;
+  }
+  .nav-item.on { background: rgba(217,167,115,0.14); color: #F4EFE6; font-weight: 650; }
+  .nav-l { display: flex; align-items: center; gap: 9px; }
+  .nav-item.on anjian-icon { color: #D9A773; }
+  .nav-badge { font-size: 10px; padding: 1px 7px; border-radius: 999px; background: rgba(244,239,230,0.07); color: #9A9084; }
+  .nav-badge.warm { background: rgba(217,167,115,0.18); color: #D9A773; }
+  .ver-foot { margin-top: auto; padding: 10px; border-top: 1px solid rgba(244,239,230,0.06); font-size: 10.5px; color: #7C7368; display: flex; flex-direction: column; gap: 2px; }
+
+  /* Right Pane (464px) */
+  .pane {
+    flex: 1; padding: 18px 22px; display: flex; flex-direction: column; gap: 14px;
+    background: #161411; overflow: hidden;
+  }
+  .p-head { display: flex; justify-content: space-between; align-items: center; }
+  .p-head h2 { margin: 0; font-size: 17px; font-weight: 700; }
+  .add-pill {
+    font-size: 11.5px; font-weight: 700; background: #EFE9DE; color: #161412;
+    padding: 6px 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .sec { font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; color: #8A8176; }
+  .card {
+    background: #1D1A17; border: 1px solid rgba(244,239,230,0.07);
+    border-radius: 16px; padding: 13px 15px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .row-t { font-size: 12.5px; font-weight: 600; color: #F4EFE6; display: flex; align-items: center; gap: 6px; }
+  .row-sub { font-size: 11px; color: #8A8176; margin-top: 2px; }
+  .div { height: 1px; background: rgba(244,239,230,0.06); }
+
+  /* Custom YorozuyaSwitch (matching v0.1.17) */
+  .sw {
+    width: 40px; height: 22px; border-radius: 999px; padding: 3px; flex-shrink: 0;
+    background: #2B2621; border: 1px solid rgba(244,239,230,0.12);
+    display: flex; align-items: center;
+  }
+  .sw.on { background: #D9A773; border-color: transparent; justify-content: flex-end; }
+  .sw i { width: 16px; height: 16px; border-radius: 50%; background: #9C9387; display: block; }
+  .sw.on i { background: #FFFBF4; }
+
+  .seg {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+    background: #13110F; border: 1px solid rgba(244,239,230,0.06);
+    padding: 3px; border-radius: 10px;
+  }
+  .seg span { text-align: center; font-size: 11px; padding: 6px; border-radius: 8px; color: #8A8176; }
+  .seg span.on { background: #EFE9DE; color: #161412; font-weight: 700; }
+
+  .tag-pin { font-size: 9.5px; font-weight: 600; padding: 2px 6px; border-radius: 999px; background: rgba(217,167,115,0.16); color: #D9A773; }
+  .tag-off { font-size: 9.5px; font-weight: 600; padding: 2px 6px; border-radius: 999px; background: rgba(136,179,151,0.14); color: #88B397; }
+  .grip { color: #6B6359; margin-right: 4px; }
+
+  .bnav {
+    height: 58px; padding: 0 36px 8px;
+    border-top: 1px solid rgba(244,239,230,0.07); background: #141210;
+    display: grid; grid-template-columns: repeat(4, 1fr); align-items: center;
+  }
+  .bn { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; color: #7C7368; }
+  .bn.on { color: #D9A773; font-weight: 600; }
+  .bn.on .bn-pill { background: rgba(217,167,115,0.16); padding: 3px 16px; border-radius: 999px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="sysbar"><span>08:48</span><span>•••</span><span>5G · 100%</span></div>
+  <div class="main">
+    <aside class="rail">
+      <div class="rail-title">设置</div>
+      <div class="nav-item"><span class="nav-l"><anjian-icon name="sliders-horizontal" size="15"></anjian-icon>外观与显示</span></div>
+      <div class="nav-item on">
+        <span class="nav-l"><anjian-icon name="layout-grid" size="15"></anjian-icon>便携小工具</span>
+        <span class="nav-badge warm">开 6</span>
+      </div>
+      <div class="nav-item"><span class="nav-l"><anjian-icon name="key-round" size="15"></anjian-icon>接口与重命名</span><span class="nav-badge">1</span></div>
+      <div class="nav-item"><span class="nav-l"><anjian-icon name="audio-lines" size="15"></anjian-icon>离线语音字幕</span></div>
+      <div class="nav-item"><span class="nav-l"><anjian-icon name="sparkles" size="15"></anjian-icon>场景预设</span><span class="nav-badge">6</span></div>
+      <div class="nav-item"><span class="nav-l"><anjian-icon name="trash-2" size="15"></anjian-icon>回收站</span></div>
+      <div class="nav-item"><span class="nav-l"><anjian-icon name="info" size="15"></anjian-icon>关于与更新</span></div>
+
+      <div class="ver-foot">
+        <span style="color:#B0A69A;font-weight:600;">万事屋 Yorozuya</span>
+        <span>v0.1.17 · 按需开关不打扰</span>
+      </div>
+    </aside>
+
+    <section class="pane">
+      <div class="p-head">
+        <h2>便携小工具</h2>
+        <span class="add-pill"><anjian-icon name="plus" size="12"></anjian-icon>自定义 AI 工具</span>
+      </div>
+
+      <div class="sec">首页展示控制</div>
+      <div class="card">
+        <div class="row">
+          <div>
+            <div class="row-t">在首页显示便携工具区</div>
+            <div class="row-sub">关闭后首页只保留纯净记录列表，外出需要时一键打开</div>
+          </div>
+          <div class="sw on"><i></i></div>
+        </div>
+        <div class="div"></div>
+        <div>
+          <div class="row" style="margin-bottom:7px;">
+            <span style="font-size:12px;">首页展示形态</span>
+            <span style="font-size:10.5px;color:#8A8176;">超过 4 项自动折叠进「全部工具」</span>
+          </div>
+          <div class="seg">
+            <span class="on">2×2 网格</span>
+            <span>紧凑单行</span>
+            <span>仅抽屉入口</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec">外出生活工具库（按需开关 · 拖动调顺序）</div>
+      <div class="card">
+        <div class="row">
+          <div style="display:flex;align-items:center;">
+            <span class="grip">⋮⋮</span>
+            <div>
+              <div class="row-t">日文常用语出示卡 <span class="tag-pin">首页 #1</span></div>
+              <div class="row-sub">全屏大字亮给店员/医生看，支持 AI 临时写敬语</div>
+            </div>
+          </div>
+          <div class="sw on"><i></i></div>
+        </div>
+        <div class="div"></div>
+
+        <div class="row">
+          <div style="display:flex;align-items:center;">
+            <span class="grip">⋮⋮</span>
+            <div>
+              <div class="row-t">五十音速查表 <span class="tag-pin">首页 #2</span></div>
+              <div class="row-sub">清/浊/拗音对照 + 点击朗读，认店名药袋必备</div>
+            </div>
+          </div>
+          <div class="sw on"><i></i></div>
+        </div>
+        <div class="div"></div>
+
+        <div class="row">
+          <div style="display:flex;align-items:center;">
+            <span class="grip">⋮⋮</span>
+            <div>
+              <div class="row-t">日本税率 & 汇率速算 <span class="tag-pin">首页 #3</span></div>
+              <div class="row-sub">8% 外带 / 10% 堂食 / Tax-Free 免税价秒算</div>
+            </div>
+          </div>
+          <div class="sw on"><i></i></div>
+        </div>
+        <div class="div"></div>
+
+        <div class="row">
+          <div style="display:flex;align-items:center;">
+            <span class="grip">⋮⋮</span>
+            <div>
+              <div class="row-t">和历 · 西历换算 <span class="tag-off">已开启</span></div>
+              <div class="row-sub">令和/平成/昭和年份与年龄对照，填日本表格刚需</div>
+            </div>
+          </div>
+          <div class="sw on"><i></i></div>
+        </div>
+        <div class="div"></div>
+
+        <div class="row">
+          <div style="display:flex;align-items:center;">
+            <span class="grip">⋮⋮</span>
+            <div>
+              <div class="row-t">个人地址 & 片假名卡 <span class="tag-off">已开启</span></div>
+              <div class="row-sub">本地保存日文住址/邮编/片假名，打车办卡直接亮屏</div>
+            </div>
+          </div>
+          <div class="sw on"><i></i></div>
+        </div>
+        <div class="div"></div>
+
+        <div class="row">
+          <div style="display:flex;align-items:center;">
+            <span class="grip">⋮⋮</span>
+            <div>
+              <div class="row-t">菜单 / 药袋 / 公文快拍入口</div>
+              <div class="row-sub">直达对应拍照场景预设（需要时再打开）</div>
+            </div>
+          </div>
+          <div class="sw"><i></i></div>
+        </div>
+        <div class="div"></div>
+
+        <div class="row">
+          <div style="display:flex;align-items:center;">
+            <span class="grip">⋮⋮</span>
+            <div>
+              <div class="row-t">垃圾分类 AI 速查</div>
+              <div class="row-sub">输入物品名或拍照判断可燃/不可燃/资源垃圾</div>
+            </div>
+          </div>
+          <div class="sw"><i></i></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <nav class="bnav">
+    <div class="bn"><anjian-icon name="bookmarks" size="18"></anjian-icon><span>记录</span></div>
+    <div class="bn"><anjian-icon name="camera" size="18"></anjian-icon><span>拍照</span></div>
+    <div class="bn"><anjian-icon name="mic" size="18"></anjian-icon><span>录音</span></div>
+    <div class="bn on"><span class="bn-pill"><anjian-icon name="sliders-horizontal" size="18"></anjian-icon></span><span>设置</span></div>
+  </nav>
+</div>
+</body>
+</html>

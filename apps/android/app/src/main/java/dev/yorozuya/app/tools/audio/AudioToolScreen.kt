@@ -51,14 +51,10 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Subtitles
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -240,7 +236,11 @@ fun AudioToolScreen(
                     .padding(vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Button(
+                YorozuyaIvoryButton(
+                    text = "标重点",
+                    icon = Icons.Outlined.BookmarkAdd,
+                    pill = false,
+                    height = 52.dp,
                     onClick = {
                         AudioRecordingService.sendAction(
                             context,
@@ -249,15 +249,14 @@ fun AudioToolScreen(
                         )
                         markNoteInput = ""
                     },
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 56.dp),
-                ) {
-                    Icon(Icons.Outlined.BookmarkAdd, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("标重点")
-                }
-                OutlinedButton(
+                    modifier = Modifier.weight(1f),
+                )
+                YorozuyaGhostButton(
+                    text = if (recState.phase == RecordingPhase.PAUSED) "继续" else "暂停",
+                    icon = if (recState.phase == RecordingPhase.PAUSED) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
+                    height = 52.dp,
+                    cornerRadius = 13.dp,
+                    containerColor = extColors.cardSurface,
                     onClick = {
                         val act = if (recState.phase == RecordingPhase.PAUSED) {
                             AudioRecordingService.ACTION_RESUME
@@ -266,28 +265,18 @@ fun AudioToolScreen(
                         }
                         AudioRecordingService.sendAction(context, act)
                     },
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 56.dp),
-                ) {
-                    Icon(
-                        if (recState.phase == RecordingPhase.PAUSED) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
-                        contentDescription = null,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (recState.phase == RecordingPhase.PAUSED) "继续" else "暂停")
-                }
-                Button(
+                    modifier = Modifier.weight(1f),
+                )
+                YorozuyaIvoryButton(
+                    text = "停止",
+                    icon = Icons.Outlined.Stop,
+                    pill = false,
+                    height = 52.dp,
+                    containerColor = extColors.recording,
+                    contentColor = Color(0xFFFFF9F5),
                     onClick = { AudioRecordingService.sendAction(context, AudioRecordingService.ACTION_STOP) },
-                    colors = ButtonDefaults.buttonColors(containerColor = extColors.recording, contentColor = Color.White),
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 56.dp),
-                ) {
-                    Icon(Icons.Outlined.Stop, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("停止")
-                }
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
         return

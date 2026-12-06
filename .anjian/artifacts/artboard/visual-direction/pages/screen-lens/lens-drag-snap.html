@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    width: 390px;
+    height: 844px;
+    overflow: hidden;
+    background: #F6F3EE;
+    color: #201E1C;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "PingFang SC", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    position: relative;
+  }
+  .bg-app {
+    height: 100%; display: flex; flex-direction: column;
+    background: #F7F4EF;
+  }
+  .sysbar {
+    height: 44px; padding: 12px 22px 0;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; font-weight: 700; color: #3A3530;
+  }
+  .app-nav {
+    padding: 8px 18px 12px;
+    border-bottom: 1px solid #EAE4DA;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .app-title { font-size: 15px; font-weight: 700; color: #24211E; }
+  .app-sub { font-size: 11px; color: #8A8177; margin-top: 2px; }
+
+  .feed {
+    flex: 1; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .post {
+    background: #FFFFFF; border-radius: 14px; padding: 14px;
+    border: 1px solid #ECE6DC;
+  }
+  .post-h { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; }
+  .p-ava {
+    width: 30px; height: 30px; border-radius: 50%;
+    background: #E8DFD1; color: #6B533B; font-size: 12.5px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .p-name { font-size: 13px; font-weight: 700; color: #221F1C; }
+  .p-time { font-size: 10.5px; color: #8E867B; margin-top: 1px; }
+  .p-txt { font-size: 13px; line-height: 1.65; color: #36322D; margin: 0; }
+
+  /* Highlighted Accessibility Target Block */
+  .snap-target {
+    position: relative;
+    background: rgba(217, 167, 115, 0.13);
+    border: 2px solid #D9A773;
+    border-radius: 12px;
+    padding: 10px 11px;
+    box-shadow: 0 0 0 4px rgba(217, 167, 115, 0.14);
+  }
+  .snap-tag {
+    position: absolute; top: -11px; left: 10px;
+    background: #1B1815; color: #E7BA85;
+    border: 1px solid rgba(217, 167, 115, 0.45);
+    font-size: 10px; font-weight: 600;
+    padding: 2px 8px; border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  /* Crosshair dragged onto block */
+  .crosshair {
+    position: absolute;
+    right: 20px; bottom: -18px;
+    width: 40px; height: 40px; border-radius: 50%;
+    background: rgba(20, 18, 16, 0.90);
+    border: 2px solid #D9A773;
+    box-shadow: 0 8px 20px rgba(20, 18, 16, 0.30), 0 0 0 5px rgba(217, 167, 115, 0.20);
+    display: flex; align-items: center; justify-content: center;
+    color: #F4EFE6;
+  }
+  .crosshair::before, .crosshair::after {
+    content: ""; position: absolute; background: rgba(217, 167, 115, 0.72);
+  }
+  .crosshair::before { width: 1px; height: 52px; }
+  .crosshair::after { height: 1px; width: 52px; }
+
+  /* Floating Translation Card placed cleanly below the target with zero overlap */
+  .float-card {
+    background: rgba(24, 21, 18, 0.97);
+    border: 1px solid rgba(217, 167, 115, 0.34);
+    border-radius: 16px;
+    padding: 14px 14px 12px;
+    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.26);
+    color: #F4EFE6;
+    display: flex; flex-direction: column; gap: 10px;
+    margin-top: 6px;
+  }
+  .fc-head {
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .fc-badge {
+    font-size: 10.5px; font-weight: 600; color: #D9A773; white-space: nowrap;
+  }
+  .fc-close {
+    width: 22px; height: 22px; border-radius: 50%;
+    background: rgba(244, 239, 230, 0.08); color: #A69D91;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .fc-zh {
+    font-size: 14px; font-weight: 500; line-height: 1.62; color: #F7F2EA;
+  }
+  .fc-zh b { color: #FFF7EB; font-weight: 700; }
+  .fc-orig {
+    background: rgba(244, 239, 230, 0.05);
+    border-radius: 10px; padding: 8px 10px;
+    font-size: 11px; line-height: 1.65; color: #A69D91;
+  }
+  .fc-orig ruby rt { font-size: 8.5px; color: #D9A773; }
+  .fc-actions {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+    padding-top: 8px; border-top: 1px solid rgba(244, 239, 230, 0.08);
+  }
+  .fc-btn {
+    height: 30px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center; gap: 4px;
+    font-size: 11px; font-weight: 600; color: #D6CEC3;
+    background: rgba(244, 239, 230, 0.06);
+    white-space: nowrap;
+  }
+  .fc-btn.hi { background: #EFE9DE; color: #161412; }
+
+  .img-card {
+    height: 100px; border-radius: 10px; margin-top: 6px;
+    background: linear-gradient(135deg, #2D2620, #43372C);
+    padding: 12px; color: #F5E9D6;
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .img-card .menu-t { font-size: 12.5px; font-weight: 700; letter-spacing: 0.06em; }
+  .img-card .menu-row { display: flex; justify-content: space-between; font-size: 11.5px; opacity: 0.9; }
+
+  .home-ind {
+    height: 22px; display: flex; align-items: center; justify-content: center;
+    background: #F7F4EF;
+  }
+  .home-ind span { width: 120px; height: 4px; border-radius: 999px; background: rgba(32, 30, 28, 0.20); }
+</style>
+</head>
+<body>
+<div class="bg-app">
+  <div class="sysbar">
+    <span>03:42</span>
+    <span>5G · 88%</span>
+  </div>
+  <div class="app-nav">
+    <div>
+      <div class="app-title">下北沢 焙煎所・お知らせ</div>
+      <div class="app-sub">もみの木珈琲店</div>
+    </div>
+    <anjian-icon name="bookmark" size="18"></anjian-icon>
+  </div>
+
+  <div class="feed">
+    <div class="post">
+      <div class="post-h">
+        <div class="p-ava">案</div>
+        <div>
+          <div class="p-name">年末年始の営業と予約について</div>
+          <div class="p-time">12分前</div>
+        </div>
+      </div>
+      <div class="snap-target">
+        <span class="snap-tag">已选中段落</span>
+        <p class="p-txt">
+          12月28日（月）より完全予約制となります。当日キャンセルはキャンセル料（お一人様1,500円）を頂戴いたしますので、変更は前日18時までにご連絡ください。
+        </p>
+        <div class="crosshair">
+          <anjian-icon name="scan" size="16"></anjian-icon>
+        </div>
+      </div>
+    </div>
+
+    <!-- Clean Floating Translation Card directly below selection -->
+    <div class="float-card">
+      <div class="fc-head">
+        <span class="fc-badge">日 → 中 · AI 译文</span>
+        <span class="fc-close"><anjian-icon name="x" size="12"></anjian-icon></span>
+      </div>
+      <div class="fc-zh">
+        自 12 月 28 日（周一）起改为<b>完全预约制</b>。当天取消需收取 <b>1,500 日元/人</b>取消费，改期请在<b>前一天 18:00 前</b>联系。
+      </div>
+      <div class="fc-orig">
+        <ruby>完全予約制<rt>かんぜんよやくせい</rt></ruby>となります。<ruby>当日<rt>とうじつ</rt></ruby>キャンセルは<ruby>頂戴<rt>ちょうだい</rt></ruby>いたします...
+      </div>
+      <div class="fc-actions">
+        <span class="fc-btn">复制</span>
+        <span class="fc-btn">取字</span>
+        <span class="fc-btn">钉住</span>
+        <span class="fc-btn hi">精读</span>
+      </div>
+    </div>
+
+    <div class="post" style="opacity:0.75;">
+      <div class="post-h">
+        <div class="p-ava">写</div>
+        <div>
+          <div class="p-name">冬季限定メニュー</div>
+          <div class="p-time">昨天 18:10</div>
+        </div>
+      </div>
+      <div class="img-card">
+        <div class="menu-t">季節のデザート</div>
+        <div class="menu-row"><span>焼きりんごタルト</span><span>¥880</span></div>
+        <div class="menu-row"><span>ほうじ茶バスクチーズケーキ</span><span>¥760</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="home-ind"><span></span></div>
+</div>
+</body>
+</html>
