@@ -82,6 +82,7 @@ import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.core.translate.OfflinePackStatus
 import dev.yorozuya.app.ui.components.ProviderModelPickerDialog
 import dev.yorozuya.app.ui.components.YorozuyaCard
+import dev.yorozuya.app.ui.components.YorozuyaChoiceChip
 import dev.yorozuya.app.ui.components.YorozuyaDialog
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaGhostIconButton
@@ -637,6 +638,181 @@ private fun LensSettingsBlocks(
                     }
                 }
             }
+        }
+    }
+
+    // 1.5 识图精度与精读提示词
+    var showDeepReadPromptDialog by remember { mutableStateOf(false) }
+    var promptDraft by remember(config.deepReadSystemPrompt) {
+        mutableStateOf(
+            config.deepReadSystemPrompt.ifBlank { ScreenTranslationEngine.DEFAULT_DEEP_READ_SYSTEM_PROMPT },
+        )
+    }
+
+    YorozuyaSectionLabel("识图与精读")
+    YorozuyaCard(padding = 14.dp) {
+        val ocrModes = LensOcrQualityMode.entries
+        Text(
+            text = "识图速度与精度",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        YorozuyaSegmentedBar(
+            options = ocrModes.map { it.label },
+            selectedIndex = ocrModes.indexOf(config.ocrQualityMode).coerceAtLeast(0),
+            onSelect = { idx -> onUpdateConfig { it.copy(ocrQualityMode = ocrModes[idx]) } },
+        )
+        Text(
+            text = when (config.ocrQualityMode) {
+                LensOcrQualityMode.FAST -> "本地快速出字，省电低延迟"
+                LensOcrQualityMode.ENHANCED -> "小字浊点锐化 + 竖排重排 + 低信心二路精校"
+                LensOcrQualityMode.VISUAL -> "图片区域直接交由视觉模型直译，断网自动回退离线"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        if (config.ocrQualityMode != LensOcrQualityMode.VISUAL) {
+            HorizontalDivider(color = extColors.hairline)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "把握低时自动看图直译",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    )
+                    Text(
+                        text = "花体或模糊字自动改用视觉直译",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                YorozuyaSwitch(
+                    checked = config.autoVisualOnLowConfidence,
+                    onCheckedChange = { enabled ->
+                        onUpdateConfig { it.copy(autoVisualOnLowConfidence = enabled) }
+                    },
+                )
+            }
+        }
+
+        HorizontalDivider(color = extColors.hairline)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "译卡标注来源",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                )
+                Text(
+                    text = "区分「原字 / 识图 / 看图」",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            YorozuyaSwitch(
+                checked = config.showSourceTrustBadge,
+                onCheckedChange = { enabled ->
+                    onUpdateConfig { it.copy(showSourceTrustBadge = enabled) }
+                },
+            )
+        }
+
+        HorizontalDivider(color = extColors.hairline)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "精读 / 看图提示词",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                )
+                Text(
+                    text = if (config.deepReadSystemPrompt.isBlank()) "当前：默认" else "当前：已自定义",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (config.deepReadSystemPrompt.isBlank()) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        extColors.brandWarm
+                    },
+                )
+            }
+            YorozuyaGhostButton(
+                text = "自定义",
+                height = 30.dp,
+                onClick = {
+                    promptDraft = config.deepReadSystemPrompt.ifBlank {
+                        ScreenTranslationEngine.DEFAULT_DEEP_READ_SYSTEM_PROMPT
+                    }
+                    showDeepReadPromptDialog = true
+                },
+            )
+        }
+    }
+
+    if (showDeepReadPromptDialog) {
+        YorozuyaDialog(
+            title = "精读 / 看图提示词",
+            onDismissRequest = { showDeepReadPromptDialog = false },
+            scrollableBody = true,
+            actions = {
+                YorozuyaGhostButton(
+                    text = "恢复默认",
+                    height = 36.dp,
+                    onClick = {
+                        promptDraft = ScreenTranslationEngine.DEFAULT_DEEP_READ_SYSTEM_PROMPT
+                        onUpdateConfig { it.copy(deepReadSystemPrompt = "") }
+                        showDeepReadPromptDialog = false
+                    },
+                )
+                Spacer(Modifier.weight(1f))
+                YorozuyaIvoryButton(
+                    text = "保存",
+                    height = 36.dp,
+                    onClick = {
+                        val cleaned = promptDraft.trim()
+                        val toStore = if (cleaned == ScreenTranslationEngine.DEFAULT_DEEP_READ_SYSTEM_PROMPT.trim()) {
+                            ""
+                        } else {
+                            cleaned
+                        }
+                        onUpdateConfig { it.copy(deepReadSystemPrompt = toStore) }
+                        showDeepReadPromptDialog = false
+                    },
+                )
+            },
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ScreenTranslationEngine.DEEP_READ_PROMPT_PRESETS.forEach { (presetLabel, presetBody) ->
+                    YorozuyaChoiceChip(
+                        label = presetLabel,
+                        selected = promptDraft.trim() == presetBody.trim(),
+                        onClick = { promptDraft = presetBody },
+                    )
+                }
+            }
+            YorozuyaTextField(
+                value = promptDraft,
+                onValueChange = { promptDraft = it },
+                placeholder = "输入你希望视觉模型遵循的翻译或精读规则",
+                singleLine = false,
+                minHeight = 136.dp,
+            )
         }
     }
 

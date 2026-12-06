@@ -41,6 +41,15 @@ enum class LensTranslationMode(val label: String, val shortLabel: String, val su
     ),
 }
 
+/**
+ * 屏幕识图的速度/精度档位（面向无法直接读取原生文字的图片/漫画/游戏区域）。
+ */
+enum class LensOcrQualityMode(val label: String, val shortLabel: String) {
+    FAST("快速", "快速"),
+    ENHANCED("增强", "增强"),
+    VISUAL("看图直译", "看图"),
+}
+
 enum class LensQuickAction(val label: String) {
     RADIAL_MENU("展开轮盘"),
     FULL_SCREEN_TRANSLATE("全屏双语"),
@@ -87,6 +96,10 @@ enum class LensResultStyle(val label: String, val shortLabel: String) {
 data class ScreenLensConfig(
     val capturePreference: CapturePreference = CapturePreference.AUTO_HYBRID,
     val translationMode: LensTranslationMode = LensTranslationMode.LOCAL_FIRST_THEN_AI,
+    val ocrQualityMode: LensOcrQualityMode = LensOcrQualityMode.ENHANCED,
+    val autoVisualOnLowConfidence: Boolean = true,
+    val showSourceTrustBadge: Boolean = true,
+    val deepReadSystemPrompt: String = "",
     val readingMode: LensReadingMode = LensReadingMode.NORMAL,
     val resultStyle: LensResultStyle = LensResultStyle.IN_PLACE,
     val sourceLanguage: String = "auto",
@@ -116,6 +129,10 @@ class ScreenLensPreferencesRepository(private val context: Context) {
     private object Keys {
         val CAPTURE_PREF = stringPreferencesKey("capture_preference")
         val TRANS_MODE = stringPreferencesKey("translation_mode")
+        val OCR_QUALITY = stringPreferencesKey("ocr_quality_mode")
+        val AUTO_VISUAL_LOW_CONF = booleanPreferencesKey("auto_visual_low_conf")
+        val SHOW_TRUST_BADGE = booleanPreferencesKey("show_source_trust_badge")
+        val DEEP_READ_PROMPT = stringPreferencesKey("deep_read_system_prompt")
         val READING_MODE = stringPreferencesKey("reading_mode")
         val RESULT_STYLE = stringPreferencesKey("result_style")
         val SOURCE_LANG = stringPreferencesKey("source_lang")
@@ -147,12 +164,18 @@ class ScreenLensPreferencesRepository(private val context: Context) {
         }.getOrDefault(LensTranslationMode.LOCAL_FIRST_THEN_AI)
     }
 
-    val configFlow: Flow<ScreenLensConfig> = context.screenLensDataStore.data.map { p ->
+    private fun mapPreferences(p: androidx.datastore.preferences.core.Preferences): ScreenLensConfig =
         ScreenLensConfig(
             capturePreference = runCatching {
                 CapturePreference.valueOf(p[Keys.CAPTURE_PREF] ?: CapturePreference.AUTO_HYBRID.name)
             }.getOrDefault(CapturePreference.AUTO_HYBRID),
             translationMode = parseMode(p[Keys.TRANS_MODE]),
+            ocrQualityMode = runCatching {
+                LensOcrQualityMode.valueOf(p[Keys.OCR_QUALITY] ?: LensOcrQualityMode.ENHANCED.name)
+            }.getOrDefault(LensOcrQualityMode.ENHANCED),
+            autoVisualOnLowConfidence = p[Keys.AUTO_VISUAL_LOW_CONF] ?: true,
+            showSourceTrustBadge = p[Keys.SHOW_TRUST_BADGE] ?: true,
+            deepReadSystemPrompt = p[Keys.DEEP_READ_PROMPT].orEmpty(),
             readingMode = runCatching {
                 LensReadingMode.valueOf(p[Keys.READING_MODE] ?: LensReadingMode.NORMAL.name)
             }.getOrDefault(LensReadingMode.NORMAL),
@@ -192,51 +215,19 @@ class ScreenLensPreferencesRepository(private val context: Context) {
                 LensQuickAction.valueOf(p[Keys.LONG_PRESS_ACTION] ?: LensQuickAction.FREEZE_CROP.name)
             }.getOrDefault(LensQuickAction.FREEZE_CROP),
         )
-    }
+
+    val configFlow: Flow<ScreenLensConfig> = context.screenLensDataStore.data.map(::mapPreferences)
 
     suspend fun update(transform: (ScreenLensConfig) -> ScreenLensConfig) {
         context.screenLensDataStore.edit { p ->
-            val current = ScreenLensConfig(
-                capturePreference = runCatching {
-                    CapturePreference.valueOf(p[Keys.CAPTURE_PREF] ?: CapturePreference.AUTO_HYBRID.name)
-                }.getOrDefault(CapturePreference.AUTO_HYBRID),
-                translationMode = parseMode(p[Keys.TRANS_MODE]),
-                sourceLanguage = p[Keys.SOURCE_LANG] ?: "auto",
-                targetLanguage = p[Keys.TARGET_LANG] ?: "zh-Hans",
-                providerIdOverride = p[Keys.PROVIDER_ID].orEmpty(),
-                fastModelOverride = p[Keys.FAST_MODEL].orEmpty(),
-                edgeAutoHide = p[Keys.EDGE_AUTO_HIDE] ?: true,
-                autoHideDelaySeconds = (p[Keys.AUTO_HIDE_DELAY_SEC] ?: 2).coerceIn(1, 5),
-                dockOpacity = runCatching {
-                    LensDockOpacity.valueOf(p[Keys.DOCK_OPACITY] ?: LensDockOpacity.MEDIUM.name)
-                }.getOrDefault(LensDockOpacity.MEDIUM),
-                hapticFeedback = p[Keys.HAPTIC] ?: true,
-                resultFontSize = runCatching {
-                    LensFontSize.valueOf(p[Keys.RESULT_FONT_SIZE] ?: LensFontSize.MEDIUM.name)
-                }.getOrDefault(LensFontSize.MEDIUM),
-                cardOpacity = runCatching {
-                    LensCardOpacity.valueOf(p[Keys.CARD_OPACITY] ?: LensCardOpacity.FROSTED.name)
-                }.getOrDefault(LensCardOpacity.FROSTED),
-                expandOriginalByDefault = p[Keys.EXPAND_ORIG] ?: false,
-                showFuriganaHint = p[Keys.SHOW_FURIGANA] ?: true,
-                avoidFoldHinge = p[Keys.AVOID_HINGE] ?: true,
-                hideOnSensitiveApps = p[Keys.HIDE_SENSITIVE] ?: true,
-                dockOnRight = p[Keys.DOCK_ON_RIGHT] ?: true,
-                dockYFractionOuter = p[Keys.DOCK_Y_OUTER] ?: 0.42f,
-                dockYFractionInner = p[Keys.DOCK_Y_INNER] ?: 0.46f,
-                tapAction = runCatching {
-                    LensQuickAction.valueOf(p[Keys.TAP_ACTION] ?: LensQuickAction.RADIAL_MENU.name)
-                }.getOrDefault(LensQuickAction.RADIAL_MENU),
-                doubleTapAction = runCatching {
-                    LensQuickAction.valueOf(p[Keys.DOUBLE_TAP_ACTION] ?: LensQuickAction.FULL_SCREEN_TRANSLATE.name)
-                }.getOrDefault(LensQuickAction.FULL_SCREEN_TRANSLATE),
-                longPressAction = runCatching {
-                    LensQuickAction.valueOf(p[Keys.LONG_PRESS_ACTION] ?: LensQuickAction.FREEZE_CROP.name)
-                }.getOrDefault(LensQuickAction.FREEZE_CROP),
-            )
+            val current = mapPreferences(p)
             val next = transform(current)
             p[Keys.CAPTURE_PREF] = next.capturePreference.name
             p[Keys.TRANS_MODE] = next.translationMode.name
+            p[Keys.OCR_QUALITY] = next.ocrQualityMode.name
+            p[Keys.AUTO_VISUAL_LOW_CONF] = next.autoVisualOnLowConfidence
+            p[Keys.SHOW_TRUST_BADGE] = next.showSourceTrustBadge
+            p[Keys.DEEP_READ_PROMPT] = next.deepReadSystemPrompt.trim()
             p[Keys.READING_MODE] = next.readingMode.name
             p[Keys.RESULT_STYLE] = next.resultStyle.name
             p[Keys.SOURCE_LANG] = next.sourceLanguage
@@ -259,6 +250,18 @@ class ScreenLensPreferencesRepository(private val context: Context) {
             p[Keys.TAP_ACTION] = next.tapAction.name
             p[Keys.DOUBLE_TAP_ACTION] = next.doubleTapAction.name
             p[Keys.LONG_PRESS_ACTION] = next.longPressAction.name
+        }
+    }
+
+    suspend fun saveDockPosition(isInnerScreen: Boolean, dockOnRight: Boolean, yFraction: Float) {
+        context.screenLensDataStore.edit { p ->
+            p[Keys.DOCK_ON_RIGHT] = dockOnRight
+            val clamped = yFraction.coerceIn(0.10f, 0.88f)
+            if (isInnerScreen) {
+                p[Keys.DOCK_Y_INNER] = clamped
+            } else {
+                p[Keys.DOCK_Y_OUTER] = clamped
+            }
         }
     }
 
