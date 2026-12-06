@@ -149,6 +149,7 @@ import dev.yorozuya.app.ui.components.YorozuyaDialog
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaGhostIconButton
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
+import dev.yorozuya.app.ui.components.YorozuyaKeepAliveTabHost
 import dev.yorozuya.app.ui.components.YorozuyaLabeledField
 import dev.yorozuya.app.ui.components.YorozuyaMotion
 import dev.yorozuya.app.ui.components.YorozuyaPillTabs
@@ -157,6 +158,8 @@ import dev.yorozuya.app.ui.components.yorozuyaClickable
 import dev.yorozuya.app.ui.components.yorozuyaPressScale
 import dev.yorozuya.app.ui.detail.RecordDetailPane
 import dev.yorozuya.app.ui.settings.SettingsScreen
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 enum class ActiveSection(val label: String) {
@@ -193,13 +196,18 @@ fun YorozuyaApp(
     val providers by container.repository.observeProviders().collectAsState(initial = emptyList())
     val presets by container.repository.observePromptPresets().collectAsState(initial = container.repository.getBuiltinPresets())
     val requestLogs by container.repository.observeRequestLogs().collectAsState(initial = emptyList())
-    val recState by AudioRecordingService.state.collectAsState()
-    val lensRuntime by ScreenLensRuntime.state.collectAsState()
+    // 仅订阅录音阶段与悬浮球显隐布尔值，彻底阻断录音期间 250ms 音量跳动引发的全 App 根树高频重组
+    val recPhase by remember {
+        AudioRecordingService.state.map { it.phase }.distinctUntilChanged()
+    }.collectAsState(initial = RecordingPhase.IDLE)
+    val lensFloatingVisible by remember {
+        ScreenLensRuntime.state.map { it.floatingVisible }.distinctUntilChanged()
+    }.collectAsState(initial = false)
     val pocketConfig by container.pocketToolConfigStore.configFlow.collectAsState(initial = PocketToolsConfig())
     val posture = rememberFoldablePosture()
     val scope = rememberCoroutineScope()
 
-    var activeSection by rememberSaveable { mutableStateOf(ActiveSection.RECORDS) }
+    val activeSectionState = rememberSaveable { mutableStateOf(ActiveSection.RECORDS) }
     val sectionBackStack = remember { mutableStateListOf<ActiveSection>() }
     var showScreenLensHub by rememberSaveable { mutableStateOf(false) }
     var pendingVisionPresetId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -211,7 +219,8 @@ fun YorozuyaApp(
     var sidebarExpanded by rememberSaveable { mutableStateOf(true) }
 
     val navigateToSection: (ActiveSection, Boolean) -> Unit = { target, clearRecordOnSameTab ->
-        if (target == activeSection) {
+        val cur = activeSectionState.value
+        if (target == cur) {
             if (clearRecordOnSameTab && target == ActiveSection.RECORDS) {
                 selectedRecordId = null
             }
@@ -223,11 +232,11 @@ fun YorozuyaApp(
                 sectionBackStack.clear()
             } else {
                 sectionBackStack.removeAll { it == target }
-                if (sectionBackStack.lastOrNull() != activeSection) {
-                    sectionBackStack.add(activeSection)
+                if (sectionBackStack.lastOrNull() != cur) {
+                    sectionBackStack.add(cur)
                 }
             }
-            activeSection = target
+            activeSectionState.value = target
         }
     }
 
@@ -236,7 +245,7 @@ fun YorozuyaApp(
         navigateToSection(ActiveSection.RECORDS, false)
     }
 
-    val isRecordingNow = recState.phase == RecordingPhase.RECORDING || recState.phase == RecordingPhase.PAUSED
+    val isRecordingNow = recPhase == RecordingPhase.RECORDING || recPhase == RecordingPhase.PAUSED
 
     LaunchedEffect(Unit) {
         container.cloudSessionManager.syncNow(silent = true)
@@ -275,8 +284,8 @@ fun YorozuyaApp(
     }
 
     // 若上次进程异常退出导致记录停留在「录音中」，启动时自动恢复为待解读/错误状态
-    LaunchedEffect(records.size, recState.phase) {
-        if (recState.phase == RecordingPhase.IDLE) {
+    LaunchedEffect(records.size, recPhase) {
+        if (recPhase == RecordingPhase.IDLE) {
             records.filter { it.status == RecordStatus.RECORDING }.forEach { stale ->
                 val targetStatus = if (stale.mediaItems.isNotEmpty()) RecordStatus.PENDING else RecordStatus.ERROR
                 container.repository.updateRecordStatus(stale.id, targetStatus)
@@ -726,7 +735,7 @@ fun YorozuyaApp(
                         modelCatalog = container.providerModelCatalog,
                         imagePreprocessor = container.imagePreprocessor,
                         hasAiProvider = providers.isNotEmpty(),
-                        screenLensActive = lensRuntime.floatingVisible,
+                        screenLensActive = lensFloatingVisible,
                         initialToolId = pendingPocketToolId,
                         resetToolSignal = toolsTabResetSignal,
                         onConsumeInitialTool = { pendingPocketToolId = null },
@@ -741,33 +750,27 @@ fun YorozuyaApp(
                     )
                 }
 
-                // 全局返回优先级（内层组件如批量多选、屏幕翻译二级页优先拦截，其次详情页 -> 清空搜索 -> 上一个页面）
-                val canReturnFromCompactDetail = layoutMode == FoldableLayoutMode.COMPACT &&
-                    activeSection == ActiveSection.RECORDS &&
-                    selectedRecordId != null
-                val canClearSearchOnBack = activeSection == ActiveSection.RECORDS &&
-                    !canReturnFromCompactDetail &&
-                    searchQuery.isNotBlank()
-                val canPopSectionOnBack = activeSection != ActiveSection.RECORDS
-                BackHandler(
-                    enabled = !showScreenLensHub && (canReturnFromCompactDetail || canClearSearchOnBack || canPopSectionOnBack),
-                ) {
-                    when {
-                        canReturnFromCompactDetail -> selectedRecordId = null
-                        canClearSearchOnBack -> searchQuery = ""
-                        canPopSectionOnBack -> {
-                            val previous = sectionBackStack.removeLastOrNull() ?: ActiveSection.RECORDS
-                            activeSection = previous
-                        }
-                    }
-                }
+                // 全局返回优先级（内层组件优先拦截；通过独立子 Composable 读取 activeSectionState，避免顶层重组）
+                GlobalSectionBackHandler(
+                    layoutMode = layoutMode,
+                    showScreenLensHub = showScreenLensHub,
+                    activeSectionProvider = { activeSectionState.value },
+                    selectedRecordId = selectedRecordId,
+                    searchQuery = searchQuery,
+                    onClearSelectedRecord = { selectedRecordId = null },
+                    onClearSearch = { searchQuery = "" },
+                    onPopSection = {
+                        val previous = sectionBackStack.removeLastOrNull() ?: ActiveSection.RECORDS
+                        activeSectionState.value = previous
+                    },
+                )
 
                 when (layoutMode) {
                     FoldableLayoutMode.COMPACT -> {
                         Column(modifier = Modifier.fillMaxSize()) {
                             Box(modifier = Modifier.weight(1f)) {
                                 CompactShellBody(
-                                    activeSection = activeSection,
+                                    activeSectionProvider = { activeSectionState.value },
                                     selectedRecord = if (selectedRecordId != null) selectedRecord else null,
                                     records = filteredRecords,
                                     allRecords = records,
@@ -783,7 +786,7 @@ fun YorozuyaApp(
                                     onQuickJumpVision = quickJumpVisionPreset,
                                     onQuickJumpAudio = quickJumpAudio,
                                     onOpenScreenLens = openScreenLens,
-                                    screenLensActive = lensRuntime.floatingVisible,
+                                    screenLensActive = lensFloatingVisible,
                                     pocketConfig = pocketConfig,
                                     onOpenPocketTool = openPocketTool,
                                     onOpenToolsTab = openToolsTab,
@@ -797,7 +800,7 @@ fun YorozuyaApp(
                             }
                             HorizontalDivider(color = extColors.hairline)
                             YorozuyaBottomNavBar(
-                                activeSection = activeSection,
+                                activeSectionProvider = { activeSectionState.value },
                                 isRecordingNow = isRecordingNow,
                                 onSelect = {
                                     if (it != ActiveSection.RECORDS) selectedRecordId = null
@@ -808,83 +811,79 @@ fun YorozuyaApp(
                     }
 
                     FoldableLayoutMode.MEDIUM -> {
-                        val showRecordSidebar = sidebarExpanded && activeSection == ActiveSection.RECORDS
+                        val expandSidebarButton: (@Composable () -> Unit)? = if (!sidebarExpanded) {
+                            {
+                                SidebarExpandButton(
+                                    count = filteredRecords.size,
+                                    onClick = { sidebarExpanded = true },
+                                )
+                            }
+                        } else {
+                            null
+                        }
                         Column(modifier = Modifier.fillMaxSize()) {
-                            Row(modifier = Modifier.weight(1f)) {
-                                AnimatedVisibility(
-                                    visible = showRecordSidebar,
-                                    enter = expandHorizontally(animationSpec = tween(200, easing = FastOutSlowInEasing)) +
-                                        fadeIn(animationSpec = tween(170)),
-                                    exit = shrinkHorizontally(animationSpec = tween(170, easing = FastOutSlowInEasing)) +
-                                        fadeOut(animationSpec = tween(120)),
-                                ) {
-                                    Row(modifier = Modifier.fillMaxHeight()) {
-                                        RecordListPane(
-                                            records = filteredRecords,
-                                            allRecords = records,
-                                            selectedRecordId = selectedRecord?.id,
-                                            searchQuery = searchQuery,
-                                            recordFilter = recordFilter,
-                                            providerCount = providers.size,
-                                            onSearchChange = { searchQuery = it },
-                                            onFilterChange = { recordFilter = it },
-                                            onSelectRecord = { openRecord(it.id) },
-                                            onBatchDeleteRecords = batchDeleteRecords,
-                                            onAutoRenameRecord = autoRenameRecord,
-                                            onManualRenameRecord = manualRenameRecord,
-                                            onQuickJumpVision = quickJumpVisionPreset,
-                                            onQuickJumpAudio = quickJumpAudio,
-                                            onOpenScreenLens = openScreenLens,
-                                            screenLensActive = lensRuntime.floatingVisible,
-                                            pocketConfig = pocketConfig,
-                                            onOpenPocketTool = openPocketTool,
-                                            onOpenToolsTab = openToolsTab,
-                                            onCollapseSidebar = { sidebarExpanded = false },
-                                            modifier = Modifier
-                                                .width(268.dp)
-                                                .fillMaxHeight(),
-                                        )
-                                        VerticalDivider(color = extColors.hairline)
-                                    }
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(),
-                                ) {
-                                    val expandSidebarButton: (@Composable () -> Unit)? = if (activeSection == ActiveSection.RECORDS && !sidebarExpanded) {
-                                        {
-                                            SidebarExpandButton(
-                                                count = filteredRecords.size,
-                                                onClick = { sidebarExpanded = true },
-                                            )
+                            YorozuyaKeepAliveTabHost(
+                                activeTabProvider = { activeSectionState.value },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                            ) { section ->
+                                when (section) {
+                                    ActiveSection.RECORDS -> {
+                                        Row(modifier = Modifier.fillMaxSize()) {
+                                            if (sidebarExpanded) {
+                                                RecordListPane(
+                                                    records = filteredRecords,
+                                                    allRecords = records,
+                                                    selectedRecordId = selectedRecord?.id,
+                                                    searchQuery = searchQuery,
+                                                    recordFilter = recordFilter,
+                                                    providerCount = providers.size,
+                                                    onSearchChange = { searchQuery = it },
+                                                    onFilterChange = { recordFilter = it },
+                                                    onSelectRecord = { openRecord(it.id) },
+                                                    onBatchDeleteRecords = batchDeleteRecords,
+                                                    onAutoRenameRecord = autoRenameRecord,
+                                                    onManualRenameRecord = manualRenameRecord,
+                                                    onQuickJumpVision = quickJumpVisionPreset,
+                                                    onQuickJumpAudio = quickJumpAudio,
+                                                    onOpenScreenLens = openScreenLens,
+                                                    screenLensActive = lensFloatingVisible,
+                                                    pocketConfig = pocketConfig,
+                                                    onOpenPocketTool = openPocketTool,
+                                                    onOpenToolsTab = openToolsTab,
+                                                    onCollapseSidebar = { sidebarExpanded = false },
+                                                    modifier = Modifier
+                                                        .width(268.dp)
+                                                        .fillMaxHeight(),
+                                                )
+                                                VerticalDivider(color = extColors.hairline)
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight(),
+                                            ) {
+                                                RecordDetailOrWelcome(
+                                                    selectedRecord = selectedRecord,
+                                                    isTabletop = posture.isTabletop,
+                                                    expandSidebarButton = expandSidebarButton,
+                                                    detailContent = { rec -> detailContent(rec, false, expandSidebarButton) },
+                                                    onOpenVision = { navigateToSection(ActiveSection.VISION, false) },
+                                                    onOpenAudio = { navigateToSection(ActiveSection.AUDIO, false) },
+                                                )
+                                            }
                                         }
-                                    } else {
-                                        null
                                     }
-
-                                    RightWorkspaceContent(
-                                        activeSection = activeSection,
-                                        selectedRecord = selectedRecord,
-                                        findRecordById = { id ->
-                                            if (id == null) null else records.firstOrNull { it.id == id }
-                                        },
-                                        isTabletop = posture.isTabletop,
-                                        expandSidebarButton = expandSidebarButton,
-                                        visionContent = visionContent,
-                                        audioContent = audioContent,
-                                        toolsContent = toolsContent,
-                                        settingsContent = settingsContent,
-                                        detailContent = { rec -> detailContent(rec, false, expandSidebarButton) },
-                                        onOpenVision = { navigateToSection(ActiveSection.VISION, false) },
-                                        onOpenAudio = { navigateToSection(ActiveSection.AUDIO, false) },
-                                    )
+                                    ActiveSection.VISION -> visionContent()
+                                    ActiveSection.AUDIO -> audioContent()
+                                    ActiveSection.TOOLS -> toolsContent()
+                                    ActiveSection.SETTINGS -> settingsContent()
                                 }
                             }
                             HorizontalDivider(color = extColors.hairline)
                             YorozuyaBottomNavBar(
-                                activeSection = activeSection,
+                                activeSectionProvider = { activeSectionState.value },
                                 isRecordingNow = isRecordingNow,
                                 onSelect = { navigateToSection(it, true) },
                             )
@@ -892,76 +891,74 @@ fun YorozuyaApp(
                     }
 
                     FoldableLayoutMode.EXPANDED -> {
-                        val showRecordSidebar = sidebarExpanded && activeSection == ActiveSection.RECORDS
                         Row(modifier = Modifier.fillMaxSize()) {
                             YorozuyaSideNavRail(
-                                activeSection = activeSection,
+                                activeSectionProvider = { activeSectionState.value },
                                 isRecordingNow = isRecordingNow,
-                                showSidebarToggle = activeSection == ActiveSection.RECORDS,
                                 sidebarExpanded = sidebarExpanded,
                                 onToggleSidebar = { sidebarExpanded = !sidebarExpanded },
                                 onSelect = { navigateToSection(it, true) },
                             )
                             VerticalDivider(color = extColors.hairline)
 
-                            AnimatedVisibility(
-                                visible = showRecordSidebar,
-                                enter = expandHorizontally(animationSpec = tween(200, easing = FastOutSlowInEasing)) +
-                                    fadeIn(animationSpec = tween(170)),
-                                exit = shrinkHorizontally(animationSpec = tween(170, easing = FastOutSlowInEasing)) +
-                                    fadeOut(animationSpec = tween(120)),
-                            ) {
-                                Row(modifier = Modifier.fillMaxHeight()) {
-                                    RecordListPane(
-                                        records = filteredRecords,
-                                        allRecords = records,
-                                        selectedRecordId = selectedRecord?.id,
-                                        searchQuery = searchQuery,
-                                        recordFilter = recordFilter,
-                                        providerCount = providers.size,
-                                        onSearchChange = { searchQuery = it },
-                                        onFilterChange = { recordFilter = it },
-                                        onSelectRecord = { openRecord(it.id) },
-                                        onBatchDeleteRecords = batchDeleteRecords,
-                                        onAutoRenameRecord = autoRenameRecord,
-                                        onManualRenameRecord = manualRenameRecord,
-                                        onQuickJumpVision = quickJumpVisionPreset,
-                                        onQuickJumpAudio = quickJumpAudio,
-                                        onOpenScreenLens = openScreenLens,
-                                        screenLensActive = lensRuntime.floatingVisible,
-                                        pocketConfig = pocketConfig,
-                                        onOpenPocketTool = openPocketTool,
-                                        onOpenToolsTab = openToolsTab,
-                                        onCollapseSidebar = { sidebarExpanded = false },
-                                        modifier = Modifier
-                                            .width(268.dp)
-                                            .fillMaxHeight(),
-                                    )
-                                    VerticalDivider(color = extColors.hairline)
-                                }
-                            }
-
-                            Box(
+                            YorozuyaKeepAliveTabHost(
+                                activeTabProvider = { activeSectionState.value },
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight(),
-                            ) {
-                                RightWorkspaceContent(
-                                    activeSection = activeSection,
-                                    selectedRecord = selectedRecord,
-                                    findRecordById = { id ->
-                                        if (id == null) null else records.firstOrNull { it.id == id }
-                                    },
-                                    isTabletop = posture.isTabletop,
-                                    expandSidebarButton = null,
-                                    visionContent = visionContent,
-                                    audioContent = audioContent,
-                                    toolsContent = toolsContent,
-                                    settingsContent = settingsContent,
-                                    detailContent = { rec -> detailContent(rec, true, null) },
-                                    onOpenVision = { navigateToSection(ActiveSection.VISION, false) },
-                                    onOpenAudio = { navigateToSection(ActiveSection.AUDIO, false) },
-                                )
+                            ) { section ->
+                                when (section) {
+                                    ActiveSection.RECORDS -> {
+                                        Row(modifier = Modifier.fillMaxSize()) {
+                                            if (sidebarExpanded) {
+                                                RecordListPane(
+                                                    records = filteredRecords,
+                                                    allRecords = records,
+                                                    selectedRecordId = selectedRecord?.id,
+                                                    searchQuery = searchQuery,
+                                                    recordFilter = recordFilter,
+                                                    providerCount = providers.size,
+                                                    onSearchChange = { searchQuery = it },
+                                                    onFilterChange = { recordFilter = it },
+                                                    onSelectRecord = { openRecord(it.id) },
+                                                    onBatchDeleteRecords = batchDeleteRecords,
+                                                    onAutoRenameRecord = autoRenameRecord,
+                                                    onManualRenameRecord = manualRenameRecord,
+                                                    onQuickJumpVision = quickJumpVisionPreset,
+                                                    onQuickJumpAudio = quickJumpAudio,
+                                                    onOpenScreenLens = openScreenLens,
+                                                    screenLensActive = lensFloatingVisible,
+                                                    pocketConfig = pocketConfig,
+                                                    onOpenPocketTool = openPocketTool,
+                                                    onOpenToolsTab = openToolsTab,
+                                                    onCollapseSidebar = { sidebarExpanded = false },
+                                                    modifier = Modifier
+                                                        .width(268.dp)
+                                                        .fillMaxHeight(),
+                                                )
+                                                VerticalDivider(color = extColors.hairline)
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight(),
+                                            ) {
+                                                RecordDetailOrWelcome(
+                                                    selectedRecord = selectedRecord,
+                                                    isTabletop = posture.isTabletop,
+                                                    expandSidebarButton = null,
+                                                    detailContent = { rec -> detailContent(rec, true, null) },
+                                                    onOpenVision = { navigateToSection(ActiveSection.VISION, false) },
+                                                    onOpenAudio = { navigateToSection(ActiveSection.AUDIO, false) },
+                                                )
+                                            }
+                                        }
+                                    }
+                                    ActiveSection.VISION -> visionContent()
+                                    ActiveSection.AUDIO -> audioContent()
+                                    ActiveSection.TOOLS -> toolsContent()
+                                    ActiveSection.SETTINGS -> settingsContent()
+                                }
                             }
                         }
                     }
@@ -969,10 +966,8 @@ fun YorozuyaApp(
 
                 AnimatedVisibility(
                     visible = showScreenLensHub,
-                    enter = fadeIn(tween(180)) +
-                        slideInVertically(tween(200, easing = FastOutSlowInEasing)) { it / 18 },
-                    exit = fadeOut(tween(140)) +
-                        slideOutVertically(tween(150, easing = FastOutSlowInEasing)) { it / 24 },
+                    enter = fadeIn(tween(115, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(tween(85, easing = FastOutSlowInEasing)),
                 ) {
                     BackHandler(enabled = showScreenLensHub) {
                         showScreenLensHub = false
@@ -991,11 +986,42 @@ fun YorozuyaApp(
 }
 
 @Composable
+private fun GlobalSectionBackHandler(
+    layoutMode: FoldableLayoutMode,
+    showScreenLensHub: Boolean,
+    activeSectionProvider: () -> ActiveSection,
+    selectedRecordId: String?,
+    searchQuery: String,
+    onClearSelectedRecord: () -> Unit,
+    onClearSearch: () -> Unit,
+    onPopSection: () -> Unit,
+) {
+    val activeSection = activeSectionProvider()
+    val canReturnFromCompactDetail = layoutMode == FoldableLayoutMode.COMPACT &&
+        activeSection == ActiveSection.RECORDS &&
+        selectedRecordId != null
+    val canClearSearchOnBack = activeSection == ActiveSection.RECORDS &&
+        !canReturnFromCompactDetail &&
+        searchQuery.isNotBlank()
+    val canPopSectionOnBack = activeSection != ActiveSection.RECORDS
+    BackHandler(
+        enabled = !showScreenLensHub && (canReturnFromCompactDetail || canClearSearchOnBack || canPopSectionOnBack),
+    ) {
+        when {
+            canReturnFromCompactDetail -> onClearSelectedRecord()
+            canClearSearchOnBack -> onClearSearch()
+            canPopSectionOnBack -> onPopSection()
+        }
+    }
+}
+
+@Composable
 private fun YorozuyaBottomNavBar(
-    activeSection: ActiveSection,
+    activeSectionProvider: () -> ActiveSection,
     isRecordingNow: Boolean,
     onSelect: (ActiveSection) -> Unit,
 ) {
+    val activeSection = activeSectionProvider()
     val extColors = LocalYorozuyaColors.current
     val haptic = LocalHapticFeedback.current
     val items = listOf(
@@ -1028,8 +1054,8 @@ private fun YorozuyaBottomNavBar(
                 isLiveAudioTab -> extColors.recording
                 else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
             }
-            val pillBg by animateColorAsState(targetValue = targetPillBg, animationSpec = tween(160), label = "bottomNavBg")
-            val contentTint by animateColorAsState(targetValue = targetTint, animationSpec = tween(160), label = "bottomNavTint")
+            val pillBg by animateColorAsState(targetValue = targetPillBg, animationSpec = tween(90), label = "bottomNavBg")
+            val contentTint by animateColorAsState(targetValue = targetTint, animationSpec = tween(90), label = "bottomNavTint")
             val interaction = remember { MutableInteractionSource() }
 
             Column(
@@ -1080,13 +1106,14 @@ private fun YorozuyaBottomNavBar(
 
 @Composable
 private fun YorozuyaSideNavRail(
-    activeSection: ActiveSection,
+    activeSectionProvider: () -> ActiveSection,
     isRecordingNow: Boolean,
-    showSidebarToggle: Boolean,
     sidebarExpanded: Boolean,
     onToggleSidebar: () -> Unit,
     onSelect: (ActiveSection) -> Unit,
 ) {
+    val activeSection = activeSectionProvider()
+    val showSidebarToggle = activeSection == ActiveSection.RECORDS
     val extColors = LocalYorozuyaColors.current
     val topItems = listOf(
         Triple(ActiveSection.RECORDS, "记录", Pair(Icons.Rounded.Bookmarks, Icons.Outlined.Bookmarks)),
@@ -1223,7 +1250,7 @@ private fun SidebarExpandButton(
 
 @Composable
 private fun CompactShellBody(
-    activeSection: ActiveSection,
+    activeSectionProvider: () -> ActiveSection,
     selectedRecord: CaptureRecord?,
     records: List<CaptureRecord>,
     allRecords: List<CaptureRecord>,
@@ -1250,93 +1277,93 @@ private fun CompactShellBody(
     settingsContent: @Composable () -> Unit,
     detailContent: @Composable (CaptureRecord) -> Unit,
 ) {
-    val navKey = Triple(
-        activeSection,
-        activeSection == ActiveSection.RECORDS && selectedRecord != null,
-        selectedRecord?.id,
-    )
-    AnimatedContent(
-        targetState = navKey,
-        transitionSpec = {
-            val enteringDetail = initialState.first == ActiveSection.RECORDS && !initialState.second &&
-                targetState.first == ActiveSection.RECORDS && targetState.second
-            val leavingDetail = initialState.first == ActiveSection.RECORDS && initialState.second &&
-                targetState.first == ActiveSection.RECORDS && !targetState.second
-            when {
-                enteringDetail -> YorozuyaMotion.drillTransition(forward = true)
-                leavingDetail -> YorozuyaMotion.drillTransition(forward = false)
-                else -> YorozuyaMotion.pageTransition()
-            }
-        },
-        label = "compactShellTransition",
-    ) { (section, isDetail, recId) ->
-        val slotRecord = if (isDetail && recId != null) {
-            allRecords.firstOrNull { it.id == recId } ?: selectedRecord
-        } else {
-            null
-        }
-        when {
-            section == ActiveSection.SETTINGS -> settingsContent()
-            section == ActiveSection.VISION -> visionContent()
-            section == ActiveSection.AUDIO -> audioContent()
-            section == ActiveSection.TOOLS -> toolsContent()
-            isDetail && slotRecord != null -> {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 46.dp)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .yorozuyaClickable(pressedScale = 0.96f, haptic = true, onClick = onCloseDetail)
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Outlined.ArrowBack,
-                                contentDescription = "返回",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = "返回列表",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
+    YorozuyaKeepAliveTabHost(
+        activeTabProvider = activeSectionProvider,
+        modifier = Modifier.fillMaxSize(),
+    ) { section ->
+        when (section) {
+            ActiveSection.SETTINGS -> settingsContent()
+            ActiveSection.VISION -> visionContent()
+            ActiveSection.AUDIO -> audioContent()
+            ActiveSection.TOOLS -> toolsContent()
+            ActiveSection.RECORDS -> {
+                val detailKey = selectedRecord?.id
+                AnimatedContent(
+                    targetState = detailKey,
+                    transitionSpec = {
+                        if (initialState == null && targetState != null) {
+                            YorozuyaMotion.drillTransition(forward = true)
+                        } else if (initialState != null && targetState == null) {
+                            YorozuyaMotion.drillTransition(forward = false)
+                        } else {
+                            YorozuyaMotion.pageTransition()
                         }
+                    },
+                    label = "compactRecordsDrill",
+                ) { recId ->
+                    val slotRecord = if (recId != null) {
+                        allRecords.firstOrNull { it.id == recId } ?: selectedRecord
+                    } else {
+                        null
                     }
-                    Box(modifier = Modifier.weight(1f)) { detailContent(slotRecord) }
+                    if (slotRecord != null) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 46.dp)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .yorozuyaClickable(pressedScale = 0.96f, haptic = true, onClick = onCloseDetail)
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Outlined.ArrowBack,
+                                        contentDescription = "返回",
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = "返回列表",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                            Box(modifier = Modifier.weight(1f)) { detailContent(slotRecord) }
+                        }
+                    } else {
+                        RecordListPane(
+                            records = records,
+                            allRecords = allRecords,
+                            selectedRecordId = null,
+                            searchQuery = searchQuery,
+                            recordFilter = recordFilter,
+                            providerCount = providerCount,
+                            onSearchChange = onSearchChange,
+                            onFilterChange = onFilterChange,
+                            onSelectRecord = onSelectRecord,
+                            onBatchDeleteRecords = onBatchDeleteRecords,
+                            onAutoRenameRecord = onAutoRenameRecord,
+                            onManualRenameRecord = onManualRenameRecord,
+                            onQuickJumpVision = onQuickJumpVision,
+                            onQuickJumpAudio = onQuickJumpAudio,
+                            onOpenScreenLens = onOpenScreenLens,
+                            screenLensActive = screenLensActive,
+                            pocketConfig = pocketConfig,
+                            onOpenPocketTool = onOpenPocketTool,
+                            onOpenToolsTab = onOpenToolsTab,
+                            onCollapseSidebar = null,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
-            }
-            else -> {
-                RecordListPane(
-                    records = records,
-                    allRecords = allRecords,
-                    selectedRecordId = null,
-                    searchQuery = searchQuery,
-                    recordFilter = recordFilter,
-                    providerCount = providerCount,
-                    onSearchChange = onSearchChange,
-                    onFilterChange = onFilterChange,
-                    onSelectRecord = onSelectRecord,
-                    onBatchDeleteRecords = onBatchDeleteRecords,
-                    onAutoRenameRecord = onAutoRenameRecord,
-                    onManualRenameRecord = onManualRenameRecord,
-                    onQuickJumpVision = onQuickJumpVision,
-                    onQuickJumpAudio = onQuickJumpAudio,
-                    onOpenScreenLens = onOpenScreenLens,
-                    screenLensActive = screenLensActive,
-                    pocketConfig = pocketConfig,
-                    onOpenPocketTool = onOpenPocketTool,
-                    onOpenToolsTab = onOpenToolsTab,
-                    onCollapseSidebar = null,
-                    modifier = Modifier.fillMaxSize(),
-                )
             }
         }
     }
@@ -2104,69 +2131,29 @@ private fun RecordListPane(
 }
 
 @Composable
-private fun RightWorkspaceContent(
-    activeSection: ActiveSection,
+private fun RecordDetailOrWelcome(
     selectedRecord: CaptureRecord?,
-    findRecordById: (String?) -> CaptureRecord?,
     isTabletop: Boolean,
     expandSidebarButton: (@Composable () -> Unit)?,
-    visionContent: @Composable () -> Unit,
-    audioContent: @Composable () -> Unit,
-    toolsContent: @Composable () -> Unit,
-    settingsContent: @Composable () -> Unit,
     detailContent: @Composable (CaptureRecord) -> Unit,
     onOpenVision: () -> Unit,
     onOpenAudio: () -> Unit,
 ) {
-    val contentKey = Pair(activeSection, if (activeSection == ActiveSection.RECORDS) selectedRecord?.id else null)
-    AnimatedContent(
-        targetState = contentKey,
-        transitionSpec = { YorozuyaMotion.pageTransition() },
-        label = "workspaceContentTransition",
-    ) { (section, recId) ->
-        when (section) {
-            ActiveSection.SETTINGS -> Column(modifier = Modifier.fillMaxSize()) {
-                if (expandSidebarButton != null) {
-                    Box(modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { expandSidebarButton() }
-                }
-                Box(modifier = Modifier.weight(1f)) { settingsContent() }
+    if (selectedRecord != null) {
+        androidx.compose.runtime.key(selectedRecord.id) {
+            detailContent(selectedRecord)
+        }
+    } else {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (expandSidebarButton != null) {
+                Box(modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { expandSidebarButton() }
             }
-            ActiveSection.VISION -> Column(modifier = Modifier.fillMaxSize()) {
-                if (expandSidebarButton != null) {
-                    Box(modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { expandSidebarButton() }
-                }
-                Box(modifier = Modifier.weight(1f)) { visionContent() }
-            }
-            ActiveSection.AUDIO -> Column(modifier = Modifier.fillMaxSize()) {
-                if (expandSidebarButton != null) {
-                    Box(modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { expandSidebarButton() }
-                }
-                Box(modifier = Modifier.weight(1f)) { audioContent() }
-            }
-            ActiveSection.TOOLS -> Column(modifier = Modifier.fillMaxSize()) {
-                if (expandSidebarButton != null) {
-                    Box(modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { expandSidebarButton() }
-                }
-                Box(modifier = Modifier.weight(1f)) { toolsContent() }
-            }
-            ActiveSection.RECORDS -> {
-                val slotRecord = if (recId != null) findRecordById(recId) else null
-                if (slotRecord != null) {
-                    detailContent(slotRecord)
-                } else {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        if (expandSidebarButton != null) {
-                            Box(modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { expandSidebarButton() }
-                        }
-                        EmptyWorkspaceWelcome(
-                            isTabletop = isTabletop,
-                            onOpenVision = onOpenVision,
-                            onOpenAudio = onOpenAudio,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
+            EmptyWorkspaceWelcome(
+                isTabletop = isTabletop,
+                onOpenVision = onOpenVision,
+                onOpenAudio = onOpenAudio,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }

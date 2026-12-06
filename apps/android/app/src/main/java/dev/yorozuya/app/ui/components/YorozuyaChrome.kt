@@ -83,6 +83,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -97,36 +99,90 @@ import androidx.compose.ui.window.DialogProperties
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 
 /**
- * 全应用统一动效规范（克制、零弹跳、可中断、节奏一致）。
+ * 全应用统一动效规范（极速、零重影、可中断、120fps 跟手）。
  */
 object YorozuyaMotion {
-    /** 同级页面 / 分类 / 工作区切换：180ms 淡入 + 轻微上浮 */
+    /** 同级页面 / 分类切换：先快速清场再轻柔显影，彻底杜绝新旧两页文字糊成一团 */
     fun pageTransition(): ContentTransform =
-        (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
-            slideInVertically(tween(180, easing = FastOutSlowInEasing)) { 10 }) togetherWith
-            fadeOut(tween(115))
+        fadeIn(tween(durationMillis = 100, delayMillis = 30, easing = FastOutSlowInEasing)) togetherWith
+            fadeOut(tween(durationMillis = 55, easing = FastOutSlowInEasing))
 
-    /** 容器内部面板 / 状态 / 预览图切换：170ms 纯净交叉淡入淡出 */
+    /** 容器内部面板 / 状态 / 预览图切换：极简快速无重叠淡切 */
     fun panelCrossfade(): ContentTransform =
-        fadeIn(tween(170, easing = FastOutSlowInEasing)) togetherWith
-            fadeOut(tween(110))
+        fadeIn(tween(durationMillis = 95, delayMillis = 25, easing = FastOutSlowInEasing)) togetherWith
+            fadeOut(tween(durationMillis = 50, easing = FastOutSlowInEasing))
 
-    /** 层级钻取（列表 ↔ 详情）：方向一致的轻微横向滑入淡出 */
+    /** 层级钻取（列表 ↔ 详情）：轻快一致的短距横向淡切 */
     fun drillTransition(forward: Boolean): ContentTransform = if (forward) {
-        (slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 12 } + fadeIn(tween(180))) togetherWith
-            (slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { -it / 16 } + fadeOut(tween(120)))
+        (slideInHorizontally(tween(150, easing = FastOutSlowInEasing)) { it / 18 } +
+            fadeIn(tween(120, easing = FastOutSlowInEasing))) togetherWith
+            fadeOut(tween(75, easing = FastOutSlowInEasing))
     } else {
-        (slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 12 } + fadeIn(tween(180))) togetherWith
-            (slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { it / 16 } + fadeOut(tween(120)))
+        (slideInHorizontally(tween(150, easing = FastOutSlowInEasing)) { -it / 18 } +
+            fadeIn(tween(120, easing = FastOutSlowInEasing))) togetherWith
+            fadeOut(tween(75, easing = FastOutSlowInEasing))
     }
 
     /** 抽屉 / 详情说明 / 提示卡纵向展开 */
     val drawerEnter: EnterTransition =
-        expandVertically(tween(180, easing = FastOutSlowInEasing)) + fadeIn(tween(160))
+        expandVertically(tween(130, easing = FastOutSlowInEasing)) + fadeIn(tween(110))
 
     /** 抽屉 / 详情说明 / 提示卡纵向收起 */
     val drawerExit: ExitTransition =
-        shrinkVertically(tween(150, easing = FastOutSlowInEasing)) + fadeOut(tween(110))
+        shrinkVertically(tween(105, easing = FastOutSlowInEasing)) + fadeOut(tween(80))
+}
+
+/**
+ * 一级 Tab 懒挂载 + 零重组零离屏保活容器：
+ * - 通过 [activeTabProvider] 将活跃 Tab 状态推迟到 Layout.measurePolicy 阶段读取，
+ *   热切换时完全不触发外层与非活跃 Tab 的任何重组（0 Composition）；
+ * - 首次访问某 Tab 时通过 snapshotFlow 懒挂载入树，不拖慢冷启动；
+ * - 非活跃 Tab 不调用 measure/place（0 Layout、0 Draw、0 触摸），完整保留滚动位置与页面状态；
+ * - 不对整屏大画布叠加 alpha 离屏 RenderTarget，消除 25MB FBO 全屏拷贝掉帧。
+ */
+@Composable
+fun <T : Any> YorozuyaKeepAliveTabHost(
+    activeTabProvider: () -> T,
+    modifier: Modifier = Modifier,
+    content: @Composable (T) -> Unit,
+) {
+    val visitedTabs = remember {
+        androidx.compose.runtime.mutableStateListOf<T>().apply {
+            add(activeTabProvider())
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { activeTabProvider() }.collect { tab ->
+            if (tab !in visitedTabs) {
+                visitedTabs.add(tab)
+            }
+        }
+    }
+
+    Layout(
+        modifier = modifier,
+        content = {
+            visitedTabs.forEach { tab ->
+                androidx.compose.runtime.key(tab) {
+                    androidx.compose.foundation.layout.Box(
+                        modifier = Modifier.layoutId(tab),
+                    ) {
+                        content(tab)
+                    }
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        val currentTab = activeTabProvider()
+        val activeMeasurable = measurables.firstOrNull { it.layoutId == currentTab }
+        val placeable = activeMeasurable?.measure(constraints)
+        val width = placeable?.width ?: constraints.minWidth
+        val height = placeable?.height ?: constraints.minHeight
+        layout(width, height) {
+            placeable?.placeRelative(0, 0)
+        }
+    }
 }
 
 /**
