@@ -18,6 +18,7 @@ import dev.yorozuya.app.core.speech.SpeechModelManager
 import dev.yorozuya.app.core.update.AppUpdateManager
 import dev.yorozuya.app.core.update.AppUpdater
 import dev.yorozuya.app.tools.lens.LocalOcrEngine
+import dev.yorozuya.app.tools.lens.LocalTranslateEngine
 import dev.yorozuya.app.tools.lens.ScreenLensPreferencesRepository
 import dev.yorozuya.app.tools.lens.ScreenTranslationEngine
 import dev.yorozuya.app.tools.vision.ImagePreprocessor
@@ -102,11 +103,14 @@ class AppContainer(context: Context) {
 
     val localOcrEngine: LocalOcrEngine by lazy { LocalOcrEngine() }
 
+    val localTranslateEngine: LocalTranslateEngine by lazy { LocalTranslateEngine() }
+
     val screenTranslationEngine: ScreenTranslationEngine by lazy {
         ScreenTranslationEngine(
             repository = repository,
             aiClient = aiClient,
             mediaRootDir = mediaRootDir,
+            localTranslateEngine = localTranslateEngine,
         )
     }
 }

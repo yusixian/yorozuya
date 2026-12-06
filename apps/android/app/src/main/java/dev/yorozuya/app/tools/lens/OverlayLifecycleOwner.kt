@@ -5,7 +5,6 @@ import android.os.Build
 import android.view.Choreographer
 import android.view.HapticFeedbackConstants
 import android.view.View
-import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -45,7 +44,7 @@ internal class OverlayLifecycleOwner : LifecycleOwner, SavedStateRegistryOwner, 
         store.clear()
     }
 
-    fun attachTo(view: ComposeView) {
+    fun attachTo(view: View) {
         view.setViewTreeLifecycleOwner(this)
         view.setViewTreeSavedStateRegistryOwner(this)
         view.setViewTreeViewModelStoreOwner(this)

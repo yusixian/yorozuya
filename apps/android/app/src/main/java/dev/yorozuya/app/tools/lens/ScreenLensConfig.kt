@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -17,10 +18,27 @@ enum class CapturePreference(val label: String) {
     PROJECTION_ONLY("仅屏幕共享"),
 }
 
-enum class LensTranslationMode(val label: String, val summary: String) {
-    OFFLINE_OCR_THEN_AI("本地识字 + AI", "图片先离线识字，再由轻模型流式译文，省流且响应快。"),
-    AI_STREAM("AI 极速流式", "文本直传轻模型流式翻译，图片可一键切换多模态精读。"),
-    LOCAL_OCR_ONLY("仅离线提取", "不联网消耗额度，仅读取或离线提取屏幕中的原文。"),
+enum class LensTranslationMode(val label: String, val shortLabel: String, val summary: String) {
+    LOCAL_FIRST_THEN_AI(
+        label = "本地优先 + AI",
+        shortLabel = "本地优先",
+        summary = "先用端侧离线包秒出大意（断网可用），再由 AI 轻模型流式润色与注音。",
+    ),
+    LOCAL_ONLY(
+        label = "仅本地离线",
+        shortLabel = "仅离线",
+        summary = "全程在手机本地完成识字与翻译，零联网延迟、不消耗任何 API 额度。",
+    ),
+    AI_STREAM(
+        label = "仅 AI 流式",
+        shortLabel = "仅 AI",
+        summary = "跳过离线机翻，直接由所选 BYOK 接口的快速模型流式输出地道译文。",
+    ),
+    LOCAL_OCR_ONLY(
+        label = "仅提取原文",
+        shortLabel = "仅取字",
+        summary = "仅直读或离线 OCR 提取屏幕文字，适合快速复制与查词。",
+    ),
 }
 
 enum class LensQuickAction(val label: String) {
@@ -28,15 +46,40 @@ enum class LensQuickAction(val label: String) {
     FULL_SCREEN_TRANSLATE("全屏双语"),
     FREEZE_CROP("冻结框选"),
     WORD_PICKER("屏幕取字"),
+    QUICK_SETTINGS("快捷设置"),
+}
+
+enum class LensFontSize(val label: String, val sp: Float) {
+    SMALL("紧凑", 13f),
+    MEDIUM("标准", 14.5f),
+    LARGE("放大", 16.5f),
+}
+
+enum class LensDockOpacity(val label: String, val alpha: Float) {
+    SOFT("轻柔", 0.52f),
+    MEDIUM("适中", 0.78f),
+    BOLD("醒目", 0.96f),
+}
+
+enum class LensCardOpacity(val label: String, val alpha: Float) {
+    FROSTED("柔和透底", 0.92f),
+    SOLID("高对比实底", 0.98f),
 }
 
 data class ScreenLensConfig(
     val capturePreference: CapturePreference = CapturePreference.AUTO_HYBRID,
-    val translationMode: LensTranslationMode = LensTranslationMode.OFFLINE_OCR_THEN_AI,
+    val translationMode: LensTranslationMode = LensTranslationMode.LOCAL_FIRST_THEN_AI,
     val sourceLanguage: String = "auto",
     val targetLanguage: String = "zh-Hans",
+    val providerIdOverride: String = "",
     val fastModelOverride: String = "",
     val edgeAutoHide: Boolean = true,
+    val autoHideDelaySeconds: Int = 2,
+    val dockOpacity: LensDockOpacity = LensDockOpacity.MEDIUM,
+    val hapticFeedback: Boolean = true,
+    val resultFontSize: LensFontSize = LensFontSize.MEDIUM,
+    val cardOpacity: LensCardOpacity = LensCardOpacity.FROSTED,
+    val expandOriginalByDefault: Boolean = false,
     val showFuriganaHint: Boolean = true,
     val avoidFoldHinge: Boolean = true,
     val hideOnSensitiveApps: Boolean = true,
@@ -55,8 +98,15 @@ class ScreenLensPreferencesRepository(private val context: Context) {
         val TRANS_MODE = stringPreferencesKey("translation_mode")
         val SOURCE_LANG = stringPreferencesKey("source_lang")
         val TARGET_LANG = stringPreferencesKey("target_lang")
+        val PROVIDER_ID = stringPreferencesKey("provider_id_override")
         val FAST_MODEL = stringPreferencesKey("fast_model_override")
         val EDGE_AUTO_HIDE = booleanPreferencesKey("edge_auto_hide")
+        val AUTO_HIDE_DELAY_SEC = intPreferencesKey("auto_hide_delay_sec")
+        val DOCK_OPACITY = stringPreferencesKey("dock_opacity")
+        val HAPTIC = booleanPreferencesKey("haptic_feedback")
+        val RESULT_FONT_SIZE = stringPreferencesKey("result_font_size")
+        val CARD_OPACITY = stringPreferencesKey("card_opacity")
+        val EXPAND_ORIG = booleanPreferencesKey("expand_original_default")
         val SHOW_FURIGANA = booleanPreferencesKey("show_furigana_hint")
         val AVOID_HINGE = booleanPreferencesKey("avoid_fold_hinge")
         val HIDE_SENSITIVE = booleanPreferencesKey("hide_on_sensitive_apps")
@@ -68,18 +118,36 @@ class ScreenLensPreferencesRepository(private val context: Context) {
         val LONG_PRESS_ACTION = stringPreferencesKey("long_press_action")
     }
 
+    private fun parseMode(raw: String?): LensTranslationMode {
+        if (raw == "OFFLINE_OCR_THEN_AI") return LensTranslationMode.LOCAL_FIRST_THEN_AI
+        return runCatching {
+            LensTranslationMode.valueOf(raw ?: LensTranslationMode.LOCAL_FIRST_THEN_AI.name)
+        }.getOrDefault(LensTranslationMode.LOCAL_FIRST_THEN_AI)
+    }
+
     val configFlow: Flow<ScreenLensConfig> = context.screenLensDataStore.data.map { p ->
         ScreenLensConfig(
             capturePreference = runCatching {
                 CapturePreference.valueOf(p[Keys.CAPTURE_PREF] ?: CapturePreference.AUTO_HYBRID.name)
             }.getOrDefault(CapturePreference.AUTO_HYBRID),
-            translationMode = runCatching {
-                LensTranslationMode.valueOf(p[Keys.TRANS_MODE] ?: LensTranslationMode.OFFLINE_OCR_THEN_AI.name)
-            }.getOrDefault(LensTranslationMode.OFFLINE_OCR_THEN_AI),
+            translationMode = parseMode(p[Keys.TRANS_MODE]),
             sourceLanguage = p[Keys.SOURCE_LANG] ?: "auto",
             targetLanguage = p[Keys.TARGET_LANG] ?: "zh-Hans",
+            providerIdOverride = p[Keys.PROVIDER_ID].orEmpty(),
             fastModelOverride = p[Keys.FAST_MODEL].orEmpty(),
             edgeAutoHide = p[Keys.EDGE_AUTO_HIDE] ?: true,
+            autoHideDelaySeconds = (p[Keys.AUTO_HIDE_DELAY_SEC] ?: 2).coerceIn(1, 5),
+            dockOpacity = runCatching {
+                LensDockOpacity.valueOf(p[Keys.DOCK_OPACITY] ?: LensDockOpacity.MEDIUM.name)
+            }.getOrDefault(LensDockOpacity.MEDIUM),
+            hapticFeedback = p[Keys.HAPTIC] ?: true,
+            resultFontSize = runCatching {
+                LensFontSize.valueOf(p[Keys.RESULT_FONT_SIZE] ?: LensFontSize.MEDIUM.name)
+            }.getOrDefault(LensFontSize.MEDIUM),
+            cardOpacity = runCatching {
+                LensCardOpacity.valueOf(p[Keys.CARD_OPACITY] ?: LensCardOpacity.FROSTED.name)
+            }.getOrDefault(LensCardOpacity.FROSTED),
+            expandOriginalByDefault = p[Keys.EXPAND_ORIG] ?: false,
             showFuriganaHint = p[Keys.SHOW_FURIGANA] ?: true,
             avoidFoldHinge = p[Keys.AVOID_HINGE] ?: true,
             hideOnSensitiveApps = p[Keys.HIDE_SENSITIVE] ?: true,
@@ -104,13 +172,24 @@ class ScreenLensPreferencesRepository(private val context: Context) {
                 capturePreference = runCatching {
                     CapturePreference.valueOf(p[Keys.CAPTURE_PREF] ?: CapturePreference.AUTO_HYBRID.name)
                 }.getOrDefault(CapturePreference.AUTO_HYBRID),
-                translationMode = runCatching {
-                    LensTranslationMode.valueOf(p[Keys.TRANS_MODE] ?: LensTranslationMode.OFFLINE_OCR_THEN_AI.name)
-                }.getOrDefault(LensTranslationMode.OFFLINE_OCR_THEN_AI),
+                translationMode = parseMode(p[Keys.TRANS_MODE]),
                 sourceLanguage = p[Keys.SOURCE_LANG] ?: "auto",
                 targetLanguage = p[Keys.TARGET_LANG] ?: "zh-Hans",
+                providerIdOverride = p[Keys.PROVIDER_ID].orEmpty(),
                 fastModelOverride = p[Keys.FAST_MODEL].orEmpty(),
                 edgeAutoHide = p[Keys.EDGE_AUTO_HIDE] ?: true,
+                autoHideDelaySeconds = (p[Keys.AUTO_HIDE_DELAY_SEC] ?: 2).coerceIn(1, 5),
+                dockOpacity = runCatching {
+                    LensDockOpacity.valueOf(p[Keys.DOCK_OPACITY] ?: LensDockOpacity.MEDIUM.name)
+                }.getOrDefault(LensDockOpacity.MEDIUM),
+                hapticFeedback = p[Keys.HAPTIC] ?: true,
+                resultFontSize = runCatching {
+                    LensFontSize.valueOf(p[Keys.RESULT_FONT_SIZE] ?: LensFontSize.MEDIUM.name)
+                }.getOrDefault(LensFontSize.MEDIUM),
+                cardOpacity = runCatching {
+                    LensCardOpacity.valueOf(p[Keys.CARD_OPACITY] ?: LensCardOpacity.FROSTED.name)
+                }.getOrDefault(LensCardOpacity.FROSTED),
+                expandOriginalByDefault = p[Keys.EXPAND_ORIG] ?: false,
                 showFuriganaHint = p[Keys.SHOW_FURIGANA] ?: true,
                 avoidFoldHinge = p[Keys.AVOID_HINGE] ?: true,
                 hideOnSensitiveApps = p[Keys.HIDE_SENSITIVE] ?: true,
@@ -132,8 +211,15 @@ class ScreenLensPreferencesRepository(private val context: Context) {
             p[Keys.TRANS_MODE] = next.translationMode.name
             p[Keys.SOURCE_LANG] = next.sourceLanguage
             p[Keys.TARGET_LANG] = next.targetLanguage
+            p[Keys.PROVIDER_ID] = next.providerIdOverride.trim()
             p[Keys.FAST_MODEL] = next.fastModelOverride.trim()
             p[Keys.EDGE_AUTO_HIDE] = next.edgeAutoHide
+            p[Keys.AUTO_HIDE_DELAY_SEC] = next.autoHideDelaySeconds.coerceIn(1, 5)
+            p[Keys.DOCK_OPACITY] = next.dockOpacity.name
+            p[Keys.HAPTIC] = next.hapticFeedback
+            p[Keys.RESULT_FONT_SIZE] = next.resultFontSize.name
+            p[Keys.CARD_OPACITY] = next.cardOpacity.name
+            p[Keys.EXPAND_ORIG] = next.expandOriginalByDefault
             p[Keys.SHOW_FURIGANA] = next.showFuriganaHint
             p[Keys.AVOID_HINGE] = next.avoidFoldHinge
             p[Keys.HIDE_SENSITIVE] = next.hideOnSensitiveApps
@@ -147,9 +233,6 @@ class ScreenLensPreferencesRepository(private val context: Context) {
     }
 
     companion object {
-        /**
-         * 隐私敏感包名关键词（银行、支付、密码管理器与安全输入法），命中时自动隐藏悬浮球且不读节点。
-         */
         private val SENSITIVE_PACKAGE_KEYWORDS = listOf(
             "bank",
             "paypay",

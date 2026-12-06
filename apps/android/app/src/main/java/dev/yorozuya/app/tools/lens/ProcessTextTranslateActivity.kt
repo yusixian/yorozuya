@@ -87,12 +87,10 @@ class ProcessTextTranslateActivity : ComponentActivity() {
 
             LaunchedEffect(selectedText) {
                 val lensCfg = container.screenLensPreferences.configFlow.first()
-                val res = container.screenTranslationEngine.translateTextStream(
+                val res = container.screenTranslationEngine.translateWithConfig(
                     sourceText = selectedText,
-                    targetLanguage = lensCfg.targetLanguage,
-                    showFuriganaHint = lensCfg.showFuriganaHint,
-                    modelOverride = lensCfg.fastModelOverride,
-                ) { delta, furi ->
+                    config = lensCfg,
+                ) { delta, furi, _ ->
                     translated = delta
                     furigana = furi
                 }
