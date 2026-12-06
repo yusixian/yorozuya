@@ -227,27 +227,66 @@ object NodeHitResolver {
         y: Int,
         screenBounds: ScreenRect,
         selfPackageName: String? = null,
+    ): ScreenTextNode? = pickBestPointHit(
+        candidates = nodes,
+        x = x,
+        y = y,
+        screenBounds = screenBounds,
+        selfPackageName = selfPackageName,
+        tolerancePx = 0,
+    )
+
+    /**
+     * 从按坐标 (x, y) 剪枝钻取出的候选节点中选出最精准的单一文本节点：
+     * 1. 过滤空白、密码框、自身应用、过小噪点与占屏超过 82% 的巨型容器；
+     * 2. 优先选严格包含 (x, y) 的候选，按面积从小到大、深度从深到浅排序（保持逆序遍历的上层绘制优先）；
+     * 3. 若最深命中文本过短（<= 2 字符，如标点/序号/角标），且存在合理尺寸（<= 45% 屏面积）的包裹文本节点，则自动提升；
+     * 4. 若无严格包含节点，则在 tolerancePx 像素容差内回退到距离最近且面积最小的紧邻节点。
+     */
+    fun pickBestPointHit(
+        candidates: List<ScreenTextNode>,
+        x: Int,
+        y: Int,
+        screenBounds: ScreenRect,
+        selfPackageName: String? = null,
+        tolerancePx: Int = 0,
     ): ScreenTextNode? {
         val screenArea = screenBounds.area.coerceAtLeast(1L)
-        val valid = filterValidNodes(nodes, screenBounds, selfPackageName)
+        val valid = filterValidNodes(candidates, screenBounds, selfPackageName)
+        if (valid.isEmpty()) return null
 
-        val containing = valid.filter { it.rect.contains(x, y) }
-        if (containing.isEmpty()) return null
-
-        val sorted = containing.sortedWith(
-            compareBy<ScreenTextNode> { it.rect.area }
-                .thenByDescending { it.depth },
-        )
-        val best = sorted.first()
-        if (best.text.length <= 2) {
-            val expanded = sorted.firstOrNull { candidate ->
-                candidate !== best &&
-                    candidate.text.length > best.text.length &&
-                    candidate.rect.area <= screenArea / 2
+        val containing = valid.withIndex().filter { it.value.rect.contains(x, y) }
+        if (containing.isNotEmpty()) {
+            val sorted = containing.sortedWith(
+                compareBy<IndexedValue<ScreenTextNode>> { it.value.rect.area }
+                    .thenByDescending { it.value.depth }
+                    .thenBy { it.index },
+            )
+            val best = sorted.first().value
+            if (best.text.length <= 2) {
+                val expanded = sorted.firstOrNull { (_, candidate) ->
+                    candidate !== best &&
+                        candidate.text.length > best.text.length &&
+                        candidate.rect.area <= (screenArea * 0.45).toLong().coerceAtLeast(1L)
+                }?.value
+                if (expanded != null) return expanded
             }
-            if (expanded != null) return expanded
+            return best
         }
-        return best
+
+        if (tolerancePx <= 0) return null
+        val maxDist = tolerancePx.toDouble()
+        return valid.withIndex()
+            .map { indexed -> indexed to indexed.value.rect.distanceToPoint(x, y) }
+            .filter { (_, dist) -> dist <= maxDist }
+            .minWithOrNull(
+                compareBy<Pair<IndexedValue<ScreenTextNode>, Double>> { it.second }
+                    .thenBy { it.first.value.rect.area }
+                    .thenByDescending { it.first.value.depth }
+                    .thenBy { it.first.index },
+            )
+            ?.first
+            ?.value
     }
 
     /**

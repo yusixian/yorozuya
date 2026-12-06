@@ -164,10 +164,30 @@ object ScreenLensRuntime {
     fun snapshotAccessibilityNodes(selfPackageName: String): List<ScreenTextNode> {
         return accessibilityBridge?.snapshotTextNodes(selfPackageName).orEmpty()
     }
+
+    fun hitTestAccessibilityNodeAt(
+        x: Int,
+        y: Int,
+        selfPackageName: String,
+        tolerancePx: Int = 0,
+    ): ScreenTextNode? {
+        return accessibilityBridge?.hitTestTextNodeAt(
+            x = x,
+            y = y,
+            selfPackageName = selfPackageName,
+            tolerancePx = tolerancePx,
+        )
+    }
 }
 
 interface AccessibilityCaptureBridge {
     fun snapshotTextNodes(selfPackageName: String): List<ScreenTextNode>
+    fun hitTestTextNodeAt(
+        x: Int,
+        y: Int,
+        selfPackageName: String,
+        tolerancePx: Int = 0,
+    ): ScreenTextNode? = null
     suspend fun takeScreenshotSafe(): Result<Bitmap>
     fun getOverlayHostContext(): Context
 }
