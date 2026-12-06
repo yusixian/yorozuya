@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -1181,9 +1182,13 @@ private fun RecordListPane(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                items(records, key = { it.id }) { rec ->
+                itemsIndexed(records, key = { _, it -> it.id }) { index, rec ->
                     val isChecked = rec.id in selectedIds
                     val isSelected = if (selectionMode) isChecked else rec.id == selectedRecordId
+                    val prevSelected = index > 0 && run {
+                        val prev = records[index - 1]
+                        if (selectionMode) prev.id in selectedIds else prev.id == selectedRecordId
+                    }
                     val rowBg by animateColorAsState(
                         targetValue = if (isSelected) extColors.brandWarm.copy(alpha = 0.10f) else Color.Transparent,
                         animationSpec = tween(160),
@@ -1286,7 +1291,7 @@ private fun RecordListPane(
                                     },
                                 ),
                         ) {
-                            if (!isSelected) {
+                            if (!isSelected && index > 0 && !prevSelected) {
                                 HorizontalDivider(color = extColors.hairline)
                             }
                             Row(

@@ -1,5 +1,10 @@
 package dev.yorozuya.app.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,10 +19,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -28,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -281,9 +289,11 @@ fun YorozuyaGhostIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     active: Boolean = false,
+    tint: Color? = null,
     size: Dp = 32.dp,
 ) {
     val extColors = LocalYorozuyaColors.current
+    val resolvedTint = tint ?: if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant
     Box(
         modifier = modifier
             .size(size)
@@ -301,8 +311,100 @@ fun YorozuyaGhostIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(16.dp),
+            tint = resolvedTint,
+            modifier = Modifier.size(15.dp),
+        )
+    }
+}
+
+/**
+ * 精致弹簧拨动开关（替代笨重刺眼的默认 Material 3 白色大开关）：
+ * 42dp × 24dp，开启态焦糖琥珀柔光轨道 + 象牙圆珠，关闭态深炭凹槽 + 暖灰圆珠。
+ */
+@Composable
+fun YorozuyaSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val extColors = LocalYorozuyaColors.current
+    val trackColor by animateColorAsState(
+        targetValue = when {
+            checked -> extColors.brandWarm
+            extColors.isDark -> Color(0xFF2B2621)
+            else -> Color(0xFFDCD3C5)
+        },
+        animationSpec = tween(180),
+        label = "switchTrack",
+    )
+    val thumbColor by animateColorAsState(
+        targetValue = when {
+            checked -> Color(0xFFFFFBF4)
+            extColors.isDark -> Color(0xFF9C9387)
+            else -> Color(0xFFFFFFFF)
+        },
+        animationSpec = tween(180),
+        label = "switchThumb",
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 18.dp else 0.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "switchOffset",
+    )
+
+    Box(
+        modifier = modifier
+            .width(42.dp)
+            .height(24.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (enabled) trackColor else trackColor.copy(alpha = 0.4f))
+            .border(
+                width = 1.dp,
+                color = if (checked) Color.Transparent else extColors.hairline.copy(alpha = if (extColors.isDark) 0.16f else 1f),
+                shape = RoundedCornerShape(999.dp),
+            )
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .padding(3.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .size(18.dp)
+                .clip(CircleShape)
+                .background(thumbColor),
+        )
+    }
+}
+
+/**
+ * 轻量圆角状态徽章（对齐 .pill-ok / .pill-warm）。
+ */
+@Composable
+fun YorozuyaStatusPill(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(color.copy(alpha = 0.15f))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            color = color,
+            maxLines = 1,
         )
     }
 }

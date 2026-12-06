@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -112,9 +113,12 @@ import dev.yorozuya.app.core.util.CrashDiagnostics
 import dev.yorozuya.app.core.util.TimeUtil
 import dev.yorozuya.app.core.util.UuidV7
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
+import dev.yorozuya.app.ui.components.YorozuyaGhostIconButton
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
 import dev.yorozuya.app.ui.components.YorozuyaSectionLabel
 import dev.yorozuya.app.ui.components.YorozuyaSegmentedBar
+import dev.yorozuya.app.ui.components.YorozuyaStatusPill
+import dev.yorozuya.app.ui.components.YorozuyaSwitch
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -208,13 +212,51 @@ fun SettingsScreen(
         else -> null
     }
 
+    fun triggerUpdateCheck() {
+        val updater = appUpdater ?: return
+        if (effectiveRepoSlug.isBlank()) {
+            showUpdateConfigDialog = true
+            return
+        }
+        scope.launch {
+            checkingUpdate = true
+            updateStatusMsg = null
+            updateInfo = null
+            downloadedApkFile = null
+            try {
+                val res = updater.checkLatestRelease(
+                    repoSlug = effectiveRepoSlug,
+                    currentVersionName = BuildConfig.VERSION_NAME,
+                    githubToken = getGithubToken(),
+                )
+                res.fold(
+                    onSuccess = { info ->
+                        updateInfo = info
+                        updateStatusMsg = if (info.isNewer) {
+                            "发现新版本 ${info.tagName}"
+                        } else {
+                            "已是最新（${info.tagName}）"
+                        }
+                    },
+                    onFailure = { e ->
+                        updateStatusMsg = "检查失败：${e.message ?: "网络超时或配置有误"}"
+                    },
+                )
+            } catch (e: Exception) {
+                updateStatusMsg = "检查失败：${e.message ?: "未知异常"}"
+            } finally {
+                checkingUpdate = false
+            }
+        }
+    }
+
     val detailListContent: @Composable (Modifier) -> Unit = { listModifier ->
     LazyColumn(
         modifier = listModifier
             .fillMaxSize()
             .background(extColors.detailCanvas)
             .padding(horizontal = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
             Spacer(modifier = Modifier.height(14.dp))
@@ -240,6 +282,29 @@ fun SettingsScreen(
                             onClick = { showNewProviderDialog = true },
                         )
                     }
+                    SettingsCategory.PRESETS -> {
+                        YorozuyaIvoryButton(
+                            text = "新建预设",
+                            icon = Icons.Outlined.Add,
+                            height = 32.dp,
+                            onClick = {
+                                editingPreset = PromptPreset(
+                                    id = "custom-${UuidV7.generate().take(8)}",
+                                    title = "",
+                                    subtitle = "",
+                                    category = PromptCategory.FREEFORM,
+                                    supportedTools = listOf(ToolKind.VISION, ToolKind.AUDIO),
+                                    iconKey = "chat_bubble_outline",
+                                    systemPrompt = "请用简体中文清晰解读用户提供的日本生活资料，第一段固定为 `## 核心结论与行动项`。",
+                                    userPromptTemplate = "请帮我解读以下内容。{{userNote}}",
+                                    outputContract = PromptOutputContract("markdown", "## 核心结论与行动项"),
+                                    sortOrder = 100 + presets.size,
+                                    isBuiltin = false,
+                                    version = 1,
+                                )
+                            },
+                        )
+                    }
                     SettingsCategory.TRASH -> {
                         if (trashRecords.isNotEmpty()) {
                             YorozuyaGhostButton(
@@ -251,18 +316,22 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    else -> {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = extColors.brandWarm.copy(alpha = 0.14f),
-                        ) {
-                            Text(
-                                text = "v${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                color = extColors.brandWarm,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    SettingsCategory.ABOUT -> {
+                        if (appUpdater != null) {
+                            YorozuyaIvoryButton(
+                                text = if (checkingUpdate) "检查中..." else "检查更新",
+                                icon = Icons.Outlined.Refresh,
+                                enabled = !checkingUpdate && downloadProgress == null,
+                                height = 32.dp,
+                                onClick = { triggerUpdateCheck() },
                             )
                         }
+                    }
+                    else -> {
+                        YorozuyaStatusPill(
+                            text = "v${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA}",
+                            color = extColors.brandWarm,
+                        )
                     }
                 }
             }
@@ -271,76 +340,44 @@ fun SettingsScreen(
         // 0. 应用内更新（GitHub Release）
         if (selectedCategory == SettingsCategory.ABOUT && appUpdater != null) {
             item {
-                SettingsCard(title = "应用更新") {
+                SettingsCard(title = "应用更新（GitHub Release）") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = effectiveRepoSlug.ifBlank { "未配置更新仓库" },
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                )
+                                YorozuyaStatusPill(
+                                    text = if (localHasToken) "Token 已加密" else "未配 Token",
+                                    color = if (localHasToken) extColors.success else extColors.warning,
+                                )
+                            }
                             Text(
-                                text = effectiveRepoSlug.ifBlank { "未配置更新仓库" },
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            Text(
-                                text = if (localHasToken) "只读 Token 已加密保存" else "私有仓库需配置只读 Token",
+                                text = "当前 v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${BuildConfig.GIT_SHA}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (localHasToken) extColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(
-                                onClick = { showUpdateConfigDialog = true },
-                                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
-                            ) {
-                                Text("配置")
-                            }
-                            Button(
-                                enabled = !checkingUpdate && downloadProgress == null,
-                                onClick = {
-                                    if (effectiveRepoSlug.isBlank()) {
-                                        showUpdateConfigDialog = true
-                                        return@Button
-                                    }
-                                    scope.launch {
-                                        checkingUpdate = true
-                                        updateStatusMsg = null
-                                        updateInfo = null
-                                        downloadedApkFile = null
-                                        try {
-                                            val res = appUpdater.checkLatestRelease(
-                                                repoSlug = effectiveRepoSlug,
-                                                currentVersionName = BuildConfig.VERSION_NAME,
-                                                githubToken = getGithubToken(),
-                                            )
-                                            res.fold(
-                                                onSuccess = { info ->
-                                                    updateInfo = info
-                                                    updateStatusMsg = if (info.isNewer) {
-                                                        "发现新版本 ${info.tagName}"
-                                                    } else {
-                                                        "已是最新（${info.tagName}）"
-                                                    }
-                                                },
-                                                onFailure = { e ->
-                                                    updateStatusMsg = "检查失败：${e.message ?: "网络超时或配置有误"}"
-                                                },
-                                            )
-                                        } catch (e: Exception) {
-                                            updateStatusMsg = "检查失败：${e.message ?: "未知异常"}"
-                                        } finally {
-                                            checkingUpdate = false
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
-                            ) {
-                                Text(if (checkingUpdate) "检查中..." else "检查更新")
-                            }
-                        }
+                        YorozuyaGhostButton(
+                            text = "配置",
+                            height = 30.dp,
+                            onClick = { showUpdateConfigDialog = true },
+                        )
                     }
 
                     updateStatusMsg?.let { msg ->
+                        HorizontalDivider(color = extColors.hairline)
                         Text(
                             text = msg,
                             style = MaterialTheme.typography.labelMedium,
@@ -373,8 +410,16 @@ fun SettingsScreen(
                             )
                         }
                         val readyFile = downloadedApkFile
-                        Button(
+                        val sizeMb = if (info.assetSizeBytes > 0L) {
+                            " (%.1f MB)".format(info.assetSizeBytes / (1024f * 1024f))
+                        } else {
+                            ""
+                        }
+                        YorozuyaIvoryButton(
+                            text = if (readyFile != null) "安装 ${info.tagName}" else "下载并更新 ${info.tagName}$sizeMb",
                             enabled = downloadProgress == null,
+                            pill = false,
+                            height = 42.dp,
                             onClick = {
                                 if (readyFile != null && readyFile.exists()) {
                                     val launched = AppUpdater.triggerApkInstall(context, readyFile)
@@ -406,137 +451,121 @@ fun SettingsScreen(
                                     }
                                 }
                             },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 46.dp),
-                        ) {
-                            val sizeMb = if (info.assetSizeBytes > 0L) {
-                                " (%.1f MB)".format(info.assetSizeBytes / (1024f * 1024f))
-                            } else {
-                                ""
-                            }
-                            Text(if (readyFile != null) "安装 ${info.tagName}" else "下载并更新 ${info.tagName}$sizeMb")
-                        }
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
         }
 
-        // 0.5 离线语音与实时字幕模型
+        // 0.5 离线语音与实时字幕（拆为两张平铺卡片，彻底消除套娃边框与白色大开关）
         if (selectedCategory == SettingsCategory.SPEECH && speechModelManager != null) {
             item {
-                val modelStates by speechModelManager.states.collectAsState()
-                SettingsCard(title = "离线语音与实时字幕") {
+                SettingsCard(title = "实时字幕与翻译") {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 46.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("录音时开启实时字幕", style = MaterialTheme.typography.bodyLarge)
+                            Text("录音时开启实时字幕", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
                             Text(
                                 text = "端侧本地识别日语/多语种，同时照常分片保存原声",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Switch(
+                        Spacer(Modifier.width(12.dp))
+                        YorozuyaSwitch(
                             checked = preferences.liveSubtitlesEnabled,
                             onCheckedChange = onSetLiveSubtitlesEnabled,
                         )
                     }
 
+                    HorizontalDivider(color = extColors.hairline)
+
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 46.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("实时翻成中文字幕", style = MaterialTheme.typography.bodyLarge)
+                            Text("实时翻成中文字幕", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
                             Text(
                                 text = "联网时调用默认接口秒翻，断网自动保留本地原文字幕",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Switch(
+                        Spacer(Modifier.width(12.dp))
+                        YorozuyaSwitch(
                             checked = preferences.liveTranslateEnabled,
                             onCheckedChange = onSetLiveTranslateEnabled,
                         )
                     }
+                }
+            }
 
-                    HorizontalDivider(color = extColors.hairline)
+            item {
+                val modelStates by speechModelManager.states.collectAsState()
+                val effectiveActiveId = preferences.activeAsrModelId.ifBlank {
+                    SpeechModelCatalog.selectableAsrModels
+                        .firstOrNull { modelStates[it.id] is ModelInstallState.Installed }
+                        ?.id
+                        .orEmpty()
+                }
 
-                    val effectiveActiveId = preferences.activeAsrModelId.ifBlank {
-                        SpeechModelCatalog.selectableAsrModels
-                            .firstOrNull { modelStates[it.id] is ModelInstallState.Installed }
-                            ?.id
-                            .orEmpty()
-                    }
-
-                    SpeechModelCatalog.selectableAsrModels.forEach { spec ->
+                SettingsCard(title = "离线语音模型（按需下载）") {
+                    SpeechModelCatalog.selectableAsrModels.forEachIndexed { idx, spec ->
+                        if (idx > 0) {
+                            HorizontalDivider(color = extColors.hairline)
+                        }
                         val st = modelStates[spec.id] ?: ModelInstallState.NotInstalled
                         val isActive = effectiveActiveId == spec.id && st is ModelInstallState.Installed
+                        val sizeText = when (st) {
+                            is ModelInstallState.Installed -> SpeechModelManager.formatSize(st.sizeBytes)
+                            else -> "约 ${SpeechModelManager.formatSize(spec.approxSizeBytes)}"
+                        }
 
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isActive) extColors.highlightSurface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                            border = BorderStroke(
-                                1.dp,
-                                if (isActive) extColors.brandWarm.copy(alpha = 0.45f) else extColors.hairline,
-                            ),
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.weight(1f),
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
                                     ) {
-                                        Text(spec.title, style = MaterialTheme.typography.titleSmall)
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = extColors.brandWarm.copy(alpha = 0.16f),
-                                        ) {
-                                            Text(
-                                                text = spec.badge,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = extColors.brandWarm,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            )
-                                        }
+                                        Text(
+                                            text = spec.title,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        )
+                                        YorozuyaStatusPill(text = spec.badge, color = extColors.brandWarm)
                                     }
                                     Text(
-                                        text = when (st) {
-                                            is ModelInstallState.Installed -> SpeechModelManager.formatSize(st.sizeBytes)
-                                            else -> "约 ${SpeechModelManager.formatSize(spec.approxSizeBytes)}"
-                                        },
+                                        text = "$sizeText · ${spec.summary}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
 
-                                Text(
-                                    text = spec.summary,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                Spacer(Modifier.width(10.dp))
 
                                 when (st) {
                                     is ModelInstallState.NotInstalled -> {
-                                        OutlinedButton(
+                                        YorozuyaGhostButton(
+                                            text = "下载",
+                                            height = 30.dp,
                                             onClick = {
                                                 speechModelManager.downloadModel(spec.id) {
                                                     if (effectiveActiveId.isBlank()) {
@@ -544,87 +573,85 @@ fun SettingsScreen(
                                                     }
                                                 }
                                             },
-                                            modifier = Modifier.defaultMinSize(minHeight = 38.dp),
-                                        ) {
-                                            Text("下载模型")
-                                        }
-                                    }
-
-                                    is ModelInstallState.Downloading -> {
-                                        LinearProgressIndicator(
-                                            progress = { st.progress },
-                                            modifier = Modifier.fillMaxWidth(),
-                                        )
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = "下载中 ${(st.progress * 100).roundToInt()}% · ${SpeechModelManager.formatSize(st.downloadedBytes)} / ${SpeechModelManager.formatSize(st.totalBytes)}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = extColors.brandWarm,
-                                            )
-                                            TextButton(onClick = { speechModelManager.cancelDownload(spec.id) }) {
-                                                Text("取消")
-                                            }
-                                        }
-                                    }
-
-                                    is ModelInstallState.Extracting -> {
-                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                                        Text(
-                                            text = "正在解压模型文件，请稍候...",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = extColors.brandWarm,
                                         )
                                     }
-
                                     is ModelInstallState.Installed -> {
                                         Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
                                             if (isActive) {
-                                                Text(
-                                                    text = "✓ 当前使用中",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = extColors.success,
-                                                )
+                                                YorozuyaStatusPill(text = "✓ 使用中", color = extColors.success)
                                             } else {
-                                                OutlinedButton(
+                                                YorozuyaGhostButton(
+                                                    text = "切换",
+                                                    height = 28.dp,
                                                     onClick = { onSetActiveAsrModel(spec.id) },
-                                                    modifier = Modifier.defaultMinSize(minHeight = 36.dp),
-                                                ) {
-                                                    Text("切换使用")
-                                                }
+                                                )
                                             }
-                                            TextButton(
+                                            YorozuyaGhostIconButton(
+                                                icon = Icons.Outlined.DeleteOutline,
+                                                contentDescription = "删除模型",
+                                                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
+                                                size = 28.dp,
                                                 onClick = {
                                                     speechModelManager.deleteModel(spec.id)
                                                     if (isActive) onSetActiveAsrModel("")
                                                 },
-                                            ) {
-                                                Text("删除", color = MaterialTheme.colorScheme.error)
-                                            }
+                                            )
                                         }
                                     }
-
                                     is ModelInstallState.Error -> {
-                                        Text(
-                                            text = st.message,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.error,
-                                        )
-                                        OutlinedButton(
+                                        YorozuyaGhostButton(
+                                            text = "重试",
+                                            height = 28.dp,
+                                            textColor = extColors.brandWarm,
                                             onClick = { speechModelManager.downloadModel(spec.id) },
-                                            modifier = Modifier.defaultMinSize(minHeight = 36.dp),
-                                        ) {
-                                            Text("重试下载")
-                                        }
+                                        )
+                                    }
+                                    else -> Unit
+                                }
+                            }
+
+                            when (st) {
+                                is ModelInstallState.Downloading -> {
+                                    LinearProgressIndicator(
+                                        progress = { st.progress },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "下载中 ${(st.progress * 100).roundToInt()}% · ${SpeechModelManager.formatSize(st.downloadedBytes)} / ${SpeechModelManager.formatSize(st.totalBytes)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = extColors.brandWarm,
+                                        )
+                                        YorozuyaGhostButton(
+                                            text = "取消",
+                                            height = 26.dp,
+                                            onClick = { speechModelManager.cancelDownload(spec.id) },
+                                        )
                                     }
                                 }
+                                is ModelInstallState.Extracting -> {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                    Text(
+                                        text = "正在解压模型文件，请稍候...",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = extColors.brandWarm,
+                                    )
+                                }
+                                is ModelInstallState.Error -> {
+                                    Text(
+                                        text = st.message,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                                else -> Unit
                             }
                         }
                     }
@@ -632,63 +659,7 @@ fun SettingsScreen(
             }
         }
 
-        // 0.6 会话自动重命名
-        if (selectedCategory == SettingsCategory.PROVIDERS) item {
-            val renameProvider = providers.firstOrNull { it.id == preferences.renameProviderId }
-            val renameSummary = buildString {
-                append(renameProvider?.name ?: "跟随默认接口")
-                if (preferences.renameModelOverride.isNotBlank()) {
-                    append(" · ${preferences.renameModelOverride}")
-                }
-            }
-            SettingsCard(title = "会话自动重命名") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 46.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("解读完成后自动生成标题", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            text = "按内容自动概括 6～14 字中文标题，也可在详情右上角手动触发",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = preferences.autoRenameEnabled,
-                        onCheckedChange = onSetAutoRenameEnabled,
-                    )
-                }
-
-                HorizontalDivider(color = extColors.hairline)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("重命名模型", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            text = renameSummary,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = { showRenameConfigDialog = true },
-                        modifier = Modifier.defaultMinSize(minHeight = 38.dp),
-                    ) {
-                        Text("单独配置")
-                    }
-                }
-            }
-        }
-
-        // 1. 外观与阅读（对齐 Anjian flow-byok / fold-v2-settings 内嵌分段选择器）
+        // 1. 外观与显示（全套象牙白嵌入式分段控制器 + 自定义拨动开关）
         if (selectedCategory == SettingsCategory.APPEARANCE) item {
             SettingsCard(title = "主题与信息密度") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -754,413 +725,356 @@ fun SettingsScreen(
                 HorizontalDivider(color = extColors.hairline)
 
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("高清小字模式", style = MaterialTheme.typography.bodyMedium)
+                        Text("高清小字拍照模式", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "细密合同/药袋提升至 2560px",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = "细密合同与药袋自动提升至 2560px",
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Switch(checked = preferences.highResSmallText, onCheckedChange = onSetHighResSmallText)
+                    Spacer(Modifier.width(12.dp))
+                    YorozuyaSwitch(checked = preferences.highResSmallText, onCheckedChange = onSetHighResSmallText)
                 }
             }
         }
 
-        // 2. 模型接口
+        // 2. 接口与重命名（模型接口置顶统一卡片，去除重复添加钮与大按钮）
         if (selectedCategory == SettingsCategory.PROVIDERS) {
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("模型接口", style = MaterialTheme.typography.titleMedium)
-                    Button(
-                        onClick = { showNewProviderDialog = true },
-                        modifier = Modifier.defaultMinSize(minHeight = 44.dp),
-                    ) {
-                        Icon(Icons.Outlined.Add, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("添加")
-                    }
-                }
-            }
-
-            if (providers.isEmpty()) {
-                item {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = extColors.highlightSurface,
-                        border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.35f)),
-                    ) {
+                if (providers.isEmpty()) {
+                    SettingsCard(title = "BYOK 模型接口（Keystore 加密）") {
                         Row(
-                            modifier = Modifier.padding(spacing.cardPadding),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Outlined.Security, contentDescription = null, tint = extColors.brandWarm)
+                            Icon(Icons.Outlined.Security, contentDescription = null, tint = extColors.brandWarm, modifier = Modifier.size(18.dp))
                             Text(
-                                text = "添加 API 后即可解读，离线仍可录音和存图。",
+                                text = "点击右上角「+ 添加接口」即可开启 AI 解读，离线仍可稳录和存图。",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
-                }
-            } else {
-                items(providers, key = { it.id }) { profile ->
-                    val testResult = testResultMap[profile.id]
-                    val isTesting = testingProviderId == profile.id
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = if (profile.isDefault) BorderStroke(1.dp, extColors.brandWarm) else BorderStroke(1.dp, extColors.hairline),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(spacing.cardPadding),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                } else {
+                    SettingsCard(title = "BYOK 模型接口（Keystore 加密）") {
+                        providers.forEachIndexed { idx, profile ->
+                            if (idx > 0) {
+                                HorizontalDivider(color = extColors.hairline)
+                            }
+                            val testResult = testResultMap[profile.id]
+                            val isTesting = testingProviderId == profile.id
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
                                     ) {
-                                        Text(profile.name, style = MaterialTheme.typography.titleMedium)
-                                        if (profile.isDefault) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
                                             Text(
-                                                text = "默认",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = extColors.brandWarm,
+                                                text = profile.name,
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            )
+                                            if (profile.isDefault) {
+                                                YorozuyaStatusPill(text = "默认", color = extColors.brandWarm)
+                                            }
+                                            YorozuyaStatusPill(
+                                                text = if (hasSecret(profile)) "Key 已加密" else "未填 Key",
+                                                color = if (hasSecret(profile)) extColors.success else extColors.warning,
                                             )
                                         }
+                                        Text(
+                                            text = "${if (profile.protocol == ProviderProtocol.OPENAI_COMPATIBLE) "OpenAI 兼容" else "Gemini 原生"} · ${profile.defaultModel}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Text(
+                                            text = profile.baseUrl,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
-                                    Text(
-                                        text = "${if (profile.protocol == ProviderProtocol.OPENAI_COMPATIBLE) "OpenAI 兼容" else "Gemini 原生"} · ${profile.defaultModel}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        text = profile.baseUrl,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        text = if (hasSecret(profile)) "Key 已加密" else "未填 Key",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (hasSecret(profile)) extColors.success else extColors.warning,
-                                    )
-                                }
-                                Row {
-                                    IconButton(
-                                        onClick = { editingProvider = profile },
-                                        modifier = Modifier.defaultMinSize(48.dp, 48.dp),
-                                    ) {
-                                        Icon(Icons.Outlined.Edit, contentDescription = "编辑提供商")
-                                    }
-                                    IconButton(
-                                        onClick = { onDeleteProvider(profile) },
-                                        modifier = Modifier.defaultMinSize(48.dp, 48.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Outlined.Delete,
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        YorozuyaGhostIconButton(
+                                            icon = Icons.Outlined.Edit,
+                                            contentDescription = "编辑提供商",
+                                            size = 30.dp,
+                                            onClick = { editingProvider = profile },
+                                        )
+                                        YorozuyaGhostIconButton(
+                                            icon = Icons.Outlined.DeleteOutline,
                                             contentDescription = "删除提供商",
-                                            tint = MaterialTheme.colorScheme.error,
+                                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
+                                            size = 30.dp,
+                                            onClick = { onDeleteProvider(profile) },
                                         )
                                     }
                                 }
-                            }
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (!profile.isDefault) {
-                                    OutlinedButton(
-                                        onClick = { onSetDefaultProvider(profile.id) },
-                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                    ) {
-                                        Icon(Icons.Outlined.CheckCircle, contentDescription = null)
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("设为默认")
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    YorozuyaGhostButton(
+                                        text = if (isTesting) "测试中..." else "连通性测试",
+                                        icon = Icons.Outlined.Refresh,
+                                        enabled = !isTesting,
+                                        height = 28.dp,
+                                        cornerRadius = 8.dp,
+                                        onClick = {
+                                            scope.launch {
+                                                testingProviderId = profile.id
+                                                val key = getSecret(profile).orEmpty()
+                                                val res = aiClient.testConnection(profile, key)
+                                                testResultMap = testResultMap + (profile.id to res)
+                                                testingProviderId = null
+                                            }
+                                        },
+                                    )
+                                    if (!profile.isDefault) {
+                                        YorozuyaGhostButton(
+                                            text = "设为默认",
+                                            icon = Icons.Outlined.CheckCircle,
+                                            height = 28.dp,
+                                            cornerRadius = 8.dp,
+                                            textColor = extColors.brandWarm,
+                                            onClick = { onSetDefaultProvider(profile.id) },
+                                        )
+                                    }
+                                    testResult?.let { res ->
+                                        YorozuyaStatusPill(
+                                            text = "${if (res.ok) "✓" else "✗"} ${res.latencyMs}ms",
+                                            color = if (res.ok) extColors.success else MaterialTheme.colorScheme.error,
+                                        )
                                     }
                                 }
-                                OutlinedButton(
-                                    enabled = !isTesting,
-                                    onClick = {
-                                        scope.launch {
-                                            testingProviderId = profile.id
-                                            val key = getSecret(profile).orEmpty()
-                                            val res = aiClient.testConnection(profile, key)
-                                            testResultMap = testResultMap + (profile.id to res)
-                                            testingProviderId = null
-                                        }
-                                    },
-                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                ) {
-                                    Icon(Icons.Outlined.Refresh, contentDescription = null)
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(if (isTesting) "测试中..." else "测试连通性")
-                                }
-                            }
 
-                            testResult?.let { res ->
-                                Text(
-                                    text = "${if (res.ok) "✓" else "✗"} ${res.message} (${res.latencyMs}ms)",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (res.ok) extColors.success else MaterialTheme.colorScheme.error,
-                                )
+                                if (testResult != null && !testResult.ok) {
+                                    Text(
+                                        text = testResult.message,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
-        }
 
-        // 3. 场景预设
-        if (selectedCategory == SettingsCategory.PRESETS) {
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("场景预设（${presets.size}）", style = MaterialTheme.typography.titleMedium)
-                    OutlinedButton(
-                        onClick = {
-                            editingPreset = PromptPreset(
-                                id = "custom-${UuidV7.generate().take(8)}",
-                                title = "",
-                                subtitle = "",
-                                category = PromptCategory.FREEFORM,
-                                supportedTools = listOf(ToolKind.VISION, ToolKind.AUDIO),
-                                iconKey = "chat_bubble_outline",
-                                systemPrompt = "请用简体中文清晰解读用户提供的日本生活资料，第一段固定为 `## 核心结论与行动项`。",
-                                userPromptTemplate = "请帮我解读以下内容。{{userNote}}",
-                                outputContract = PromptOutputContract("markdown", "## 核心结论与行动项"),
-                                sortOrder = 100 + presets.size,
-                                isBuiltin = false,
-                                version = 1,
-                            )
-                        },
-                        modifier = Modifier.defaultMinSize(minHeight = 44.dp),
-                    ) {
-                        Icon(Icons.Outlined.Add, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("新建")
+                val renameProvider = providers.firstOrNull { it.id == preferences.renameProviderId }
+                val renameSummary = buildString {
+                    append(renameProvider?.name ?: "跟随默认接口")
+                    if (preferences.renameModelOverride.isNotBlank()) {
+                        append(" · ${preferences.renameModelOverride}")
                     }
                 }
-            }
-
-            items(presets, key = { it.id }) { preset ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, extColors.hairline),
-                ) {
+                SettingsCard(title = "会话自动重命名") {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(spacing.cardPadding),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            Text("解读完成后自动生成标题", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                            Text(
+                                text = "按内容自动概括 6～14 字中文标题，也可在详情右上角手动触发",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        YorozuyaSwitch(
+                            checked = preferences.autoRenameEnabled,
+                            onCheckedChange = onSetAutoRenameEnabled,
+                        )
+                    }
+
+                    HorizontalDivider(color = extColors.hairline)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("重命名模型", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = renameSummary,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        YorozuyaGhostButton(
+                            text = "单独配置",
+                            height = 30.dp,
+                            onClick = { showRenameConfigDialog = true },
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. 场景预设（单张统一卡片 + 细发丝线分隔 + 30dp 幽灵图标钮）
+        if (selectedCategory == SettingsCategory.PRESETS) {
+            item {
+                SettingsCard(title = "全部场景预设（${presets.size}）") {
+                    presets.forEachIndexed { idx, preset ->
+                        if (idx > 0) {
+                            HorizontalDivider(color = extColors.hairline)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                ) {
+                                    Text(
+                                        text = preset.title,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    )
+                                    YorozuyaStatusPill(
+                                        text = if (preset.isBuiltin) "内置" else "自定义",
+                                        color = if (preset.isBuiltin) extColors.brandWarm else extColors.success,
+                                    )
+                                }
+                                Text(
+                                    text = preset.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (preset.isBuiltin) {
+                                    YorozuyaGhostIconButton(
+                                        icon = Icons.Outlined.ContentCopy,
+                                        contentDescription = "复制为自定义预设",
+                                        size = 30.dp,
+                                        onClick = {
+                                            editingPreset = preset.copy(
+                                                id = "custom-${preset.id}-${UuidV7.generate().take(4)}",
+                                                title = "${preset.title}（自定义）",
+                                                isBuiltin = false,
+                                                sortOrder = 100 + presets.size,
+                                            )
+                                        },
+                                    )
+                                } else {
+                                    YorozuyaGhostIconButton(
+                                        icon = Icons.Outlined.Edit,
+                                        contentDescription = "编辑自定义预设",
+                                        size = 30.dp,
+                                        onClick = { editingPreset = preset },
+                                    )
+                                    YorozuyaGhostIconButton(
+                                        icon = Icons.Outlined.DeleteOutline,
+                                        contentDescription = "删除自定义预设",
+                                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
+                                        size = 30.dp,
+                                        onClick = { onDeleteCustomPreset(preset.id) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3.5 回收站（1:1 对齐 fold-v2-settings .trash-row：单张主卡 + 内嵌深槽条目）
+        if (selectedCategory == SettingsCategory.TRASH) {
+            item {
+                SettingsCard(title = "回收站（30 天后自动清理）") {
+                    Text(
+                        text = if (trashRecords.isEmpty()) {
+                            "回收站当前为空。首页左滑或批量删除的记录会先安全暂存于此 30 天。"
+                        } else {
+                            "共 ${trashRecords.size} 条暂存记录，到期启动时自动彻底删除并释放本地空间。"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    trashRecords.forEach { record ->
+                        val remainingDays = remember(record.deletedAt) { remainingTrashDays(record.deletedAt) }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(extColors.recessedSurface)
+                                .border(1.dp, extColors.hairline, RoundedCornerShape(11.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Text(
+                                    text = record.title,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "剩余 ${remainingDays} 天 · ${if (record.toolType == RecordToolType.AUDIO) "录音" else "拍照"} · 删除于 ${TimeUtil.formatLocalTime(record.deletedAt ?: record.updatedAt)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    color = if (remainingDays <= 3) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Text(preset.title, style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    text = if (preset.isBuiltin) "内置" else "自定义",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (preset.isBuiltin) extColors.brandWarm else extColors.success,
-                                )
-                            }
-                            Text(
-                                text = preset.subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Row {
-                            if (preset.isBuiltin) {
-                                IconButton(
-                                    onClick = {
-                                        editingPreset = preset.copy(
-                                            id = "custom-${preset.id}-${UuidV7.generate().take(4)}",
-                                            title = "${preset.title}（自定义）",
-                                            isBuiltin = false,
-                                            sortOrder = 100 + presets.size,
-                                        )
-                                    },
-                                    modifier = Modifier.defaultMinSize(48.dp, 48.dp),
-                                ) {
-                                    Icon(Icons.Outlined.ContentCopy, contentDescription = "复制为自定义预设")
-                                }
-                            } else {
-                                IconButton(
-                                    onClick = { editingPreset = preset },
-                                    modifier = Modifier.defaultMinSize(48.dp, 48.dp),
-                                ) {
-                                    Icon(Icons.Outlined.Edit, contentDescription = "编辑自定义预设")
-                                }
-                                IconButton(
-                                    onClick = { onDeleteCustomPreset(preset.id) },
-                                    modifier = Modifier.defaultMinSize(48.dp, 48.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.Delete,
-                                        contentDescription = "删除自定义预设",
-                                        tint = MaterialTheme.colorScheme.error,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 3.5 回收站（30 天自动过期清理）
-        if (selectedCategory == SettingsCategory.TRASH) {
-            item {
-                SettingsCard(title = "30 天自动清理保护") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (trashRecords.isEmpty()) "回收站当前为空" else "共 ${trashRecords.size} 条待清理记录",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            Text(
-                                text = "删除的录音与拍照记录会保留 30 天，到期启动时自动彻底删除并释放本地空间。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (trashRecords.isNotEmpty()) {
-                            Spacer(Modifier.width(8.dp))
-                            OutlinedButton(
-                                onClick = { confirmEmptyTrash = true },
-                                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
-                            ) {
-                                Text("清空", color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (trashRecords.isEmpty()) {
-                item {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, extColors.hairline),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 28.dp, horizontal = 16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text("没有已删除的记录", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                text = "在首页左滑或批量删除时，记录会先安全暂存在这里。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            } else {
-                items(trashRecords, key = { it.id }) { record ->
-                    val remainingDays = remember(record.deletedAt) { remainingTrashDays(record.deletedAt) }
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, extColors.hairline),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(spacing.cardPadding),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text(
-                                        text = record.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                                    ) {
-                                        Text(
-                                            text = if (record.toolType == RecordToolType.AUDIO) "录音" else "拍照",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = "剩余 ${remainingDays} 天",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (remainingDays <= 3) MaterialTheme.colorScheme.error else extColors.brandWarm,
-                                )
-                            }
-
-                            Text(
-                                text = "删除于 ${TimeUtil.formatLocalTime(record.deletedAt ?: record.updatedAt)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                TextButton(onClick = { onPermanentlyDeleteTrashRecord(record.id) }) {
-                                    Text("彻底删除", color = MaterialTheme.colorScheme.error)
-                                }
-                                Spacer(Modifier.width(6.dp))
-                                OutlinedButton(
+                                YorozuyaGhostButton(
+                                    text = "恢复",
+                                    height = 28.dp,
+                                    cornerRadius = 8.dp,
                                     onClick = { onRestoreTrashRecord(record.id) },
-                                    modifier = Modifier.defaultMinSize(minHeight = 38.dp),
-                                ) {
-                                    Text("恢复记录")
-                                }
+                                )
+                                YorozuyaGhostIconButton(
+                                    icon = Icons.Outlined.DeleteOutline,
+                                    contentDescription = "彻底删除",
+                                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
+                                    size = 28.dp,
+                                    onClick = { onPermanentlyDeleteTrashRecord(record.id) },
+                                )
                             }
                         }
                     }
@@ -1170,48 +1084,31 @@ fun SettingsScreen(
 
         // 4. 关于与诊断入口
         if (selectedCategory == SettingsCategory.ABOUT) item {
-            SettingsCard(title = "关于") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("万事屋 Yorozuya", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = "版本 v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${BuildConfig.GIT_SHA}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = extColors.hairline)
-
+            SettingsCard(title = "诊断与链接") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { showLogsDialog = true }
-                        .padding(vertical = 8.dp),
+                        .padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("请求日志与诊断", style = MaterialTheme.typography.bodyLarge)
+                        Text("请求日志与诊断", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
                         Text(
                             text = if (failedCount > 0) {
                                 "共 ${requestLogs.size} 条 · 失败 $failedCount 条（已脱敏）"
                             } else {
                                 "共 ${requestLogs.size} 条请求记录（已脱敏）"
                             },
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             color = if (failedCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Text(
+                    YorozuyaGhostButton(
                         text = "查看",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = extColors.brandWarm,
+                        height = 28.dp,
+                        onClick = { showLogsDialog = true },
                     )
                 }
 
@@ -1221,22 +1118,22 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { crashReportText = CrashDiagnostics.buildReport(context) }
-                        .padding(vertical = 8.dp),
+                        .padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("崩溃诊断报告", style = MaterialTheme.typography.bodyLarge)
+                        Text("崩溃诊断报告", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
                         Text(
                             text = "查看最近闪退原因、系统退出码与音频步骤记录",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Text(
+                    YorozuyaGhostButton(
                         text = "查看",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = extColors.brandWarm,
+                        height = 28.dp,
+                        onClick = { crashReportText = CrashDiagnostics.buildReport(context) },
                     )
                 }
 
@@ -1252,15 +1149,15 @@ fun SettingsScreen(
                                 showUpdateConfigDialog = true
                             }
                         }
-                        .padding(vertical = 8.dp),
+                        .padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("GitHub 仓库", style = MaterialTheme.typography.bodyLarge)
+                        Text("GitHub 仓库", style = MaterialTheme.typography.bodyMedium)
                         Text(
                             text = effectiveRepoSlug.ifBlank { "尚未配置仓库，点击设置" },
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -1268,6 +1165,7 @@ fun SettingsScreen(
                         imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                         contentDescription = "打开 GitHub 仓库",
                         tint = extColors.brandWarm,
+                        modifier = Modifier.size(16.dp),
                     )
                 }
 
@@ -1277,15 +1175,15 @@ fun SettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { openExternalUrl("https://github.com/$effectiveRepoSlug/releases") }
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Releases 发布页", style = MaterialTheme.typography.bodyLarge)
+                            Text("Releases 发布页", style = MaterialTheme.typography.bodyMedium)
                             Text(
                                 text = "查看历史版本更新日志与 APK 安装包",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -1293,6 +1191,7 @@ fun SettingsScreen(
                             imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                             contentDescription = "打开 Releases",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
@@ -1302,15 +1201,15 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { openExternalUrl("https://github.com/settings/personal-access-tokens/new") }
-                        .padding(vertical = 8.dp),
+                        .padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("创建只读更新 Token", style = MaterialTheme.typography.bodyLarge)
+                        Text("创建只读更新 Token", style = MaterialTheme.typography.bodyMedium)
                         Text(
                             text = "前往 GitHub 生成仅含 Contents: Read 权限的 PAT",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -1318,6 +1217,7 @@ fun SettingsScreen(
                         imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                         contentDescription = "创建 GitHub Token",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }

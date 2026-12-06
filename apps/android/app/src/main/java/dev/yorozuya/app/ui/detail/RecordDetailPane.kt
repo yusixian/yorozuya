@@ -483,23 +483,27 @@ fun RecordDetailPane(
                                                 color = extColors.brandWarm,
                                             )
                                         }
-                                        TextButton(
-                                            onClick = {
-                                                clipboard.setText(AnnotatedString(split.coreBody))
-                                                copiedSticky = true
-                                            },
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                            modifier = Modifier.defaultMinSize(minHeight = 28.dp),
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable {
+                                                    clipboard.setText(AnnotatedString(split.coreBody))
+                                                    copiedSticky = true
+                                                }
+                                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Outlined.ContentCopy,
                                                 contentDescription = "复制核心结论",
-                                                modifier = Modifier.size(14.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(13.dp),
                                             )
-                                            Spacer(Modifier.width(4.dp))
                                             Text(
                                                 text = if (copiedSticky) "已复制" else "复制",
-                                                style = MaterialTheme.typography.labelSmall,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                                color = if (copiedSticky) extColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
                                     }

@@ -96,6 +96,7 @@ import dev.yorozuya.app.ui.components.YorozuyaCard
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
 import dev.yorozuya.app.ui.components.YorozuyaSectionLabel
+import dev.yorozuya.app.ui.components.YorozuyaSwitch
 import dev.yorozuya.app.ui.components.YorozuyaTextField
 
 @Composable
@@ -684,7 +685,8 @@ fun AudioToolScreen(
                         }
                     }
                     if (activeInstalledModel != null) {
-                        Switch(
+                        Spacer(Modifier.width(10.dp))
+                        YorozuyaSwitch(
                             checked = preferences.liveSubtitlesEnabled,
                             onCheckedChange = onSetLiveSubtitlesEnabled,
                         )
@@ -714,7 +716,8 @@ fun AudioToolScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Switch(
+                        Spacer(Modifier.width(10.dp))
+                        YorozuyaSwitch(
                             checked = preferences.liveTranslateEnabled,
                             onCheckedChange = onSetLiveTranslateEnabled,
                         )
