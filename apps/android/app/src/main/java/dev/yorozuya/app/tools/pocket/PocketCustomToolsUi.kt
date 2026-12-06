@@ -404,7 +404,7 @@ internal fun DeclarativeFormToolPane(
                 })
             },
         ) {
-            Text("删除后将从工具箱与首页快捷位移除（导出 JSON 可随时重新导入）。", style = MaterialTheme.typography.bodySmall)
+            Text("将从工具箱与首页快捷位移除。", style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -888,7 +888,6 @@ internal fun PocketToolAiCreatorDialog(
 
     YorozuyaDialog(
         title = "AI 自制小工具",
-        subtitle = "一句话生成表单或离线微应用",
         onDismissRequest = { if (!generating) onDismiss() },
         actions = {
             YorozuyaGhostButton("取消", height = 36.dp, enabled = !generating, onClick = onDismiss)

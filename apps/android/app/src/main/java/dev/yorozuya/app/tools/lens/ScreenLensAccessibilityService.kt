@@ -5,13 +5,16 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
+import android.os.SystemClock
 import android.view.Display
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.Executors
 import kotlin.coroutines.resume
 
 /**
@@ -23,6 +26,9 @@ import kotlin.coroutines.resume
 class ScreenLensAccessibilityService : AccessibilityService(), AccessibilityCaptureBridge {
 
     private val screenshotMutex = Mutex()
+    private val screenshotExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "yorozuya-a11y-shot").apply { isDaemon = true }
+    }
     private var lastScreenshotAtMs: Long = 0L
 
     override fun onServiceConnected() {
@@ -60,13 +66,24 @@ class ScreenLensAccessibilityService : AccessibilityService(), AccessibilityCapt
             ScreenLensRuntime.accessibilityBridge = null
         }
         ScreenLensRuntime.setAccessibilityConnected(false)
+        runCatching { screenshotExecutor.shutdownNow() }
         super.onDestroy()
     }
 
     override fun getOverlayHostContext(): Context = this
 
+    private fun resolveViewportBounds(): Rect {
+        val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+        return if (wm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Rect(wm.maximumWindowMetrics.bounds)
+        } else {
+            val dm = resources.displayMetrics
+            Rect(0, 0, dm.widthPixels.coerceAtLeast(360), dm.heightPixels.coerceAtLeast(640))
+        }
+    }
+
     override fun snapshotTextNodes(selfPackageName: String): List<ScreenTextNode> {
-        val collected = ArrayList<ScreenTextNode>(96)
+        val collected = ArrayList<ScreenTextNode>(64)
         val visitedRoots = ArrayList<AccessibilityNodeInfo>()
 
         runCatching {
@@ -92,28 +109,59 @@ class ScreenLensAccessibilityService : AccessibilityService(), AccessibilityCapt
             }
         }
 
+        val viewport = resolveViewportBounds()
         val rect = Rect()
+        val budget = TraversalBudget(
+            deadlineUptimeMs = SystemClock.uptimeMillis() + MAX_TRAVERSAL_MS,
+            maxVisited = MAX_VISITED_NODES,
+            maxCollected = MAX_COLLECTED_NODES,
+        )
         for (root in visitedRoots) {
+            if (budget.exhausted(collected.size)) break
             traverseNode(
                 node = root,
                 depth = 0,
                 selfPackageName = selfPackageName,
+                viewport = viewport,
                 tempRect = rect,
+                budget = budget,
                 out = collected,
             )
         }
         return collected
     }
 
+    private class TraversalBudget(
+        val deadlineUptimeMs: Long,
+        val maxVisited: Int,
+        val maxCollected: Int,
+        var visited: Int = 0,
+    ) {
+        fun exhausted(collectedSize: Int): Boolean {
+            if (visited >= maxVisited || collectedSize >= maxCollected) return true
+            // 每 16 个节点检查一次时间预算，避免高频调用系统时钟
+            if ((visited and 0xF) == 0 && SystemClock.uptimeMillis() >= deadlineUptimeMs) return true
+            return false
+        }
+    }
+
     private fun traverseNode(
         node: AccessibilityNodeInfo,
         depth: Int,
         selfPackageName: String,
+        viewport: Rect,
         tempRect: Rect,
+        budget: TraversalBudget,
         out: MutableList<ScreenTextNode>,
     ) {
-        if (depth > 28 || out.size >= 400) return
+        if (depth > MAX_TRAVERSAL_DEPTH || budget.exhausted(out.size)) return
+        budget.visited++
+
         if (!node.isVisibleToUser) return
+
+        // 视窗剪枝：节点矩形完全落在屏幕视窗外时直接跳过整棵子树（大幅规避 Chrome 多屏 DOM 遍历卡顿）
+        node.getBoundsInScreen(tempRect)
+        if (tempRect.isEmpty || !Rect.intersects(tempRect, viewport)) return
 
         val pkg = node.packageName?.toString().orEmpty()
         if (pkg == selfPackageName) return
@@ -123,14 +171,17 @@ class ScreenLensAccessibilityService : AccessibilityService(), AccessibilityCapt
             val rawText = node.text?.toString()?.trim().orEmpty()
                 .ifEmpty { node.contentDescription?.toString()?.trim().orEmpty() }
             if (rawText.isNotEmpty()) {
-                node.getBoundsInScreen(tempRect)
-                if (!tempRect.isEmpty) {
+                val left = tempRect.left.coerceIn(viewport.left, viewport.right)
+                val top = tempRect.top.coerceIn(viewport.top, viewport.bottom)
+                val right = tempRect.right.coerceIn(viewport.left, viewport.right)
+                val bottom = tempRect.bottom.coerceIn(viewport.top, viewport.bottom)
+                if (right > left && bottom > top) {
                     out += ScreenTextNode(
                         rect = ScreenRect(
-                            left = tempRect.left,
-                            top = tempRect.top,
-                            right = tempRect.right,
-                            bottom = tempRect.bottom,
+                            left = left,
+                            top = top,
+                            right = right,
+                            bottom = bottom,
                         ),
                         text = rawText,
                         isPassword = false,
@@ -144,8 +195,9 @@ class ScreenLensAccessibilityService : AccessibilityService(), AccessibilityCapt
 
         val childCount = node.childCount
         for (i in 0 until childCount) {
+            if (budget.exhausted(out.size)) break
             val child = node.getChild(i) ?: continue
-            traverseNode(child, depth + 1, selfPackageName, tempRect, out)
+            traverseNode(child, depth + 1, selfPackageName, viewport, tempRect, budget, out)
         }
     }
 
@@ -164,9 +216,10 @@ class ScreenLensAccessibilityService : AccessibilityService(), AccessibilityCapt
 
         suspendCancellableCoroutine { cont ->
             try {
+                // 使用后台单线程 Executor 执行硬件帧拷贝，绝不在 UI 主线程同步拷贝 20MB+ 显存
                 takeScreenshot(
                     Display.DEFAULT_DISPLAY,
-                    mainExecutor,
+                    screenshotExecutor,
                     object : TakeScreenshotCallback {
                         override fun onSuccess(screenshot: ScreenshotResult) {
                             val buffer = screenshot.hardwareBuffer
@@ -223,5 +276,9 @@ class ScreenLensAccessibilityService : AccessibilityService(), AccessibilityCapt
     companion object {
         // Android 系统限制约 333ms，留安全余量 380ms
         private const val MIN_SCREENSHOT_INTERVAL_MS = 380L
+        private const val MAX_TRAVERSAL_DEPTH = 20
+        private const val MAX_VISITED_NODES = 320
+        private const val MAX_COLLECTED_NODES = 140
+        private const val MAX_TRAVERSAL_MS = 100L
     }
 }

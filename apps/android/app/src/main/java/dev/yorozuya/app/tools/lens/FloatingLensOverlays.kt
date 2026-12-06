@@ -615,8 +615,9 @@ internal fun FloatingResultCardOverlay(
     onTogglePin: () -> Unit,
     onToggleReadingMode: () -> Unit,
     onToggleResultStyle: () -> Unit,
-    onRecrop: () -> Unit,
+    onAdjustTargetRect: (ScreenRect) -> Unit,
     onSpeakText: (String) -> Unit,
+    onSaveCropImage: () -> Unit,
     onUnpinnedPositionChanged: (x: Int, y: Int) -> Unit,
     onPinnedWindowDrag: (dx: Float, dy: Float) -> Unit,
     onDeepRead: () -> Unit,
@@ -631,15 +632,22 @@ internal fun FloatingResultCardOverlay(
         mutableStateOf(state.defaultExpandOriginal)
     }
     var peekingOriginal by remember { mutableStateOf(false) }
+    var resizingAnchor by remember { mutableStateOf(false) }
+    var liveAnchorRect by remember(state.targetRect) { mutableStateOf(state.targetRect) }
     var speakingWord by remember(state.sourceText) { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
-        onDispose { peekingOriginal = false }
+        onDispose {
+            peekingOriginal = false
+            resizingAnchor = false
+        }
     }
 
-    // 透视原图时将译卡本体完全淡隐为 0f（保留活跃手势跟踪），彻底避免半透明文字残影糊在原图上
+    val hideCardForOriginalView = peekingOriginal || resizingAnchor
+
+    // 透视原图或拖拽选区四角微调时，将译卡本体完全淡隐为 0f（保留活跃手势跟踪），彻底避免残影挡字
     val cardAlpha by animateFloatAsState(
-        targetValue = if (peekingOriginal) 0f else 1f,
+        targetValue = if (hideCardForOriginalView) 0f else 1f,
         animationSpec = tween(durationMillis = 100),
         label = "peekAlpha",
     )
@@ -684,7 +692,7 @@ internal fun FloatingResultCardOverlay(
                     else -> LensAmber.copy(alpha = 0.38f)
                 },
             ),
-            shadowElevation = if (peekingOriginal) 0.dp else 14.dp,
+            shadowElevation = 14.dp,
         ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -755,13 +763,6 @@ internal fun FloatingResultCardOverlay(
                                     label = if (state.resultStyle == LensResultStyle.IN_PLACE) "⇄旁侧" else "⇄原位",
                                     active = false,
                                     onClick = onToggleResultStyle,
-                                )
-                            }
-                            if (state.canRecrop && !state.pinned) {
-                                HeaderMiniChip(
-                                    label = "重框",
-                                    active = false,
-                                    onClick = onRecrop,
                                 )
                             }
                             Box(
@@ -1035,6 +1036,31 @@ internal fun FloatingResultCardOverlay(
                                 )
                             }
                         }
+
+                        if (state.canDeepReadImage) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0x14F4EFE6))
+                                    .clickable(onClick = onSaveCropImage)
+                                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Download,
+                                    contentDescription = "保存选区截图",
+                                    tint = LensAmber,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    text = "存图",
+                                    color = LensTextPrimary,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
                     }
 
                     // 底部主动作按钮行
@@ -1092,41 +1118,172 @@ internal fun FloatingResultCardOverlay(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = { if (!peekingOriginal) onDismiss() },
+                    onClick = { if (!hideCardForOriginalView) onDismiss() },
                 ),
         ) {
             val maxWPx = with(density) { maxWidth.toPx() }
             val maxHPx = with(density) { maxHeight.toPx() }
+            val minRectWPx = with(density) { 48.dp.toPx() }
+            val minRectHPx = with(density) { 30.dp.toPx() }
+            val cornerTouchPx = with(density) { 34.dp.toPx() }
+            val cornerArmPx = with(density) { 14.dp.toPx() }
+            val cornerStrokePx = with(density) { 3.dp.toPx() }
+            val edgeMarginPx = with(density) { 4.dp.toPx() }
 
-            // 旁侧对照或透视态下在原选区外扩留白绘制克制暖琥珀虚线锚框，绝不压住气泡内文字
-            val anchor = state.targetRect
-            if (anchor != null && (state.resultStyle == LensResultStyle.FLOATING_BESIDE || peekingOriginal)) {
-                val expandPx = with(density) { if (peekingOriginal) 5.dp.toPx() else 2.dp.toPx() }
-                val strokePx = with(density) { 1.8.dp.toPx() }
-                val cornerPx = with(density) { 14.dp.toPx() }
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val left = (anchor.left.toFloat() - expandPx).coerceAtLeast(2f)
-                    val top = (anchor.top.toFloat() - expandPx).coerceAtLeast(2f)
-                    val right = (anchor.right.toFloat() + expandPx).coerceAtMost(size.width - 2f)
-                    val bottom = (anchor.bottom.toFloat() + expandPx).coerceAtMost(size.height - 2f)
-                    if (right > left && bottom > top) {
+            // 选区暖琥珀虚线锚框 + 四角 L 形微调把手（外扩留白绝不压字）
+            val anchor = liveAnchorRect
+            val showAnchorOutline = anchor != null && (state.resultStyle == LensResultStyle.FLOATING_BESIDE || hideCardForOriginalView)
+            if (anchor != null) {
+                val expandPx = with(density) { if (hideCardForOriginalView) 5.dp.toPx() else 3.dp.toPx() }
+                val strokePx = with(density) { if (resizingAnchor) 2.2.dp.toPx() else 1.8.dp.toPx() }
+                val cornerPx = with(density) { 12.dp.toPx() }
+                val drawLeft = (anchor.left.toFloat() - expandPx).coerceAtLeast(2f)
+                val drawTop = (anchor.top.toFloat() - expandPx).coerceAtLeast(2f)
+                val drawRight = (anchor.right.toFloat() + expandPx).coerceAtMost(maxWPx - 2f)
+                val drawBottom = (anchor.bottom.toFloat() + expandPx).coerceAtMost(maxHPx - 2f)
+
+                if (showAnchorOutline && drawRight > drawLeft && drawBottom > drawTop) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
                         drawRoundRect(
-                            color = LensAmber.copy(alpha = if (peekingOriginal) 0.70f else 0.52f),
-                            topLeft = Offset(left, top),
-                            size = Size(right - left, bottom - top),
+                            color = LensAmber.copy(alpha = if (hideCardForOriginalView) 0.78f else 0.50f),
+                            topLeft = Offset(drawLeft, drawTop),
+                            size = Size(drawRight - drawLeft, drawBottom - drawTop),
                             cornerRadius = CornerRadius(cornerPx, cornerPx),
                             style = Stroke(width = strokePx, pathEffect = anchorDash),
                         )
+                        // 四角 L 形可拖拽提示把手
+                        val arm = min(cornerArmPx, min((drawRight - drawLeft) * 0.35f, (drawBottom - drawTop) * 0.35f))
+                        val handleColor = if (resizingAnchor) LensIvory else LensAmber
+                        // 左上
+                        drawLine(handleColor, Offset(drawLeft, drawTop + arm), Offset(drawLeft, drawTop), cornerStrokePx, StrokeCap.Round)
+                        drawLine(handleColor, Offset(drawLeft, drawTop), Offset(drawLeft + arm, drawTop), cornerStrokePx, StrokeCap.Round)
+                        // 右上
+                        drawLine(handleColor, Offset(drawRight - arm, drawTop), Offset(drawRight, drawTop), cornerStrokePx, StrokeCap.Round)
+                        drawLine(handleColor, Offset(drawRight, drawTop), Offset(drawRight, drawTop + arm), cornerStrokePx, StrokeCap.Round)
+                        // 左下
+                        drawLine(handleColor, Offset(drawLeft, drawBottom - arm), Offset(drawLeft, drawBottom), cornerStrokePx, StrokeCap.Round)
+                        drawLine(handleColor, Offset(drawLeft, drawBottom), Offset(drawLeft + arm, drawBottom), cornerStrokePx, StrokeCap.Round)
+                        // 右下
+                        drawLine(handleColor, Offset(drawRight - arm, drawBottom), Offset(drawRight, drawBottom), cornerStrokePx, StrokeCap.Round)
+                        drawLine(handleColor, Offset(drawRight, drawBottom), Offset(drawRight, drawBottom - arm), cornerStrokePx, StrokeCap.Round)
                     }
                 }
             }
 
             cardContent(maxWPx, maxHPx)
 
-            // 透视状态提示胶囊固定在屏幕安全区外沿（避开原选区，彻底不遮挡任何原文与选框）
+            // 四角独立外置拖拽热区（无论原位或旁侧模式，直接捏住四角即可微调选区，松手原地重译）
+            if (anchor != null) {
+                val expandPx = with(density) { if (hideCardForOriginalView) 5.dp.toPx() else 3.dp.toPx() }
+                val handleLeft = (anchor.left.toFloat() - expandPx).coerceAtLeast(2f)
+                val handleTop = (anchor.top.toFloat() - expandPx).coerceAtLeast(2f)
+                val handleRight = (anchor.right.toFloat() + expandPx).coerceAtMost(maxWPx - 2f)
+                val handleBottom = (anchor.bottom.toFloat() + expandPx).coerceAtMost(maxHPx - 2f)
+                val halfTouch = cornerTouchPx / 2f
+
+                val corners = listOf(
+                    CropDragHandle.TOP_LEFT to Offset(handleLeft, handleTop),
+                    CropDragHandle.TOP_RIGHT to Offset(handleRight, handleTop),
+                    CropDragHandle.BOTTOM_LEFT to Offset(handleLeft, handleBottom),
+                    CropDragHandle.BOTTOM_RIGHT to Offset(handleRight, handleBottom),
+                )
+                corners.forEach { (cornerHandle, center) ->
+                    val boxX = (center.x - halfTouch).coerceIn(0f, (maxWPx - cornerTouchPx).coerceAtLeast(0f))
+                    val boxY = (center.y - halfTouch).coerceIn(0f, (maxHPx - cornerTouchPx).coerceAtLeast(0f))
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(boxX.roundToInt(), boxY.roundToInt()) }
+                            .size(with(density) { cornerTouchPx.toDp() })
+                            .pointerInput(state.targetRect, cornerHandle, maxWPx, maxHPx) {
+                                var startRect: ScreenRect? = null
+                                var movedPx = 0f
+                                detectDragGestures(
+                                    onDragStart = {
+                                        startRect = liveAnchorRect ?: state.targetRect
+                                        movedPx = 0f
+                                        resizingAnchor = true
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    },
+                                    onDragCancel = {
+                                        resizingAnchor = false
+                                        startRect?.let { liveAnchorRect = it }
+                                    },
+                                    onDragEnd = {
+                                        val finalRect = liveAnchorRect
+                                        val initial = startRect
+                                        resizingAnchor = false
+                                        if (finalRect != null && initial != null && movedPx > 8f && finalRect != initial) {
+                                            onAdjustTargetRect(finalRect)
+                                        }
+                                    },
+                                ) { change, dragAmount ->
+                                    change.consume()
+                                    val cur = liveAnchorRect ?: return@detectDragGestures
+                                    movedPx += kotlin.math.hypot(dragAmount.x.toDouble(), dragAmount.y.toDouble()).toFloat()
+                                    var l = cur.left.toFloat()
+                                    var t = cur.top.toFloat()
+                                    var r = cur.right.toFloat()
+                                    var b = cur.bottom.toFloat()
+                                    when (cornerHandle) {
+                                        CropDragHandle.TOP_LEFT -> {
+                                            l = (l + dragAmount.x).coerceIn(edgeMarginPx, r - minRectWPx)
+                                            t = (t + dragAmount.y).coerceIn(edgeMarginPx, b - minRectHPx)
+                                        }
+                                        CropDragHandle.TOP_RIGHT -> {
+                                            r = (r + dragAmount.x).coerceIn(l + minRectWPx, maxWPx - edgeMarginPx)
+                                            t = (t + dragAmount.y).coerceIn(edgeMarginPx, b - minRectHPx)
+                                        }
+                                        CropDragHandle.BOTTOM_LEFT -> {
+                                            l = (l + dragAmount.x).coerceIn(edgeMarginPx, r - minRectWPx)
+                                            b = (b + dragAmount.y).coerceIn(t + minRectHPx, maxHPx - edgeMarginPx)
+                                        }
+                                        CropDragHandle.BOTTOM_RIGHT -> {
+                                            r = (r + dragAmount.x).coerceIn(l + minRectWPx, maxWPx - edgeMarginPx)
+                                            b = (b + dragAmount.y).coerceIn(t + minRectHPx, maxHPx - edgeMarginPx)
+                                        }
+                                        else -> Unit
+                                    }
+                                    liveAnchorRect = ScreenRect(l.roundToInt(), t.roundToInt(), r.roundToInt(), b.roundToInt())
+                                }
+                            },
+                    ) {
+                        // 原位模式下未透视时也显示极克制的四角 L 标提示可拖微调
+                        if (!showAnchorOutline) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val cx = size.width / 2f
+                                val cy = size.height / 2f
+                                val arm = with(density) { 10.dp.toPx() }
+                                val stroke = with(density) { 2.4.dp.toPx() }
+                                val c = LensAmber.copy(alpha = 0.72f)
+                                when (cornerHandle) {
+                                    CropDragHandle.TOP_LEFT -> {
+                                        drawLine(c, Offset(cx, cy + arm), Offset(cx, cy), stroke, StrokeCap.Round)
+                                        drawLine(c, Offset(cx, cy), Offset(cx + arm, cy), stroke, StrokeCap.Round)
+                                    }
+                                    CropDragHandle.TOP_RIGHT -> {
+                                        drawLine(c, Offset(cx - arm, cy), Offset(cx, cy), stroke, StrokeCap.Round)
+                                        drawLine(c, Offset(cx, cy), Offset(cx, cy + arm), stroke, StrokeCap.Round)
+                                    }
+                                    CropDragHandle.BOTTOM_LEFT -> {
+                                        drawLine(c, Offset(cx, cy - arm), Offset(cx, cy), stroke, StrokeCap.Round)
+                                        drawLine(c, Offset(cx, cy), Offset(cx + arm, cy), stroke, StrokeCap.Round)
+                                    }
+                                    CropDragHandle.BOTTOM_RIGHT -> {
+                                        drawLine(c, Offset(cx - arm, cy), Offset(cx, cy), stroke, StrokeCap.Round)
+                                        drawLine(c, Offset(cx, cy), Offset(cx, cy - arm), stroke, StrokeCap.Round)
+                                    }
+                                    else -> Unit
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 透视或拖拽微调状态提示胶囊固定在屏幕安全区外沿（避开原选区，彻底不遮挡任何原文与选框）
             val hudAtTop = anchor != null && anchor.bottom.toFloat() > maxHPx * 0.76f
             AnimatedVisibility(
-                visible = peekingOriginal,
+                visible = hideCardForOriginalView,
                 enter = fadeIn(tween(90)),
                 exit = fadeOut(tween(90)),
                 modifier = Modifier
@@ -1143,13 +1300,13 @@ internal fun FloatingResultCardOverlay(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Visibility,
+                        imageVector = if (resizingAnchor) Icons.Outlined.Crop else Icons.Outlined.Visibility,
                         contentDescription = null,
                         tint = LensAmber,
                         modifier = Modifier.size(13.dp),
                     )
                     Text(
-                        text = "透视原图 · 松手恢复",
+                        text = if (resizingAnchor) "调整选区 · 松手重译" else "透视原图 · 松手恢复",
                         color = LensIvory,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -1222,6 +1379,7 @@ internal fun FrozenCropOverlay(
     lastCropRect: ScreenRect? = null,
     ocrBlocks: List<ScreenTextNode> = emptyList(),
     onTranslateRect: (ScreenRect) -> Unit,
+    onSaveImageRect: (ScreenRect) -> Unit,
     onPickWordsRect: (ScreenRect) -> Unit,
     onDeepReadRect: (ScreenRect) -> Unit,
     onDismiss: () -> Unit,
@@ -1539,8 +1697,14 @@ internal fun FrozenCropOverlay(
                     label = "翻译",
                     icon = Icons.Outlined.Translate,
                     primary = true,
-                    modifier = Modifier.weight(1.15f),
+                    modifier = Modifier.weight(1.1f),
                     onClick = { onTranslateRect(mapBoxToBitmap(activeBox)) },
+                )
+                CardActionPill(
+                    label = "存图",
+                    icon = Icons.Outlined.Download,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSaveImageRect(mapBoxToBitmap(activeBox)) },
                 )
                 CardActionPill(
                     label = "取字",
@@ -1553,12 +1717,6 @@ internal fun FrozenCropOverlay(
                     icon = Icons.Outlined.AutoAwesome,
                     modifier = Modifier.weight(1f),
                     onClick = { onDeepReadRect(mapBoxToBitmap(activeBox)) },
-                )
-                CardActionPill(
-                    label = "重选",
-                    icon = Icons.Outlined.Refresh,
-                    modifier = Modifier.weight(0.95f),
-                    onClick = { box = null },
                 )
             }
         } else if (activeBox == null) {

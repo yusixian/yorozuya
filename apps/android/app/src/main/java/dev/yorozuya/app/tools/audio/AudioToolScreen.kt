@@ -418,11 +418,6 @@ fun AudioToolScreen(
                     letterSpacing = 1.sp,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
-                Text(
-                    text = "支持锁屏 · 每 4 分钟自动分段",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 SymmetricWaveform(
                     level = if (recState.phase == RecordingPhase.RECORDING) recState.amplitudeLevel else 0.14f,
                     active = recState.phase == RecordingPhase.RECORDING,
@@ -698,7 +693,7 @@ fun AudioToolScreen(
                         Column {
                             Text("录音实时字幕", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
                             Text(
-                                text = activeInstalledModel?.summary ?: "未下载离线模型，前往设置安装",
+                                text = activeInstalledModel?.summary ?: "未安装离线模型",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -728,14 +723,11 @@ fun AudioToolScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("同步翻成中文", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                text = "联网实时翻译，断网保留原文",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Text(
+                            text = "同步翻成中文",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
                         Spacer(Modifier.width(10.dp))
                         YorozuyaSwitch(
                             checked = preferences.liveTranslateEnabled,

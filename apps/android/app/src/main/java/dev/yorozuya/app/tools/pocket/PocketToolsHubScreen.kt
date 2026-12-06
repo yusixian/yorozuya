@@ -192,21 +192,13 @@ fun PocketToolsHubScreen(
                                 Icon(pocketToolIcon(desc.iconKey), null, tint = extColors.brandWarm, modifier = Modifier.size(16.dp))
                             }
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = desc.title,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = desc.subtitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        Text(
+                            text = desc.title,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                     val isPinnedTop = config.enabledToolIds.take(3).contains(desc.id)
                     YorozuyaGhostButton(
@@ -443,17 +435,10 @@ private fun PocketToolsCatalogPane(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column {
-                Text(
-                    text = "工具箱",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                )
-                Text(
-                    text = "离线工具 · AI 自制",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = "工具箱",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            )
             YorozuyaGhostIconButton(
                 icon = Icons.Outlined.Tune,
                 contentDescription = "管理工具开关与首页快捷位",
@@ -510,7 +495,7 @@ private fun PocketToolsCatalogPane(
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     )
                     Text(
-                        text = if (screenLensActive) "已开启 · 点此设置" else "悬浮球 · 圈选 / 全屏双语 / 取字",
+                        text = if (screenLensActive) "已开启" else "悬浮球译屏",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -709,10 +694,7 @@ fun PocketToolManagerDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("首页快捷位", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-                        Text("关闭后首页仅显示记录列表", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    Text("首页快捷位", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
                     YorozuyaSwitch(
                         checked = config.showHomeShelf,
                         onCheckedChange = { scope.launch { configStore.setShowHomeShelf(it) } },
@@ -724,10 +706,7 @@ fun PocketToolManagerDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("首页显示屏幕翻译", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-                        Text("关闭后可在「工具」或磁贴启动", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    Text("首页显示屏幕翻译", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
                     YorozuyaSwitch(
                         checked = config.showScreenLensOnHome,
                         onCheckedChange = { scope.launch { configStore.setShowScreenLensOnHome(it) } },

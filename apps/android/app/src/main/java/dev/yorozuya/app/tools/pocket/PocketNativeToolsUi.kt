@@ -28,11 +28,11 @@ import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Fullscreen
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SwapHoriz
@@ -43,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -421,8 +422,7 @@ internal fun PhraseCardToolPane(
         var zh by remember(draftCard.id) { mutableStateOf(draftCard.zhExplain) }
 
         YorozuyaDialog(
-            title = if (draftCard.jaText.isBlank()) "离线手写日文出示卡" else "编辑自定义出示卡",
-            subtitle = "断网也能直接创建，保存在「自定义」分类",
+            title = if (draftCard.jaText.isBlank()) "新建日文出示卡" else "编辑出示卡",
             onDismissRequest = { editingManualCard = null },
             actions = {
                 YorozuyaGhostButton("取消", height = 36.dp, onClick = { editingManualCard = null })
@@ -492,25 +492,6 @@ internal fun PersonalAddressCardPane(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 隐私承诺条
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(extColors.success.copy(alpha = 0.11f))
-                .border(1.dp, extColors.success.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(Icons.Outlined.Lock, null, tint = extColors.success, modifier = Modifier.size(16.dp))
-            Text(
-                text = "仅保存在本机，绝不自动发送给 AI；勾选本次要露出的字段后点全屏亮屏（打车可只勾住址）。",
-                style = MaterialTheme.typography.labelSmall.copy(lineHeight = 16.sp),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-
         // 快捷场景勾选预设（打车只亮住址 / 寄件填表 / 就医全览）
         Row(
             modifier = Modifier
@@ -633,7 +614,6 @@ internal fun PersonalAddressCardPane(
 
         YorozuyaDialog(
             title = "编辑个人地址 & 片假名卡",
-            subtitle = "仅存本机，可随时按场景勾选露出字段",
             onDismissRequest = { editing = false },
             actions = {
                 YorozuyaGhostButton(text = "取消", height = 36.dp, onClick = { editing = false })
@@ -1248,8 +1228,7 @@ internal fun JapaneseEraToolPane(
     if (editingBirth) {
         var draft by remember(savedBirthYear) { mutableStateOf(savedBirthYear.toString()) }
         YorozuyaDialog(
-            title = "设置我的出生公历年份",
-            subtitle = "用于置顶显示个人和历，医院/区役所填表直接抄",
+            title = "设置出生年份",
             onDismissRequest = { editingBirth = false },
             actions = {
                 YorozuyaGhostButton("取消", height = 36.dp, onClick = { editingBirth = false })
@@ -1293,9 +1272,34 @@ internal fun GojuonToolPane(
         }
     }
     val columns = if (group == KanaGroup.YOON) 3 else 5
-    var selected by remember(group) { mutableStateOf(cells.filterNotNull().first()) }
+    var selected by remember { mutableStateOf(GojuonCatalog.seion.filterNotNull().first()) }
+    val searchHits = remember(lookupInput) { GojuonCatalog.search(lookupInput) }
     val breakdown = remember(lookupInput) { GojuonCatalog.transliterateKana(lookupInput) }
-    val romajiQuery = lookupInput.trim().lowercase()
+    val matchedHiraSet = remember(searchHits) { searchHits.map { it.second.hira }.toSet() }
+
+    // 切换分组后若当前选中假名不在该组，选中该组首个假名（避免搜索自动跳转时覆盖）
+    LaunchedEffect(group) {
+        val valid = cells.filterNotNull()
+        if (valid.none { it.hira == selected.hira }) {
+            selected = valid.first()
+        }
+    }
+
+    // 跨清音/浊音/拗音精确命中单个假名（如 tsu / sho / ツ）时自动切组并选中
+    LaunchedEffect(lookupInput) {
+        val q = lookupInput.trim()
+        if (q.isNotEmpty() && searchHits.isNotEmpty()) {
+            val first = searchHits.first()
+            val isExact = first.second.roma.equals(q, ignoreCase = true) ||
+                first.second.hira == q ||
+                first.second.kata == q ||
+                searchHits.size == 1
+            if (isExact) {
+                group = first.first
+                selected = first.second
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -1304,15 +1308,77 @@ internal fun GojuonToolPane(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 假名/外来语拆音与罗马音速搜
+        // 跨全表搜索（罗马音 / 平片假名）与片假名外来语拆音朗读
         YorozuyaCard(padding = 12.dp) {
-            YorozuyaTextField(
-                value = lookupInput,
-                onValueChange = { lookupInput = it },
-                placeholder = "输罗马音搜格(如 tsu)，或贴片假名词(如 カフェラテ)拆音朗读",
-                singleLine = true,
-            )
-            if (breakdown.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                YorozuyaTextField(
+                    value = lookupInput,
+                    onValueChange = { lookupInput = it },
+                    placeholder = "搜罗马音(tsu)或假名词(カフェラテ)",
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                if (lookupInput.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(extColors.recessedSurface)
+                            .border(1.dp, extColors.hairline, RoundedCornerShape(9.dp))
+                            .yorozuyaClickable(pressedScale = 0.92f, haptic = true) { lookupInput = "" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "清空",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+
+            if (searchHits.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    searchHits.take(12).forEach { (hitGroup, cell) ->
+                        val isActive = selected.hira == cell.hira
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (isActive) extColors.brandWarm.copy(alpha = 0.18f) else extColors.recessedSurface)
+                                .border(
+                                    1.dp,
+                                    if (isActive) extColors.brandWarm.copy(alpha = 0.65f) else extColors.hairline,
+                                    RoundedCornerShape(9.dp),
+                                )
+                                .yorozuyaClickable(pressedScale = 0.94f, haptic = true) {
+                                    group = hitGroup
+                                    selected = cell
+                                    onSpeak(cell.hira, false)
+                                }
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Text(cell.hira, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                            Text(cell.kata, style = MaterialTheme.typography.labelMedium, color = extColors.brandWarm)
+                            Text(
+                                cell.roma,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            } else if (breakdown.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1355,6 +1421,13 @@ internal fun GojuonToolPane(
                         }
                     }
                 }
+            } else if (lookupInput.trim().isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "无匹配假名",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 
@@ -1372,26 +1445,37 @@ internal fun GojuonToolPane(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
                     Text(
                         text = selected.hira,
                         style = MaterialTheme.typography.headlineLarge.copy(fontSize = 36.sp, fontWeight = FontWeight.ExtraBold),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         Text(
-                            text = "片假名 ${selected.kata}  ·  罗马音 ${selected.roma}",
+                            text = "片假名 ${selected.kata}  ·  ${selected.roma}",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = extColors.brandWarm,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            text = selected.tip.ifBlank { "点击任意假名格子即可即时播放日语标准发音" },
-                            style = MaterialTheme.typography.labelSmall.copy(lineHeight = 16.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        if (selected.tip.isNotBlank()) {
+                            Text(
+                                text = selected.tip,
+                                style = MaterialTheme.typography.labelSmall.copy(lineHeight = 16.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(10.dp))
                 YorozuyaIvoryButton(
                     text = "发音",
                     icon = Icons.AutoMirrored.Outlined.VolumeUp,
@@ -1414,12 +1498,7 @@ internal fun GojuonToolPane(
                         if (cell == null) {
                             Spacer(Modifier.weight(1f))
                         } else {
-                            val isMatch = romajiQuery.isNotBlank() && (
-                                cell.roma.contains(romajiQuery) ||
-                                    cell.hira == romajiQuery ||
-                                    cell.kata == romajiQuery
-                                )
-                            val isOn = cell.hira == selected.hira || isMatch
+                            val isOn = cell.hira == selected.hira || cell.hira in matchedHiraSet
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
@@ -1557,7 +1636,7 @@ internal fun UnitSizeToolPane() {
             }
         }
 
-        YorozuyaSectionLabel("日本服装尺码参考（日版偏修身，介于两码建议偏大一码）")
+        YorozuyaSectionLabel("服装尺码参考（日版偏修身）")
         YorozuyaCard(padding = 10.dp) {
             UnitSizeEngine.clothingSizes.forEachIndexed { idx, r ->
                 if (idx > 0) HorizontalDivider(color = extColors.hairline)
@@ -1646,7 +1725,7 @@ internal fun EmergencyCardToolPane(
             }
         }
 
-        YorozuyaSectionLabel("日本应急电话（仅打开拨号盘确认，绝不误拨）")
+        YorozuyaSectionLabel("日本应急电话")
         YorozuyaCard(padding = 10.dp) {
             BuiltinPhraseCatalog.emergencyNumbers.forEachIndexed { idx, item ->
                 if (idx > 0) HorizontalDivider(color = extColors.hairline)
