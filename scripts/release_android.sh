@@ -77,9 +77,9 @@ fi
 
 echo "🚀 准备发布 $TAG (versionCode=$VERSION_CODE, dryRun=$DRY_RUN)"
 
-# 4. 强制执行红线检查、单测与 Android/Compose Lint
+# 4. 强制执行红线检查、单测、UI 截图回归与 Android/Compose Lint
 python3 "$REPO_ROOT/scripts/check_repo_guardrails.py"
-(cd "$ANDROID_DIR" && ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease)
+(cd "$ANDROID_DIR" && ./gradlew :app:verifyRoborazziDebug :app:lintDebug :app:assembleRelease)
 
 # 5. 准备发布产物目录并重命名 APK
 STAGE_DIR="$(mktemp -d)"

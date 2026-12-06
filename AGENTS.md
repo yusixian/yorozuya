@@ -31,6 +31,16 @@ node "${ANJIAN_CLI_PATH:-<path-to-anjian>/anjian.cjs}" --help
 
 ## Android 发版与工程门禁规范
 
-- **本地提交门禁**：首次克隆后运行 `bash scripts/setup_hooks.sh` 启用 `.githooks/`（提交前自动运行 `python3 scripts/check_repo_guardrails.py` 拦截 SSOT 违规、原生 M3 控件回流与密钥泄漏；推送前自动跑 Android 单测）。
-- **静态检查**：提交前可运行 `cd apps/android && ./gradlew :app:testDebugUnitTest :app:lintDebug`（含 Android Lint 与 Compose Rules，`abortOnError = true`）。
-- **正式发版**：统一使用一键脚本 `./scripts/release_android.sh --title "vX.Y.Z 标题" --notes "..."`，脚本会自动执行红线检查、单测、Lint、正式签名打包，并调用 `scripts/generate_apk_delta.py --verify` 基于上一正式版生成 `.ydp` 增量补丁一并上传至 GitHub Release；`.github/workflows/release-guard.yml` 会在发布后自动校验附件完整性。
+- **本地提交门禁**：首次克隆后运行 `bash scripts/setup_hooks.sh` 启用 `.githooks/`（提交前自动运行 `python3 scripts/check_repo_guardrails.py` 拦截 SSOT 违规、原生 M3 控件回流与密钥泄漏；推送前自动跑 Android 单测）。**严禁使用 `--no-verify` 绕过门禁**。
+- **静态检查与 UI 截图回归**：修改 Android 代码或 UI 后、提交前必须运行：
+  ```bash
+  cd apps/android && ./gradlew :app:verifyRoborazziDebug :app:lintDebug
+  ```
+  （涵盖全部 JVM 单元测试、Compose 多视口布局断言与像素级截图回归、Android Lint 与 Compose Rules，`abortOnError = true`）。
+- **门禁失败自修复闭环（Agent 必须遵守）**：
+  - `check_repo_guardrails.py` 报错：直接修复违规代码（如换用 `Yorozuya*` 原语、清理密钥或静态 `prompts.json`），不得擅自扩大白名单。
+  - `lintDebug` 报错：优先修复真实缺陷（API 兼容、权限、`UnrememberedMutableState` 等），不得随意将规则降级。
+  - `verifyRoborazziDebug` 报错：**必须先查看 `apps/android/app/build/outputs/roborazzi/*_compare.png` 差异对比图**；若是意外排版回归（如窄栏徽章竖排、矮屏弹窗裁切），直接修布局直到校验通过；仅在确认是有意 UI 改版且多视口视觉验收无误后，才执行 `./gradlew :app:recordRoborazziDebug` 更新 `apps/android/app/src/test/snapshots/images/` 基线并一并提交。
+  - 新增或大改关键页面/弹窗时，需同步补充 `UiLayoutAndSnapshotTest.kt` 的多视口（直板机 / 折叠屏窄栏 / 横屏矮屏）断言与基线。
+- **真机 / 模拟器 E2E 冒烟**：发版前或涉及启动/混淆/核心导航大改时，可连接真机或模拟器执行 `./scripts/run_e2e_maestro.sh`（剧本位于 `.maestro/`，验收截图输出至 `apps/android/build/maestro-screenshots/`）。
+- **正式发版**：统一使用一键脚本 `./scripts/release_android.sh --title "vX.Y.Z 标题" --notes "..."`，脚本会自动执行红线检查、单测 + Roborazzi 截图校验、Lint、正式签名打包，并调用 `scripts/generate_apk_delta.py --verify` 基于上一正式版生成 `.ydp` 增量补丁一并上传至 GitHub Release；`.github/workflows/release-guard.yml` 会在发布后自动校验附件完整性。
