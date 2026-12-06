@@ -258,6 +258,34 @@ class CloudApiClient(
         }
     }
 
+    suspend fun reportAiUsageEvents(
+        baseUrl: String,
+        token: String,
+        events: List<CloudAiUsageEventDto>,
+    ): Result<CloudAiUsageBatchResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (events.isEmpty()) return@runCatching CloudAiUsageBatchResponse(accepted = 0)
+            val cleanBase = normalizeBaseUrl(baseUrl)
+            val bodyJson = json.encodeToString(CloudAiUsageBatchPayload(events = events))
+            val req = baseRequestBuilder("$cleanBase/api/v1/me/ai-usage", token)
+                .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (resp.code == 401) {
+                    throw CloudUnauthorizedException("云端登录已失效，请重新登录或扫码配对")
+                }
+                if (resp.code in 400..499 && resp.code != 429) {
+                    throw CloudBadRequestException(extractErrorMessage(raw, resp.code))
+                }
+                if (!resp.isSuccessful) {
+                    throw IOException(extractErrorMessage(raw, resp.code))
+                }
+                json.decodeFromString<CloudAiUsageBatchResponse>(raw)
+            }
+        }
+    }
+
     private fun baseRequestBuilder(url: String, token: String? = null): Request.Builder {
         val origin = runCatching {
             val uri = java.net.URI(url)
@@ -308,3 +336,5 @@ class CloudApiClient(
 }
 
 class CloudUnauthorizedException(message: String) : IOException(message)
+
+class CloudBadRequestException(message: String) : IOException(message)

@@ -125,10 +125,20 @@ interface CustomPromptPresetDao {
 @Dao
 interface RequestLogDao {
     @Query("SELECT * FROM request_logs ORDER BY createdAt DESC LIMIT :limit")
-    fun observeRecent(limit: Int = 200): Flow<List<RequestLogEntity>>
+    fun observeRecent(limit: Int = 1000): Flow<List<RequestLogEntity>>
 
     @Query("SELECT * FROM request_logs ORDER BY createdAt DESC LIMIT :limit")
     suspend fun getRecent(limit: Int = 20): List<RequestLogEntity>
+
+    @Query(
+        "SELECT * FROM request_logs " +
+            "WHERE source = 'cloud' AND syncedToCloud = 0 AND operation IN ('chat_stream', 'follow_up', 'audio_stt') " +
+            "ORDER BY createdAt ASC LIMIT :limit",
+    )
+    suspend fun getPendingCloudUsage(limit: Int = 50): List<RequestLogEntity>
+
+    @Query("UPDATE request_logs SET syncedToCloud = 1 WHERE id IN (:ids)")
+    suspend fun markSyncedToCloud(ids: List<String>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(log: RequestLogEntity)
@@ -137,7 +147,7 @@ interface RequestLogDao {
         "DELETE FROM request_logs WHERE id NOT IN " +
             "(SELECT id FROM request_logs ORDER BY createdAt DESC LIMIT :keepCount)",
     )
-    suspend fun pruneOldest(keepCount: Int = 200)
+    suspend fun pruneOldest(keepCount: Int = 2000)
 
     @Query("DELETE FROM request_logs")
     suspend fun clearAll()

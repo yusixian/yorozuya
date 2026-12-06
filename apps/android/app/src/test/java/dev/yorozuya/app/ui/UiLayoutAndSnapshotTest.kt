@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import dev.yorozuya.app.core.data.db.RequestLogEntity
 import dev.yorozuya.app.core.theme.YorozuyaTheme
 import dev.yorozuya.app.core.translate.OfflinePackStatus
 import dev.yorozuya.app.tools.lens.LensOcrEngineType
@@ -34,6 +35,9 @@ import dev.yorozuya.app.tools.lens.ScreenLensConfig
 import dev.yorozuya.app.ui.components.YorozuyaDialog
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
+import dev.yorozuya.app.ui.settings.AiUsagePanel
+import java.time.LocalDate
+import java.time.YearMonth
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -209,6 +213,82 @@ class UiLayoutAndSnapshotTest {
         composeRule.onNodeWithText("内置轻量 (ML Kit)").assertIsDisplayed().performClick()
         composeRule.onNodeWithText("下载").assertIsDisplayed().performClick()
         assertTrue("快捷设置中点击 PP-OCRv5 下载未触发回调", downloadTriggered)
+
+        composeRule.onRoot().captureRoboImage(roborazziOptions = crossPlatformOptions)
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun phonePortrait_aiUsagePanel_calendarAndKpiLayout_dark() {
+        val sampleLogs = listOf(
+            RequestLogEntity(
+                id = "u1",
+                providerName = "家庭共享 Gemini",
+                protocol = "gemini_native",
+                operation = "chat_stream",
+                endpoint = "https://example.invalid/v1beta/models/gemini-2.5-flash:streamGenerateContent",
+                model = "gemini-2.5-flash",
+                httpStatus = 200,
+                success = true,
+                latencyMs = 1600L,
+                inputTokens = 160_000,
+                outputTokens = 24_000,
+                requestSummary = "promptChars=240",
+                responseSummary = "ok",
+                createdAt = "2026-12-06T08:30:00Z",
+                source = "cloud",
+                cloudProfileId = "cloud-1",
+                scene = "vision",
+                estimatedCostMicroUsd = 108_000L,
+            ),
+            RequestLogEntity(
+                id = "u2",
+                providerName = "自配 OpenAI",
+                protocol = "openai_compatible",
+                operation = "chat_stream",
+                endpoint = "https://example.invalid/v1/chat/completions",
+                model = "gpt-4o-mini",
+                httpStatus = 200,
+                success = true,
+                latencyMs = 1100L,
+                inputTokens = 52_000,
+                outputTokens = 8_000,
+                requestSummary = "promptChars=180",
+                responseSummary = "ok",
+                createdAt = "2026-12-04T04:10:00Z",
+                source = "local",
+                cloudProfileId = null,
+                scene = "pocket_fill",
+                estimatedCostMicroUsd = 12_600L,
+            ),
+        )
+
+        composeRule.setContent {
+            YorozuyaTheme(darkTheme = true) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .verticalScroll(rememberScrollState())
+                        .padding(14.dp),
+                ) {
+                    AiUsagePanel(
+                        requestLogs = sampleLogs,
+                        onInspectLog = {},
+                        onClearLogs = {},
+                        today = LocalDate.of(2026, 12, 6),
+                        initialMonth = YearMonth.of(2026, 12),
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("估算花费").assertIsDisplayed()
+        composeRule.onNodeWithText("2026 年 12 月").assertIsDisplayed()
+        val cloudBadgeHeight = composeRule.onNodeWithText("云端", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot().height
+        assertTrue("「云端」标签高度异常($cloudBadgeHeight)，疑似发生折行", cloudBadgeHeight <= 24.dp)
 
         composeRule.onRoot().captureRoboImage(roborazziOptions = crossPlatformOptions)
     }

@@ -53,6 +53,9 @@ class LoggingAiClient(
                     recorded = true
                     val latency = event.usage?.latencyMs?.takeIf { it > 0L }
                         ?: (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+                    val resolvedScene = resolveStreamScene(request)
+                    val inTok = event.usage?.inputTokens
+                    val outTok = event.usage?.outputTokens
                     safeRecord(
                         RequestLogEntity(
                             id = UuidV7.generate(),
@@ -64,11 +67,15 @@ class LoggingAiClient(
                             httpStatus = 200,
                             success = true,
                             latencyMs = latency,
-                            inputTokens = event.usage?.inputTokens,
-                            outputTokens = event.usage?.outputTokens,
+                            inputTokens = inTok,
+                            outputTokens = outTok,
                             requestSummary = reqSummary,
                             responseSummary = preview.toString().replace('\n', ' ').trim().ifBlank { "完成（空文本）" },
                             createdAt = TimeUtil.nowIsoUtc(),
+                            source = if (request.profile.isCloudManaged) "cloud" else "local",
+                            cloudProfileId = request.profile.cloudProfileId,
+                            scene = resolvedScene,
+                            estimatedCostMicroUsd = AiPricing.estimateCostMicroUsd(model, inTok, outTok),
                         ),
                     )
                     emit(event)
@@ -77,6 +84,7 @@ class LoggingAiClient(
                     recorded = true
                     val latency = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
                     val sanitizedMsg = sanitizeText(event.message, apiKey)
+                    val resolvedScene = resolveStreamScene(request)
                     safeRecord(
                         RequestLogEntity(
                             id = UuidV7.generate(),
@@ -93,6 +101,10 @@ class LoggingAiClient(
                             requestSummary = reqSummary,
                             responseSummary = sanitizedMsg.take(400),
                             createdAt = TimeUtil.nowIsoUtc(),
+                            source = if (request.profile.isCloudManaged) "cloud" else "local",
+                            cloudProfileId = request.profile.cloudProfileId,
+                            scene = resolvedScene,
+                            estimatedCostMicroUsd = 0L,
                         ),
                     )
                     emit(event)
@@ -102,6 +114,7 @@ class LoggingAiClient(
 
         if (!recorded) {
             val latency = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+            val resolvedScene = resolveStreamScene(request)
             safeRecord(
                 RequestLogEntity(
                     id = UuidV7.generate(),
@@ -118,6 +131,10 @@ class LoggingAiClient(
                     requestSummary = reqSummary,
                     responseSummary = "流式请求被中断或未正常结束",
                     createdAt = TimeUtil.nowIsoUtc(),
+                    source = if (request.profile.isCloudManaged) "cloud" else "local",
+                    cloudProfileId = request.profile.cloudProfileId,
+                    scene = resolvedScene,
+                    estimatedCostMicroUsd = 0L,
                 ),
             )
         }
@@ -231,6 +248,9 @@ class LoggingAiClient(
                         requestSummary = reqSummary,
                         responseSummary = text.replace('\n', ' ').take(240),
                         createdAt = TimeUtil.nowIsoUtc(),
+                        source = if (profile.isCloudManaged) "cloud" else "local",
+                        cloudProfileId = profile.cloudProfileId,
+                        scene = "audio",
                     ),
                 )
             },
@@ -252,11 +272,24 @@ class LoggingAiClient(
                         requestSummary = reqSummary,
                         responseSummary = sanitized.take(400),
                         createdAt = TimeUtil.nowIsoUtc(),
+                        source = if (profile.isCloudManaged) "cloud" else "local",
+                        cloudProfileId = profile.cloudProfileId,
+                        scene = "audio",
                     ),
                 )
             },
         )
         return result
+    }
+
+    private fun resolveStreamScene(request: AiRequest): String {
+        if (request.scene != "other" && request.scene.isNotBlank()) return request.scene
+        if (request.history.isNotEmpty()) return "follow_up"
+        val hasImage = request.attachments.any { it.mimeType.startsWith("image/") }
+        if (hasImage) return "vision"
+        val hasAudio = request.attachments.any { it.mimeType.startsWith("audio/") }
+        if (hasAudio) return "audio"
+        return "other"
     }
 
     private suspend fun safeRecord(log: RequestLogEntity) {

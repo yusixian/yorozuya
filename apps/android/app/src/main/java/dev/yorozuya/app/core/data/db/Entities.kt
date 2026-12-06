@@ -175,4 +175,9 @@ data class RequestLogEntity(
     val requestSummary: String,
     val responseSummary: String,
     val createdAt: String,
+    val source: String = "local",
+    val cloudProfileId: String? = null,
+    val scene: String = "other",
+    val estimatedCostMicroUsd: Long = 0L,
+    val syncedToCloud: Boolean = false,
 )

@@ -18,7 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CustomPromptPresetEntity::class,
         RequestLogEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class YorozuyaDatabase : RoomDatabase() {
@@ -62,12 +62,22 @@ abstract class YorozuyaDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `request_logs` ADD COLUMN `source` TEXT NOT NULL DEFAULT 'local'")
+                db.execSQL("ALTER TABLE `request_logs` ADD COLUMN `cloudProfileId` TEXT")
+                db.execSQL("ALTER TABLE `request_logs` ADD COLUMN `scene` TEXT NOT NULL DEFAULT 'other'")
+                db.execSQL("ALTER TABLE `request_logs` ADD COLUMN `estimatedCostMicroUsd` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `request_logs` ADD COLUMN `syncedToCloud` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun create(context: Context): YorozuyaDatabase = Room.databaseBuilder(
             context.applicationContext,
             YorozuyaDatabase::class.java,
             "yorozuya.db",
         )
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
     }
 }

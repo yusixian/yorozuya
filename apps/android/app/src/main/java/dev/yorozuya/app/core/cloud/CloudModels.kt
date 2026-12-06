@@ -133,3 +133,33 @@ data class CloudBackupUpsertPayload(
     val summary: String = "",
     val payloadJson: String,
 )
+
+/**
+ * 脱敏云端 AI 用量上报事件（仅元数据，严禁包含 Prompt 或媒体正文）。
+ */
+@Serializable
+data class CloudAiUsageEventDto(
+    val id: String,
+    val cloudProfileId: String? = null,
+    val profileName: String = "",
+    val protocol: String = "openai_compatible",
+    val model: String? = null,
+    val operation: String,
+    val scene: String = "other",
+    val success: Boolean,
+    val httpStatus: Int? = null,
+    val latencyMs: Long = 0L,
+    val inputTokens: Int? = null,
+    val outputTokens: Int? = null,
+    val occurredAt: String,
+)
+
+@Serializable
+data class CloudAiUsageBatchPayload(
+    val events: List<CloudAiUsageEventDto>,
+)
+
+@Serializable
+data class CloudAiUsageBatchResponse(
+    val accepted: Int = 0,
+)

@@ -48,7 +48,12 @@ class AppContainer(context: Context) {
     val aiClient: AiClient by lazy {
         LoggingAiClient(
             delegate = AiClientRouter(openAiClient, geminiClient),
-            onLogRecorded = { log -> repository.recordRequestLog(log) },
+            onLogRecorded = { log ->
+                repository.recordRequestLog(log)
+                if (log.source == "cloud") {
+                    cloudSessionManager.syncPendingAiUsageAsync()
+                }
+            },
         )
     }
 

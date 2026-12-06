@@ -310,3 +310,37 @@ export const userBackups = pgTable(
     index("user_backups_user_idx").on(table.userId),
   ],
 );
+
+/**
+ * 云端 AI 脱敏用量流水表：仅记录模型、Token 消耗、估算费用、耗时与状态，严禁存储 Prompt 或媒体正文。
+ */
+export const aiUsageEvents = pgTable(
+  "ai_usage_events",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    cloudProfileId: text("cloud_profile_id").references(() => cloudAiProfiles.id, {
+      onDelete: "set null",
+    }),
+    profileName: text("profile_name").notNull().default(""),
+    protocol: text("protocol").notNull().default("openai_compatible"),
+    model: text("model").notNull().default(""),
+    operation: text("operation").notNull().default("chat_stream"),
+    scene: text("scene").notNull().default("other"),
+    success: boolean("success").notNull().default(true),
+    httpStatus: integer("http_status"),
+    latencyMs: integer("latency_ms").notNull().default(0),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    estimatedCostMicroUsd: bigint("estimated_cost_micro_usd", { mode: "number" }).notNull().default(0),
+    occurredAt: timestamp("occurred_at").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("ai_usage_events_user_occurred_idx").on(table.userId, table.occurredAt),
+    index("ai_usage_events_profile_idx").on(table.cloudProfileId),
+    index("ai_usage_events_occurred_idx").on(table.occurredAt),
+  ],
+);
