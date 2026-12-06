@@ -5,6 +5,10 @@
 </p>
 
 <p align="center">
+  <strong>简体中文</strong>
+  &nbsp;·&nbsp;
+  <a href="README.en.md">English</a>
+  &nbsp;|&nbsp;
   <a href="https://github.com/yusixian/yorozuya">GitHub 仓库</a>
   &nbsp;·&nbsp;
   <a href="https://github.com/yusixian/yorozuya/releases">Releases 下载</a>
@@ -30,7 +34,7 @@
 
 - **沉浸式屏幕翻译 · 浮镜译（Screen Lens）**
   - **优先基于 Android 无障碍精准取词**：直接读取屏幕原生节点文字并自动吸附段落边界，悬浮耳标拖近即锁字、松手即出译卡，几乎零延迟且免去了频繁截屏 OCR 的卡顿与误识。
-  - **按需双通道补位**：遇到图片文字、日文漫画或防复制界面时，按需走免弹窗截屏 + 端侧 ML Kit 日语 OCR 补位，并支持译卡来源标注（原字 / 识图 / 看图）。
+  - **按需双通道补位**：遇到图片文字、日文漫画或防复制界面时，按需走免弹窗截屏 + 端侧 OCR 补位；默认推荐按需下载 **PP-OCRv5 ONNX 高精度引擎**（日/中/英混排、UI 按钮、暗底小字强召回），未下载前自动无感回退至内置 **ML Kit 轻量引擎**，并支持译卡来源标注（原字 / 识图 / 看图）。
   - **自然对照体验**：端侧离线翻译秒出初稿，AI 模型紧随精校；长按正文透视原图，支持译卡自由缩放、钉住不挡底层操作、慢速日语朗读，以及系统选中文本 `ACTION_PROCESS_TEXT` 零权限直译。
 - **长录音稳录与端侧同传（`tools/audio`）**
   - 前台服务保活 + 灵动录音胶囊，每 3–5 分钟自动切片落盘（AAC / WAV 自动降级）并附带 SHA-256 校验。
@@ -79,7 +83,7 @@ yorozuya/
 
 | 模块 | 主要技术 |
 | --- | --- |
-| **Android** | Kotlin 2.1、Jetpack Compose (BOM 2025.04)、Room、DataStore、WorkManager、OkHttp + SSE、Media3 ExoPlayer、ML Kit (Japanese OCR & Translate)、`sherpa-onnx`、`androidx.window` |
+| **Android** | Kotlin 2.1、Jetpack Compose (BOM 2025.04)、Room、DataStore、WorkManager、OkHttp + SSE、Media3 ExoPlayer、ONNX Runtime (PP-OCRv5)、ML Kit (OCR & Translate)、`sherpa-onnx`、`androidx.window` |
 | **Portal** | Next.js 15、React 19、TypeScript 5、Tailwind CSS v4、Drizzle ORM、PostgreSQL、Better Auth、AWS S3 SDK (兼容 Cloudflare R2) |
 | **Spec** | JSON Schema (draft 2020-12) |
 
