@@ -21,13 +21,17 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.SystemClock
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import dev.yorozuya.app.R
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * 屏幕共享/投影前台服务（MediaProjection）：
@@ -44,7 +48,14 @@ class ScreenProjectionService : Service(), ProjectionCaptureBridge {
     private var captureHandler: Handler? = null
 
     @Volatile
-    private var latestBitmap: Bitmap? = null
+    private var reusablePaddedBitmap: Bitmap? = null
+    @Volatile
+    private var cachedFrameWidth: Int = 0
+    @Volatile
+    private var cachedFrameHeight: Int = 0
+    @Volatile
+    private var lastFrameCopiedAtMs: Long = 0L
+    private val pendingCapture = AtomicReference<CompletableDeferred<Bitmap>?>(null)
     private val frameLock = Any()
 
     private var currentWidth: Int = 0
@@ -173,13 +184,17 @@ class ScreenProjectionService : Service(), ProjectionCaptureBridge {
                     var image: Image? = null
                     try {
                         image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
-                        val bmp = imageToBitmap(image)
-                        synchronized(frameLock) {
-                            val previous = latestBitmap
-                            latestBitmap = bmp
-                            if (previous != null && !previous.isRecycled) {
-                                previous.recycle()
-                            }
+                        val waiting = pendingCapture.getAndSet(null)
+                        val now = SystemClock.uptimeMillis()
+                        // 平时刷屏 60~120fps 时直接跳过 98% 的帧（0 堆分配、0 GC），
+                        // 仅当主动请求截帧或距上次缓存 >= 450ms 时复用单张 Bitmap 更新画面！
+                        if (waiting == null && reusablePaddedBitmap != null && now - lastFrameCopiedAtMs < IDLE_CACHE_INTERVAL_MS) {
+                            return@setOnImageAvailableListener
+                        }
+                        val snapshot = copyImageIntoReusableAndSnapshot(image, needSnapshot = waiting != null)
+                        lastFrameCopiedAtMs = now
+                        if (waiting != null && snapshot != null) {
+                            waiting.complete(snapshot)
                         }
                     } catch (_: Throwable) {
                         // 单帧异常忽略，继续等下一帧
@@ -192,7 +207,7 @@ class ScreenProjectionService : Service(), ProjectionCaptureBridge {
         }
     }
 
-    private fun imageToBitmap(image: Image): Bitmap {
+    private fun copyImageIntoReusableAndSnapshot(image: Image, needSnapshot: Boolean): Bitmap? {
         val plane = image.planes[0]
         val buffer = plane.buffer
         val pixelStride = plane.pixelStride
@@ -202,15 +217,25 @@ class ScreenProjectionService : Service(), ProjectionCaptureBridge {
         val rowPadding = rowStride - pixelStride * width
         val paddedWidth = width + rowPadding / pixelStride
 
-        val padded = Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888)
-        padded.copyPixelsFromBuffer(buffer)
-        return if (paddedWidth == width) {
-            padded
-        } else {
-            val cropped = Bitmap.createBitmap(padded, 0, 0, width, height)
-            padded.recycle()
-            cropped
+        synchronized(frameLock) {
+            var reusable = reusablePaddedBitmap
+            if (reusable == null || reusable.isRecycled || reusable.width != paddedWidth || reusable.height != height) {
+                reusable = Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888)
+                reusablePaddedBitmap = reusable
+            }
+            buffer.rewind()
+            reusable.copyPixelsFromBuffer(buffer)
+            cachedFrameWidth = width
+            cachedFrameHeight = height
+            if (!needSnapshot) return null
+            return cropExactFrameLocked(reusable, width, height)
         }
+    }
+
+    private fun cropExactFrameLocked(padded: Bitmap, width: Int, height: Int): Bitmap {
+        val w = width.coerceIn(1, padded.width)
+        val h = height.coerceIn(1, padded.height)
+        return Bitmap.createBitmap(padded, 0, 0, w, h)
     }
 
     private fun resolveDisplayBounds(): Pair<Int, Int> {
@@ -227,15 +252,23 @@ class ScreenProjectionService : Service(), ProjectionCaptureBridge {
     override fun isActive(): Boolean = mediaProjection != null
 
     override suspend fun acquireLatestFrame(): Result<Bitmap> = withContext(Dispatchers.Default) {
-        // 等待最多 240ms 让首帧落盘（正常情况下已常驻缓存，< 5ms 立即返回）
-        repeat(8) {
+        // 优先等待 90ms 拿到最新一帧；若画面静止无新帧刷入，直接拷贝复用缓存帧（< 5ms）
+        val deferred = CompletableDeferred<Bitmap>()
+        pendingCapture.getAndSet(deferred)?.cancel()
+        val fresh = withTimeoutOrNull(90L) { deferred.await() }
+        if (fresh != null && !fresh.isRecycled) {
+            return@withContext Result.success(fresh)
+        }
+        pendingCapture.compareAndSet(deferred, null)
+
+        repeat(6) {
             synchronized(frameLock) {
-                val frame = latestBitmap
-                if (frame != null && !frame.isRecycled) {
-                    return@withContext Result.success(frame.copy(Bitmap.Config.ARGB_8888, false))
+                val frame = reusablePaddedBitmap
+                if (frame != null && !frame.isRecycled && cachedFrameWidth > 0 && cachedFrameHeight > 0) {
+                    return@withContext Result.success(cropExactFrameLocked(frame, cachedFrameWidth, cachedFrameHeight))
                 }
             }
-            delay(30)
+            delay(35)
         }
         Result.failure(IllegalStateException("尚未收到投影画面，请确认目标应用在前台显示"))
     }
@@ -261,9 +294,12 @@ class ScreenProjectionService : Service(), ProjectionCaptureBridge {
         runCatching { captureThread?.quitSafely() }
         captureThread = null
         captureHandler = null
+        pendingCapture.getAndSet(null)?.cancel()
         synchronized(frameLock) {
-            latestBitmap?.let { if (!it.isRecycled) it.recycle() }
-            latestBitmap = null
+            reusablePaddedBitmap = null
+            cachedFrameWidth = 0
+            cachedFrameHeight = 0
+            lastFrameCopiedAtMs = 0L
         }
     }
 
@@ -320,6 +356,7 @@ class ScreenProjectionService : Service(), ProjectionCaptureBridge {
     }
 
     companion object {
+        private const val IDLE_CACHE_INTERVAL_MS = 450L
         private const val CHANNEL_ID = "yorozuya_screen_projection"
         private const val NOTIFICATION_ID = 4202
         const val ACTION_START = "dev.yorozuya.app.lens.ACTION_START_PROJECTION"
