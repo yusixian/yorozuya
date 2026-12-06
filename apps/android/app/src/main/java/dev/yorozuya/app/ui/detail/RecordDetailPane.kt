@@ -123,6 +123,7 @@ fun RecordDetailPane(
     providers: List<ProviderProfile>,
     isExpanded: Boolean,
     onRerunAnalysis: suspend (CaptureRecord, PromptPreset, ProviderProfile?) -> Result<Unit>,
+    onRerunWithSubtitlesOnly: (suspend (CaptureRecord, PromptPreset, ProviderProfile?) -> Result<Unit>)? = null,
     onSendFollowUp: suspend (CaptureRecord, String, String, ProviderProfile?) -> Result<Unit>,
     onAutoRename: suspend (String) -> Result<String> = { Result.failure(UnsupportedOperationException()) },
     onManualRename: (String, String) -> Unit = { _, _ -> },
@@ -439,22 +440,58 @@ fun RecordDetailPane(
                                     ) {
                                         Text("解读失败", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
                                         Text(analysis.errorMessage ?: "未知错误", style = MaterialTheme.typography.bodySmall)
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            if (activePreset != null) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        ) {
+                                            if (transcripts.isNotEmpty() && activePreset != null && onRerunWithSubtitlesOnly != null) {
                                                 YorozuyaIvoryButton(
-                                                    text = "立即重试",
+                                                    text = "仅用已有字幕总结",
                                                     enabled = !isRunning,
                                                     height = 32.dp,
                                                     onClick = {
                                                         scope.launch {
                                                             isRunning = true
                                                             actionFeedback = null
-                                                            val res = onRerunAnalysis(record, activePreset, null)
+                                                            val res = onRerunWithSubtitlesOnly(record, activePreset, null)
                                                             actionFeedback = res.exceptionOrNull()?.message
                                                             isRunning = false
                                                         }
                                                     },
                                                 )
+                                            }
+                                            if (activePreset != null) {
+                                                if (transcripts.isNotEmpty() && onRerunWithSubtitlesOnly != null) {
+                                                    YorozuyaGhostButton(
+                                                        text = "重试",
+                                                        enabled = !isRunning,
+                                                        height = 32.dp,
+                                                        onClick = {
+                                                            scope.launch {
+                                                                isRunning = true
+                                                                actionFeedback = null
+                                                                val res = onRerunAnalysis(record, activePreset, null)
+                                                                actionFeedback = res.exceptionOrNull()?.message
+                                                                isRunning = false
+                                                            }
+                                                        },
+                                                    )
+                                                } else {
+                                                    YorozuyaIvoryButton(
+                                                        text = "立即重试",
+                                                        enabled = !isRunning,
+                                                        height = 32.dp,
+                                                        onClick = {
+                                                            scope.launch {
+                                                                isRunning = true
+                                                                actionFeedback = null
+                                                                val res = onRerunAnalysis(record, activePreset, null)
+                                                                actionFeedback = res.exceptionOrNull()?.message
+                                                                isRunning = false
+                                                            }
+                                                        },
+                                                    )
+                                                }
                                             }
                                             if (providers.isNotEmpty() && activePreset != null) {
                                                 YorozuyaGhostButton(
