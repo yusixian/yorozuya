@@ -40,6 +40,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -84,11 +85,18 @@ object FloatingLensController {
     private var configCollectJob: Job? = null
     private var idleHideJob: Job? = null
     private var activeTranslationJob: Job? = null
+    private var dragOcrJob: Job? = null
+    private var frozenCropOcrJob: Job? = null
 
     private var tts: TextToSpeech? = null
     private var activeFrozenBitmap: Bitmap? = null
     private var activeCroppedBitmap: Bitmap? = null
+    private var dragSnapshotBitmap: Bitmap? = null
     private var cachedNodesSnapshot: List<ScreenTextNode> = emptyList()
+    private var cachedOcrNodesSnapshot: List<ScreenTextNode> = emptyList()
+    private var lastCropRectBitmapSpace: ScreenRect? = null
+    private var lastUnpinnedCardX: Int? = null
+    private var lastUnpinnedCardY: Int? = null
 
     // Compose 响应式状态
     private val configState = mutableStateOf(ScreenLensConfig())
@@ -103,10 +111,16 @@ object FloatingLensController {
     private val dragPointerX = mutableFloatStateOf(0f)
     private val dragPointerY = mutableFloatStateOf(0f)
     private val dragSnappedNode = mutableStateOf<ScreenTextNode?>(null)
+    private val dragOcrCandidatesState = mutableStateOf<List<ScreenTextNode>>(emptyList())
+    private val dragOcrScanningState = mutableStateOf(false)
     private val dragInStashZone = mutableStateOf(false)
+
+    private val frozenCropInitialBoxState = mutableStateOf<ScreenRect?>(null)
+    private val frozenCropOcrBlocksState = mutableStateOf<List<ScreenTextNode>>(emptyList())
 
     private val resultUiState = mutableStateOf<FloatingResultUiState?>(null)
     private val fullScreenBlocks = mutableStateListOf<FullScreenTranslatedBlock>()
+    private val fullScreenScanningState = mutableStateOf(false)
     private val wordPickerText = mutableStateOf("")
 
     fun show(context: Context) {
@@ -204,13 +218,7 @@ object FloatingLensController {
                 }
             }
 
-            ScreenLensRuntime.onScrollOrWindowChanged = {
-                mainHandler.post {
-                    if (overlayModeState.value == OverlayMode.FULL_SCREEN_OVERLAY) {
-                        dismissStage()
-                    }
-                }
-            }
+            ScreenLensRuntime.onScrollOrWindowChanged = null
             ScreenLensRuntime.onSensitivePackageStateChanged = { isSensitive ->
                 mainHandler.post {
                     if (latestConfig.hideOnSensitiveApps) {
@@ -347,11 +355,13 @@ object FloatingLensController {
                         val stash = event.rawY > curH - dpToPx(context, 118)
                         dragInStashZone.value = stash
                         if (!stash) {
-                            val hit = NodeHitResolver.resolveHit(
-                                nodes = cachedNodesSnapshot,
+                            val hit = NodeHitResolver.resolveAdaptiveHit(
+                                accessibilityNodes = cachedNodesSnapshot,
+                                ocrNodes = cachedOcrNodesSnapshot,
                                 x = event.rawX.toInt(),
                                 y = event.rawY.toInt(),
                                 screenBounds = ScreenRect(0, 0, curW, curH),
+                                density = context.resources.displayMetrics.density,
                                 selfPackageName = context.packageName,
                             )
                             dragSnappedNode.value = hit
@@ -399,13 +409,11 @@ object FloatingLensController {
                             val hit = dragSnappedNode.value
                             val dropX = event.rawX.toInt()
                             val dropY = event.rawY.toInt()
-                            dismissStage()
                             if (stash) {
+                                dismissStage()
                                 ScreenLensOverlayService.startStash(context.applicationContext)
-                            } else if (hit != null) {
-                                translateNodeHit(hit)
                             } else {
-                                captureRegionAndTranslate(dropX, dropY)
+                                handleDragDrop(hit = hit, dropX = dropX, dropY = dropY, screenW = curW, screenH = curH)
                             }
                             scheduleIdleSemiHide()
                         }
@@ -442,21 +450,164 @@ object FloatingLensController {
     }
 
     private fun enterDragMode(x: Float, y: Float, screenW: Int, screenH: Int) {
+        val ctx = hostContext ?: return
+        val density = ctx.resources.displayMetrics.density
+        dragOcrJob?.cancel()
+        cachedOcrNodesSnapshot = emptyList()
+        dragOcrCandidatesState.value = emptyList()
+        dragOcrScanningState.value = false
+        recycleDragSnapshotBitmap()
+
         dragPointerX.floatValue = x
         dragPointerY.floatValue = y
         dragInStashZone.value = false
-        dragSnappedNode.value = NodeHitResolver.resolveHit(
-            nodes = cachedNodesSnapshot,
+        dragSnappedNode.value = NodeHitResolver.resolveAdaptiveHit(
+            accessibilityNodes = cachedNodesSnapshot,
+            ocrNodes = emptyList(),
             x = x.toInt(),
             y = y.toInt(),
             screenBounds = ScreenRect(0, 0, screenW, screenH),
-            selfPackageName = hostContext?.packageName,
+            density = density,
+            selfPackageName = ctx.packageName,
         )
         mountStageWindow(
             mode = OverlayMode.DRAGGING,
             touchable = false,
             hideDockWhileStageOpen = false,
         )
+
+        // 后台 ~100ms 静默截帧 + 端侧高分 OCR 段落聚类，让截图/图片/漫画/游戏也能实时弹性吸附变框！
+        val container = (ctx.applicationContext as YorozuyaApplication).container
+        dragOcrScanningState.value = true
+        dragOcrJob = scope.launch {
+            val frameRes = captureFrameCleanly()
+            if (frameRes.isFailure) {
+                dragOcrScanningState.value = false
+                return@launch
+            }
+            val bmp = frameRes.getOrThrow().bitmap
+            if (overlayModeState.value != OverlayMode.DRAGGING) {
+                if (!bmp.isRecycled) bmp.recycle()
+                dragOcrScanningState.value = false
+                return@launch
+            }
+            dragSnapshotBitmap = bmp
+            val ocrRes = container.localOcrEngine.recognize(bmp, maxEdge = 1920).getOrNull()
+            val mappedBlocks = ocrRes?.blocks.orEmpty().map { block ->
+                block.copy(rect = scaleBitmapRectToScreen(block.rect, bmp.width, bmp.height, screenW, screenH))
+            }
+            val clusters = OcrParagraphClusterer.cluster(
+                blocks = mappedBlocks,
+                screenBounds = ScreenRect(0, 0, screenW, screenH),
+                density = density,
+            )
+            cachedOcrNodesSnapshot = clusters
+            dragOcrCandidatesState.value = clusters
+            dragOcrScanningState.value = false
+
+            if (overlayModeState.value == OverlayMode.DRAGGING && !dragInStashZone.value) {
+                val refreshed = NodeHitResolver.resolveAdaptiveHit(
+                    accessibilityNodes = cachedNodesSnapshot,
+                    ocrNodes = clusters,
+                    x = dragPointerX.floatValue.toInt(),
+                    y = dragPointerY.floatValue.toInt(),
+                    screenBounds = ScreenRect(0, 0, screenW, screenH),
+                    density = density,
+                    selfPackageName = ctx.packageName,
+                )
+                if (refreshed != null) {
+                    dragSnappedNode.value = refreshed
+                    dockView?.let { dv -> if (latestConfig.hapticFeedback) LensHaptics.tickSnap(dv) }
+                }
+            }
+        }
+    }
+
+    private fun handleDragDrop(
+        hit: ScreenTextNode?,
+        dropX: Int,
+        dropY: Int,
+        screenW: Int,
+        screenH: Int,
+    ) {
+        val ctx = hostContext ?: return
+        val pendingJob = dragOcrJob
+        val density = ctx.resources.displayMetrics.density
+
+        scope.launch {
+            var resolvedHit = hit
+            if (resolvedHit == null && pendingJob != null && pendingJob.isActive) {
+                // 若松手极快且后台 OCR 仅差最后几十毫秒，短暂等待最多 380ms 即可拿到精确吸附气泡
+                withTimeoutOrNull(380L) { pendingJob.join() }
+                resolvedHit = NodeHitResolver.resolveAdaptiveHit(
+                    accessibilityNodes = cachedNodesSnapshot,
+                    ocrNodes = cachedOcrNodesSnapshot,
+                    x = dropX,
+                    y = dropY,
+                    screenBounds = ScreenRect(0, 0, screenW, screenH),
+                    density = density,
+                    selfPackageName = ctx.packageName,
+                )
+            }
+            dragOcrJob?.cancel()
+
+            // 将后台抓拍帧平滑转交为 activeFrozenBitmap，供译卡「重框」瞬开微调，无需二次截屏
+            val snapBmp = dragSnapshotBitmap
+            dragSnapshotBitmap = null
+            if (snapBmp != null && !snapBmp.isRecycled) {
+                recycleFrozenBitmap()
+                activeFrozenBitmap = snapBmp
+            }
+
+            if (resolvedHit != null) {
+                translateAdaptiveHit(resolvedHit, screenW, screenH)
+            } else {
+                captureRegionAndTranslate(dropX, dropY)
+            }
+        }
+    }
+
+    private fun translateAdaptiveHit(hit: ScreenTextNode, screenW: Int, screenH: Int) {
+        val ctx = hostContext ?: return
+        val container = (ctx.applicationContext as YorozuyaApplication).container
+        val frozen = activeFrozenBitmap
+        val style = latestConfig.resultStyle
+        val placement = computeCardPlacement(ctx, hit.rect, style)
+
+        if (hit.packageName == OcrParagraphClusterer.SOURCE_PACKAGE_OCR && frozen != null && !frozen.isRecycled) {
+            val cropped = cropBitmapSafely(frozen, hit.rect, screenW, screenH)
+            lastCropRectBitmapSpace = mapScreenRectToBitmap(hit.rect, screenW, screenH, frozen.width, frozen.height)
+            // 先立即以已有 OCR 文本展示结果卡并开始翻译，同时对原图高分裁剪区做高精度重识以校正假名/浊点
+            activeTranslationJob?.cancel()
+            activeTranslationJob = scope.launch {
+                val refined = container.localOcrEngine.recognizeRegion(cropped).getOrNull()?.fullText
+                    ?.takeIf { it.isNotBlank() }
+                    ?: hit.text
+                showResultCardAndTranslate(
+                    sourcePrefix = "智能吸附",
+                    sourceText = refined,
+                    placement = placement,
+                    croppedBitmap = cropped,
+                    targetRect = hit.rect,
+                    resultStyle = style,
+                )
+            }
+        } else {
+            val cropped = if (frozen != null && !frozen.isRecycled) {
+                lastCropRectBitmapSpace = mapScreenRectToBitmap(hit.rect, screenW, screenH, frozen.width, frozen.height)
+                cropBitmapSafely(frozen, hit.rect, screenW, screenH)
+            } else {
+                null
+            }
+            showResultCardAndTranslate(
+                sourcePrefix = "文本直读",
+                sourceText = hit.text,
+                placement = placement,
+                croppedBitmap = cropped,
+                targetRect = hit.rect,
+                resultStyle = style,
+            )
+        }
     }
 
     private fun dispatchQuickAction(action: LensQuickAction) {
@@ -494,24 +645,21 @@ object FloatingLensController {
         )
     }
 
-    private fun translateNodeHit(hit: ScreenTextNode) {
-        val ctx = hostContext ?: return
-        val placement = computeCardPlacement(ctx, hit.rect)
-        recycleCroppedBitmap()
-        showResultCardAndTranslate(
-            sourcePrefix = "文本直读",
-            sourceText = hit.text,
-            placement = placement,
-            croppedBitmap = null,
-        )
+    private fun openFullLensHub(context: Context) {
+        dismissStage()
+        val intent = Intent(context, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra(ScreenLensTileService.EXTRA_OPEN_SCREEN_LENS, true)
+        }
+        runCatching { context.startActivity(intent) }
     }
 
     private fun captureRegionAndTranslate(dropX: Int, dropY: Int) {
         val ctx = hostContext ?: return
         val container = (ctx.applicationContext as YorozuyaApplication).container
         val (screenW, screenH) = getScreenSizePx(ctx)
-        val halfW = dpToPx(ctx, 130)
-        val halfH = dpToPx(ctx, 84)
+        val halfW = dpToPx(ctx, 118)
+        val halfH = dpToPx(ctx, 56)
         val roi = ScreenRect(
             left = (dropX - halfW).coerceIn(0, screenW - 40),
             top = (dropY - halfH).coerceIn(0, screenH - 40),
@@ -521,17 +669,26 @@ object FloatingLensController {
 
         activeTranslationJob?.cancel()
         activeTranslationJob = scope.launch {
-            val frameRes = captureFrameCleanly()
-            if (frameRes.isFailure) {
-                Toast.makeText(ctx, frameRes.exceptionOrNull()?.message ?: "截屏失败", Toast.LENGTH_SHORT).show()
-                return@launch
+            val reusable = activeFrozenBitmap?.takeIf { !it.isRecycled }
+            val fullBmp = if (reusable != null) {
+                reusable
+            } else {
+                val frameRes = captureFrameCleanly()
+                if (frameRes.isFailure) {
+                    Toast.makeText(ctx, frameRes.exceptionOrNull()?.message ?: "截屏失败", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                val bmp = frameRes.getOrThrow().bitmap
+                recycleFrozenBitmap()
+                activeFrozenBitmap = bmp
+                bmp
             }
-            val fullBmp = frameRes.getOrThrow().bitmap
             val cropped = cropBitmapSafely(fullBmp, roi, screenW, screenH)
-            if (!fullBmp.isRecycled) fullBmp.recycle()
+            lastCropRectBitmapSpace = mapScreenRectToBitmap(roi, screenW, screenH, fullBmp.width, fullBmp.height)
 
-            val placement = computeCardPlacement(ctx, roi)
-            val ocr = container.localOcrEngine.recognize(cropped).getOrNull()
+            val style = latestConfig.resultStyle
+            val placement = computeCardPlacement(ctx, roi, style)
+            val ocr = container.localOcrEngine.recognizeRegion(cropped).getOrNull()
             val recognized = ocr?.fullText.orEmpty()
             if (recognized.isNotBlank()) {
                 showResultCardAndTranslate(
@@ -539,6 +696,8 @@ object FloatingLensController {
                     sourceText = recognized,
                     placement = placement,
                     croppedBitmap = cropped,
+                    targetRect = roi,
+                    resultStyle = style,
                 )
             } else if (latestConfig.translationMode == LensTranslationMode.LOCAL_ONLY ||
                 latestConfig.translationMode == LensTranslationMode.LOCAL_OCR_ONLY
@@ -547,33 +706,62 @@ object FloatingLensController {
                 resultUiState.value = buildResultState(
                     sourceLabel = "离线识别",
                     sourceText = "",
-                    translatedText = "选区内未识别到可提取文字（可切换多模态「精读」尝试）",
+                    translatedText = "选区内未识别到可提取文字（可点「重框」微调或「精读」看图解读）",
                     loading = false,
                     canDeepReadImage = true,
                     placement = placement,
+                    targetRect = roi,
+                    resultStyle = style,
                 )
-                mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, hideDockWhileStageOpen = false)
+                mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, hideDockWhileStageOpen = true)
             } else {
-                startDeepReadCard(cropped, ocrHint = null, placement = placement)
+                startDeepReadCard(cropped, ocrHint = null, placement = placement, targetRect = roi, resultStyle = style)
             }
         }
     }
 
-    private fun startFrozenCropMode() {
+    private fun startFrozenCropMode(
+        initialBoxBitmapSpace: ScreenRect? = null,
+        reuseActiveFrozenFrame: Boolean = false,
+    ) {
         val ctx = hostContext ?: return
+        val container = (ctx.applicationContext as YorozuyaApplication).container
+        val density = ctx.resources.displayMetrics.density
+
+        frozenCropOcrJob?.cancel()
+        frozenCropInitialBoxState.value = initialBoxBitmapSpace
+        frozenCropOcrBlocksState.value = emptyList()
+
         scope.launch {
-            val frameRes = captureFrameCleanly()
-            if (frameRes.isFailure) {
-                Toast.makeText(ctx, frameRes.exceptionOrNull()?.message ?: "无法截取当前屏幕", Toast.LENGTH_SHORT).show()
-                return@launch
+            val bmp = if (reuseActiveFrozenFrame && activeFrozenBitmap != null && !activeFrozenBitmap!!.isRecycled) {
+                activeFrozenBitmap!!
+            } else {
+                val frameRes = captureFrameCleanly()
+                if (frameRes.isFailure) {
+                    Toast.makeText(ctx, frameRes.exceptionOrNull()?.message ?: "无法截取当前屏幕", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                recycleFrozenBitmap()
+                frameRes.getOrThrow().bitmap.also { activeFrozenBitmap = it }
             }
-            recycleFrozenBitmap()
-            activeFrozenBitmap = frameRes.getOrThrow().bitmap
             mountStageWindow(
                 mode = OverlayMode.FROZEN_CROP,
                 touchable = true,
                 hideDockWhileStageOpen = true,
             )
+
+            // 后台轻量 OCR 段落扫描，让自由框选空画布支持「轻点虚线段落秒选」
+            frozenCropOcrJob = scope.launch {
+                val ocr = container.localOcrEngine.recognize(bmp, maxEdge = 1920).getOrNull() ?: return@launch
+                val clusters = OcrParagraphClusterer.cluster(
+                    blocks = ocr.blocks,
+                    screenBounds = ScreenRect(0, 0, bmp.width, bmp.height),
+                    density = density,
+                )
+                if (overlayModeState.value == OverlayMode.FROZEN_CROP) {
+                    frozenCropOcrBlocksState.value = clusters
+                }
+            }
         }
     }
 
@@ -581,56 +769,90 @@ object FloatingLensController {
         val ctx = hostContext ?: return
         val container = (ctx.applicationContext as YorozuyaApplication).container
         val (screenW, screenH) = getScreenSizePx(ctx)
-        val nodes = ScreenLensRuntime.snapshotAccessibilityNodes(ctx.packageName)
-        val blocks = NodeHitResolver.collectVisibleBlocks(
-            nodes = nodes,
-            screenBounds = ScreenRect(0, 0, screenW, screenH),
-            selfPackageName = ctx.packageName,
-            maxBlocks = 8,
-        )
-
-        if (blocks.isEmpty()) {
-            startFrozenCropMode()
-            return
-        }
-
-        fullScreenBlocks.clear()
-        blocks.forEach { fullScreenBlocks += FullScreenTranslatedBlock(node = it, translated = "", loading = true) }
-        // 全屏双语层完全穿透触摸，让底层 App 可正常滚动并在滚动时自动收起！
-        mountStageWindow(
-            mode = OverlayMode.FULL_SCREEN_OVERLAY,
-            touchable = false,
-            hideDockWhileStageOpen = false,
-        )
+        val density = ctx.resources.displayMetrics.density
+        val safeTopPx = dpToPx(ctx, 44)
+        val safeBottomPx = dpToPx(ctx, 64)
 
         activeTranslationJob?.cancel()
-        val cfgNoFurigana = latestConfig.copy(showFuriganaHint = false)
+        fullScreenBlocks.clear()
+        fullScreenScanningState.value = true
+        mountStageWindow(
+            mode = OverlayMode.FULL_SCREEN_OVERLAY,
+            touchable = true,
+            hideDockWhileStageOpen = true,
+        )
+
         activeTranslationJob = scope.launch {
-            blocks.mapIndexed { idx, node ->
-                async {
-                    val res = container.screenTranslationEngine.translateWithConfig(
-                        sourceText = node.text,
-                        config = cfgNoFurigana,
-                    ) { delta, _, _ ->
-                        mainHandler.post {
-                            if (idx < fullScreenBlocks.size) {
-                                fullScreenBlocks[idx] = fullScreenBlocks[idx].copy(translated = delta)
-                            }
-                        }
+            // 双通道并行采集：无障碍直读 + 端侧高分 OCR 聚类，截图/漫画/聊天图片/原生页全场景可用！
+            val a11yNodes = ScreenLensRuntime.snapshotAccessibilityNodes(ctx.packageName)
+            val a11yBlocks = NodeHitResolver.collectVisibleBlocks(
+                nodes = a11yNodes,
+                screenBounds = ScreenRect(0, 0, screenW, screenH),
+                selfPackageName = ctx.packageName,
+                maxBlocks = 12,
+            )
+
+            val ocrBlocks = run {
+                val frameRes = captureFrameCleanly()
+                if (frameRes.isFailure) return@run emptyList()
+                val bmp = frameRes.getOrThrow().bitmap
+                try {
+                    val ocr = container.localOcrEngine.recognize(bmp, maxEdge = 1920).getOrNull()
+                    val mapped = ocr?.blocks.orEmpty().map { b ->
+                        b.copy(rect = scaleBitmapRectToScreen(b.rect, bmp.width, bmp.height, screenW, screenH))
                     }
-                    mainHandler.post {
-                        if (idx < fullScreenBlocks.size) {
-                            val finalText = res.getOrNull()?.translation
-                                ?: res.exceptionOrNull()?.message
-                                ?: "翻译失败"
-                            fullScreenBlocks[idx] = fullScreenBlocks[idx].copy(
-                                translated = finalText,
-                                loading = false,
-                            )
-                        }
+                    OcrParagraphClusterer.cluster(
+                        blocks = mapped,
+                        screenBounds = ScreenRect(0, 0, screenW, screenH),
+                        density = density,
+                    )
+                } finally {
+                    if (!bmp.isRecycled) bmp.recycle()
+                }
+            }
+
+            val selected = FullScreenBlockSelector.selectTranslatableBlocks(
+                accessibilityBlocks = a11yBlocks,
+                ocrBlocks = ocrBlocks,
+                screenBounds = ScreenRect(0, 0, screenW, screenH),
+                safeTopPx = safeTopPx,
+                safeBottomPx = safeBottomPx,
+                targetLanguage = latestConfig.targetLanguage,
+                maxBlocks = 10,
+            )
+
+            fullScreenScanningState.value = false
+            if (selected.isEmpty()) {
+                Toast.makeText(ctx, "当前画面未检测到可翻译段落，可长按耳标自由框选", Toast.LENGTH_SHORT).show()
+                dismissStage()
+                return@launch
+            }
+
+            fullScreenBlocks.clear()
+            selected.forEach { node ->
+                fullScreenBlocks += FullScreenTranslatedBlock(node = node, translated = "", loading = true)
+            }
+
+            // 单次批量流式翻译：速度快、上下文一致、避免并发限流
+            val res = container.screenTranslationEngine.translateBatchWithConfig(
+                sources = selected.map { it.text },
+                config = latestConfig,
+            ) { idx, translated, done ->
+                mainHandler.post {
+                    if (idx < fullScreenBlocks.size) {
+                        fullScreenBlocks[idx] = fullScreenBlocks[idx].copy(
+                            translated = translated,
+                            loading = !done,
+                        )
                     }
                 }
-            }.awaitAll()
+            }
+            if (res.isFailure) {
+                val errText = res.exceptionOrNull()?.message ?: "批量翻译失败"
+                mainHandler.post {
+                    Toast.makeText(ctx, errText, Toast.LENGTH_SHORT).show()
+                }
+            }
             cacheCountState.intValue = container.screenTranslationEngine.cacheSize()
         }
     }
@@ -676,26 +898,40 @@ object FloatingLensController {
         sourceText: String,
         placement: FloatingCardPlacement,
         croppedBitmap: Bitmap?,
+        targetRect: ScreenRect? = null,
+        resultStyle: LensResultStyle = latestConfig.resultStyle,
     ) {
         val ctx = hostContext ?: return
         val container = (ctx.applicationContext as YorozuyaApplication).container
         setCroppedBitmap(croppedBitmap)
+        lastUnpinnedCardX = placement.x
+        lastUnpinnedCardY = placement.y
+
+        // 学习模式下自动确保注音提示打开，让暖琥珀点读词片立即可用
+        val effectiveConfig = if (latestConfig.readingMode == LensReadingMode.LEARNING) {
+            latestConfig.copy(showFuriganaHint = true)
+        } else {
+            latestConfig
+        }
 
         resultUiState.value = buildResultState(
-            sourceLabel = "$sourcePrefix · ${latestConfig.translationMode.shortLabel}",
+            sourceLabel = "$sourcePrefix · ${effectiveConfig.translationMode.shortLabel}",
             sourceText = sourceText,
             translatedText = "",
             loading = true,
             canDeepReadImage = croppedBitmap != null,
             placement = placement,
+            targetRect = targetRect,
+            resultStyle = resultStyle,
         )
-        mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, hideDockWhileStageOpen = false)
+        // 未钉住阅读译卡时自动隐藏右侧耳标，彻底根治耳标半压在译卡边框后的重叠问题
+        mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, hideDockWhileStageOpen = true)
 
         activeTranslationJob?.cancel()
         activeTranslationJob = scope.launch {
             val res = container.screenTranslationEngine.translateWithConfig(
                 sourceText = sourceText,
-                config = latestConfig,
+                config = effectiveConfig,
             ) { delta, furigana, engineTag ->
                 mainHandler.post {
                     resultUiState.value = resultUiState.value?.copy(
@@ -721,10 +957,14 @@ object FloatingLensController {
         croppedBitmap: Bitmap,
         ocrHint: String?,
         placement: FloatingCardPlacement,
+        targetRect: ScreenRect? = null,
+        resultStyle: LensResultStyle = latestConfig.resultStyle,
     ) {
         val ctx = hostContext ?: return
         val container = (ctx.applicationContext as YorozuyaApplication).container
         setCroppedBitmap(croppedBitmap)
+        lastUnpinnedCardX = placement.x
+        lastUnpinnedCardY = placement.y
 
         resultUiState.value = buildResultState(
             sourceLabel = "选区精读 · 多模态",
@@ -733,8 +973,10 @@ object FloatingLensController {
             loading = true,
             canDeepReadImage = false,
             placement = placement,
+            targetRect = targetRect,
+            resultStyle = resultStyle,
         )
-        mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, hideDockWhileStageOpen = false)
+        mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, hideDockWhileStageOpen = true)
 
         activeTranslationJob?.cancel()
         activeTranslationJob = scope.launch {
@@ -762,12 +1004,18 @@ object FloatingLensController {
         loading: Boolean,
         canDeepReadImage: Boolean,
         placement: FloatingCardPlacement,
+        targetRect: ScreenRect? = null,
+        resultStyle: LensResultStyle = latestConfig.resultStyle,
     ): FloatingResultUiState = FloatingResultUiState(
         sourceLabel = sourceLabel,
         sourceText = sourceText,
         translatedText = translatedText,
         loading = loading,
         canDeepReadImage = canDeepReadImage,
+        canRecrop = activeFrozenBitmap != null && !activeFrozenBitmap!!.isRecycled,
+        targetRect = targetRect,
+        readingMode = latestConfig.readingMode,
+        resultStyle = resultStyle,
         placement = placement,
         fontSizeSp = latestConfig.resultFontSize.sp,
         cardBgAlpha = latestConfig.cardOpacity.alpha,
@@ -807,12 +1055,13 @@ object FloatingLensController {
         if (pinned) {
             params.width = placement.width
             params.height = WindowManager.LayoutParams.WRAP_CONTENT
-            params.x = placement.x
-            params.y = placement.y
+            params.x = lastUnpinnedCardX ?: placement.x
+            params.y = lastUnpinnedCardY ?: placement.y
             params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+            dockView?.visibility = View.VISIBLE
         } else {
             params.width = WindowManager.LayoutParams.MATCH_PARENT
             params.height = WindowManager.LayoutParams.MATCH_PARENT
@@ -820,6 +1069,7 @@ object FloatingLensController {
             params.y = 0
             params.flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+            dockView?.visibility = View.GONE
         }
         runCatching { wm.updateViewLayout(view, params) }
     }
@@ -847,14 +1097,15 @@ object FloatingLensController {
         // 彻底根治双耳标重叠 Bug：进入轮盘/框选/取字/快捷设置时隐藏原耳标
         dockView?.visibility = if (hideDockWhileStageOpen) View.GONE else View.VISIBLE
 
-        // 模态浮层（轮盘/框选/取字/快捷设置/未钉住译卡）允许接管系统返回手势以收起自身，避免误退底层 App；
-        // 拖拽高亮与全屏穿透双语层保持 FLAG_NOT_FOCUSABLE。
+        // 模态浮层（轮盘/框选/取字/快捷设置/未钉住译卡/全屏双语对照）允许接管系统返回手势以收起自身，避免误退底层 App；
+        // 拖拽高亮保持 FLAG_NOT_FOCUSABLE。
         val focusable = mode in setOf(
             OverlayMode.RADIAL_MENU,
             OverlayMode.FROZEN_CROP,
             OverlayMode.WORD_PICKER,
             OverlayMode.QUICK_SETTINGS,
             OverlayMode.RESULT_CARD,
+            OverlayMode.FULL_SCREEN_OVERLAY,
         )
         var flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
@@ -883,6 +1134,8 @@ object FloatingLensController {
                         pointerX = dragPointerX.floatValue,
                         pointerY = dragPointerY.floatValue,
                         snappedNode = dragSnappedNode.value,
+                        ocrCandidates = dragOcrCandidatesState.value,
+                        ocrScanning = dragOcrScanningState.value,
                         inStashZone = dragInStashZone.value,
                     )
 
@@ -890,6 +1143,7 @@ object FloatingLensController {
                         dockOnRight = configState.value.dockOnRight,
                         anchorCenterYPx = radialAnchorCenterYPx.floatValue,
                         projectionActive = projectionActiveState.value,
+                        readingMode = configState.value.readingMode,
                         modeShortLabel = configState.value.translationMode.shortLabel,
                         onSelectCrop = {
                             dismissStage()
@@ -903,6 +1157,23 @@ object FloatingLensController {
                             dismissStage()
                             startScreenWordPicker()
                         },
+                        onToggleReadingMode = {
+                            val container = (ctx.applicationContext as YorozuyaApplication).container
+                            val next = if (configState.value.readingMode == LensReadingMode.LEARNING) {
+                                LensReadingMode.NORMAL
+                            } else {
+                                LensReadingMode.LEARNING
+                            }
+                            scope.launch {
+                                container.screenLensPreferences.update { it.copy(readingMode = next) }
+                            }
+                            Toast.makeText(
+                                ctx,
+                                if (next == LensReadingMode.LEARNING) "已开启学习模式：逐句双语对照 + 点词发音"
+                                else "已切回正常模式：原位极简速读",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        },
                         onToggleProjection = {
                             dismissStage()
                             if (projectionActiveState.value) {
@@ -913,6 +1184,9 @@ object FloatingLensController {
                         },
                         onOpenQuickSettings = {
                             openQuickSettings()
+                        },
+                        onOpenFullSettings = {
+                            openFullLensHub(ctx)
                         },
                         onDismiss = { dismissStage() },
                     )
@@ -944,14 +1218,7 @@ object FloatingLensController {
                                 cacheCountState.intValue = 0
                                 Toast.makeText(ctx, "已清空本地翻译缓存", Toast.LENGTH_SHORT).show()
                             },
-                            onOpenFullHub = {
-                                dismissStage()
-                                val intent = Intent(ctx, MainActivity::class.java).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                                    putExtra(ScreenLensTileService.EXTRA_OPEN_SCREEN_LENS, true)
-                                }
-                                runCatching { ctx.startActivity(intent) }
-                            },
+                            onOpenFullHub = { openFullLensHub(ctx) },
                             onDismiss = { dismissStage() },
                         )
                     }
@@ -959,6 +1226,7 @@ object FloatingLensController {
                     OverlayMode.RESULT_CARD -> {
                         val ui = resultUiState.value
                         if (ui != null) {
+                            val container = (ctx.applicationContext as YorozuyaApplication).container
                             FloatingResultCardOverlay(
                                 state = ui,
                                 onCopy = {
@@ -974,8 +1242,57 @@ object FloatingLensController {
                                 },
                                 onTogglePin = {
                                     val nextPinned = !ui.pinned
-                                    resultUiState.value = ui.copy(pinned = nextPinned)
-                                    applyPinnedWindowMode(nextPinned, ui.placement)
+                                    val updatedPlacement = if (nextPinned) {
+                                        ui.placement.copy(
+                                            x = lastUnpinnedCardX ?: ui.placement.x,
+                                            y = lastUnpinnedCardY ?: ui.placement.y,
+                                        )
+                                    } else {
+                                        ui.placement
+                                    }
+                                    resultUiState.value = ui.copy(pinned = nextPinned, placement = updatedPlacement)
+                                    applyPinnedWindowMode(nextPinned, updatedPlacement)
+                                },
+                                onToggleReadingMode = {
+                                    val nextMode = if (ui.readingMode == LensReadingMode.LEARNING) {
+                                        LensReadingMode.NORMAL
+                                    } else {
+                                        LensReadingMode.LEARNING
+                                    }
+                                    resultUiState.value = ui.copy(readingMode = nextMode)
+                                    scope.launch {
+                                        container.screenLensPreferences.update { it.copy(readingMode = nextMode) }
+                                    }
+                                },
+                                onToggleResultStyle = {
+                                    val nextStyle = if (ui.resultStyle == LensResultStyle.IN_PLACE) {
+                                        LensResultStyle.FLOATING_BESIDE
+                                    } else {
+                                        LensResultStyle.IN_PLACE
+                                    }
+                                    val anchor = ui.targetRect
+                                    val nextPlacement = if (anchor != null) {
+                                        computeCardPlacement(ctx, anchor, nextStyle)
+                                    } else {
+                                        ui.placement
+                                    }
+                                    lastUnpinnedCardX = nextPlacement.x
+                                    lastUnpinnedCardY = nextPlacement.y
+                                    resultUiState.value = ui.copy(resultStyle = nextStyle, placement = nextPlacement)
+                                    scope.launch {
+                                        container.screenLensPreferences.update { it.copy(resultStyle = nextStyle) }
+                                    }
+                                },
+                                onRecrop = {
+                                    startFrozenCropMode(
+                                        initialBoxBitmapSpace = lastCropRectBitmapSpace,
+                                        reuseActiveFrozenFrame = true,
+                                    )
+                                },
+                                onSpeakText = { text -> speakJapanese(ctx, text) },
+                                onUnpinnedPositionChanged = { x, y ->
+                                    lastUnpinnedCardX = x
+                                    lastUnpinnedCardY = y
                                 },
                                 onPinnedWindowDrag = { dx, dy ->
                                     movePinnedWindowBy(dx, dy)
@@ -984,11 +1301,16 @@ object FloatingLensController {
                                     val bmp = activeCroppedBitmap
                                     if (bmp != null && !bmp.isRecycled) {
                                         if (ui.pinned) applyPinnedWindowMode(false, ui.placement)
-                                        startDeepReadCard(bmp, ui.sourceText, ui.placement)
+                                        startDeepReadCard(
+                                            croppedBitmap = bmp,
+                                            ocrHint = ui.sourceText,
+                                            placement = ui.placement,
+                                            targetRect = ui.targetRect,
+                                            resultStyle = ui.resultStyle,
+                                        )
                                     }
                                 },
                                 onSaveRecord = {
-                                    val container = (ctx.applicationContext as YorozuyaApplication).container
                                     scope.launch {
                                         val saved = container.screenTranslationEngine.saveToRecords(
                                             sourceText = ui.sourceText,
@@ -1012,13 +1334,20 @@ object FloatingLensController {
                         val frozen = activeFrozenBitmap
                         if (frozen != null && !frozen.isRecycled) {
                             val container = (ctx.applicationContext as YorozuyaApplication).container
+                            val (screenW, screenH) = getScreenSizePx(ctx)
                             FrozenCropOverlay(
                                 frozenBitmap = frozen,
+                                initialBox = frozenCropInitialBoxState.value,
+                                lastCropRect = lastCropRectBitmapSpace,
+                                ocrBlocks = frozenCropOcrBlocksState.value,
                                 onTranslateRect = { rect ->
+                                    lastCropRectBitmapSpace = rect
                                     val cropped = cropBitmapDirect(frozen, rect)
-                                    val placement = computeCardPlacement(ctx, rect)
+                                    val screenRect = scaleBitmapRectToScreen(rect, frozen.width, frozen.height, screenW, screenH)
+                                    val style = latestConfig.resultStyle
+                                    val placement = computeCardPlacement(ctx, screenRect, style)
                                     scope.launch {
-                                        val ocr = container.localOcrEngine.recognize(cropped).getOrNull()
+                                        val ocr = container.localOcrEngine.recognizeRegion(cropped).getOrNull()
                                         val text = ocr?.fullText.orEmpty()
                                         if (text.isNotBlank()) {
                                             showResultCardAndTranslate(
@@ -1026,27 +1355,32 @@ object FloatingLensController {
                                                 sourceText = text,
                                                 placement = placement,
                                                 croppedBitmap = cropped,
+                                                targetRect = screenRect,
+                                                resultStyle = style,
                                             )
                                         } else if (latestConfig.translationMode == LensTranslationMode.LOCAL_ONLY) {
                                             setCroppedBitmap(cropped)
                                             resultUiState.value = buildResultState(
                                                 sourceLabel = "选区离线识字",
                                                 sourceText = "",
-                                                translatedText = "未识别到文字，可点「精读」让多模态模型看图解读",
+                                                translatedText = "未识别到文字，可点「重框」微调或「精读」看图解读",
                                                 loading = false,
                                                 canDeepReadImage = true,
                                                 placement = placement,
+                                                targetRect = screenRect,
+                                                resultStyle = style,
                                             )
-                                            mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, hideDockWhileStageOpen = false)
+                                            mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, hideDockWhileStageOpen = true)
                                         } else {
-                                            startDeepReadCard(cropped, null, placement)
+                                            startDeepReadCard(cropped, null, placement, targetRect = screenRect, resultStyle = style)
                                         }
                                     }
                                 },
                                 onPickWordsRect = { rect ->
+                                    lastCropRectBitmapSpace = rect
                                     val cropped = cropBitmapDirect(frozen, rect)
                                     scope.launch {
-                                        val ocr = container.localOcrEngine.recognize(cropped).getOrNull()
+                                        val ocr = container.localOcrEngine.recognizeRegion(cropped).getOrNull()
                                         if (!cropped.isRecycled) cropped.recycle()
                                         val text = ocr?.fullText.orEmpty()
                                         if (text.isBlank()) {
@@ -1058,11 +1392,14 @@ object FloatingLensController {
                                     }
                                 },
                                 onDeepReadRect = { rect ->
+                                    lastCropRectBitmapSpace = rect
                                     val cropped = cropBitmapDirect(frozen, rect)
-                                    val placement = computeCardPlacement(ctx, rect)
+                                    val screenRect = scaleBitmapRectToScreen(rect, frozen.width, frozen.height, screenW, screenH)
+                                    val style = latestConfig.resultStyle
+                                    val placement = computeCardPlacement(ctx, screenRect, style)
                                     scope.launch {
-                                        val ocr = container.localOcrEngine.recognize(cropped).getOrNull()
-                                        startDeepReadCard(cropped, ocr?.fullText, placement)
+                                        val ocr = container.localOcrEngine.recognizeRegion(cropped).getOrNull()
+                                        startDeepReadCard(cropped, ocr?.fullText, placement, targetRect = screenRect, resultStyle = style)
                                     }
                                 },
                                 onDismiss = { dismissStage() },
@@ -1072,7 +1409,20 @@ object FloatingLensController {
 
                     OverlayMode.FULL_SCREEN_OVERLAY -> FullScreenBilingualOverlay(
                         blocks = fullScreenBlocks,
+                        scanning = fullScreenScanningState.value,
+                        readingMode = configState.value.readingMode,
                         fontSizeSp = configState.value.resultFontSize.sp,
+                        onRescan = { startFullScreenBilingual() },
+                        onCopyAll = {
+                            val combined = fullScreenBlocks.joinToString("\n\n") { item ->
+                                if (item.translated.isNotBlank()) "${item.node.text}\n${item.translated}"
+                                else item.node.text
+                            }
+                            copyToClipboard(ctx, combined)
+                            Toast.makeText(ctx, "已复制全屏双语内容", Toast.LENGTH_SHORT).show()
+                        },
+                        onSpeakText = { text -> speakJapanese(ctx, text) },
+                        onDismiss = { dismissStage() },
                     )
 
                     OverlayMode.WORD_PICKER -> WordPickerOverlay(
@@ -1085,11 +1435,14 @@ object FloatingLensController {
                         onTranslateSelected = { text ->
                             val (sw, sh) = getScreenSizePx(ctx)
                             val centerRect = ScreenRect(sw / 4, sh / 3, sw * 3 / 4, sh / 2)
+                            val style = latestConfig.resultStyle
                             showResultCardAndTranslate(
                                 sourcePrefix = "取字查译",
                                 sourceText = text,
-                                placement = computeCardPlacement(ctx, centerRect),
+                                placement = computeCardPlacement(ctx, centerRect, style),
                                 croppedBitmap = null,
+                                targetRect = centerRect,
+                                resultStyle = style,
                             )
                         },
                         onSpeakSelected = { text -> speakJapanese(ctx, text) },
@@ -1141,9 +1494,18 @@ object FloatingLensController {
 
     private fun dismissStage() {
         activeTranslationJob?.cancel()
+        dragOcrJob?.cancel()
+        frozenCropOcrJob?.cancel()
+        dragOcrScanningState.value = false
+        dragOcrCandidatesState.value = emptyList()
+        cachedOcrNodesSnapshot = emptyList()
+        frozenCropInitialBoxState.value = null
+        frozenCropOcrBlocksState.value = emptyList()
+        fullScreenScanningState.value = false
         overlayModeState.value = OverlayMode.NONE
         resultUiState.value = null
         fullScreenBlocks.clear()
+        recycleDragSnapshotBitmap()
         recycleFrozenBitmap()
         stageLifecycle?.onDestroy()
         stageLifecycle = null
@@ -1193,18 +1555,73 @@ object FloatingLensController {
         idleHideJob = null
     }
 
-    private fun computeCardPlacement(context: Context, targetRect: ScreenRect): FloatingCardPlacement {
+    private fun computeCardPlacement(
+        context: Context,
+        targetRect: ScreenRect,
+        resultStyle: LensResultStyle = latestConfig.resultStyle,
+    ): FloatingCardPlacement {
         val (sw, sh) = getScreenSizePx(context)
         val density = context.resources.displayMetrics.density
-        return FloatingPositionCalculator.placeResultCard(
-            targetRect = targetRect,
-            screenWidthPx = sw,
-            screenHeightPx = sh,
-            density = density,
-            safeTopPx = dpToPx(context, 42),
-            safeBottomPx = dpToPx(context, 42),
-            avoidFoldHinge = latestConfig.avoidFoldHinge,
-        )
+        val safeTop = dpToPx(context, 42)
+        val safeBottom = dpToPx(context, 42)
+        return when (resultStyle) {
+            LensResultStyle.IN_PLACE -> FloatingPositionCalculator.placeInPlaceCard(
+                targetRect = targetRect,
+                screenWidthPx = sw,
+                screenHeightPx = sh,
+                density = density,
+                safeTopPx = safeTop,
+                safeBottomPx = safeBottom,
+            )
+            LensResultStyle.FLOATING_BESIDE -> FloatingPositionCalculator.placeResultCard(
+                targetRect = targetRect,
+                screenWidthPx = sw,
+                screenHeightPx = sh,
+                density = density,
+                safeTopPx = safeTop,
+                safeBottomPx = safeBottom,
+                avoidFoldHinge = latestConfig.avoidFoldHinge,
+            )
+        }
+    }
+
+    private fun scaleBitmapRectToScreen(
+        rect: ScreenRect,
+        bmpW: Int,
+        bmpH: Int,
+        screenW: Int,
+        screenH: Int,
+    ): ScreenRect {
+        val sx = screenW.toFloat() / bmpW.coerceAtLeast(1)
+        val sy = screenH.toFloat() / bmpH.coerceAtLeast(1)
+        val l = (rect.left * sx).roundToInt().coerceIn(0, (screenW - 2).coerceAtLeast(0))
+        val t = (rect.top * sy).roundToInt().coerceIn(0, (screenH - 2).coerceAtLeast(0))
+        val r = (rect.right * sx).roundToInt().coerceIn(l + 1, screenW)
+        val b = (rect.bottom * sy).roundToInt().coerceIn(t + 1, screenH)
+        return ScreenRect(l, t, r, b)
+    }
+
+    private fun mapScreenRectToBitmap(
+        rect: ScreenRect,
+        screenW: Int,
+        screenH: Int,
+        bmpW: Int,
+        bmpH: Int,
+    ): ScreenRect {
+        val sx = bmpW.toFloat() / screenW.coerceAtLeast(1)
+        val sy = bmpH.toFloat() / screenH.coerceAtLeast(1)
+        val l = (rect.left * sx).roundToInt().coerceIn(0, (bmpW - 2).coerceAtLeast(0))
+        val t = (rect.top * sy).roundToInt().coerceIn(0, (bmpH - 2).coerceAtLeast(0))
+        val r = (rect.right * sx).roundToInt().coerceIn(l + 1, bmpW)
+        val b = (rect.bottom * sy).roundToInt().coerceIn(t + 1, bmpH)
+        return ScreenRect(l, t, r, b)
+    }
+
+    private fun recycleDragSnapshotBitmap() {
+        dragSnapshotBitmap?.let { bmp ->
+            if (bmp !== activeFrozenBitmap && !bmp.isRecycled) bmp.recycle()
+        }
+        dragSnapshotBitmap = null
     }
 
     private fun cropBitmapSafely(src: Bitmap, roi: ScreenRect, screenW: Int, screenH: Int): Bitmap {

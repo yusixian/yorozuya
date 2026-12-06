@@ -66,9 +66,29 @@ enum class LensCardOpacity(val label: String, val alpha: Float) {
     SOLID("高对比实底", 0.98f),
 }
 
+enum class LensReadingMode(val label: String, val shortLabel: String, val summary: String) {
+    NORMAL(
+        label = "正常模式",
+        shortLabel = "正常",
+        summary = "原位极简速读，松手直接显示干净译文，按住可瞬间透视原图。",
+    ),
+    LEARNING(
+        label = "学习模式",
+        shortLabel = "学习",
+        summary = "逐句双语对照（日文原句 + 中文译句）+ 点词即读暖琥珀假名词片与整段朗读。",
+    ),
+}
+
+enum class LensResultStyle(val label: String, val shortLabel: String) {
+    IN_PLACE("原位贴译", "原位"),
+    FLOATING_BESIDE("旁侧对照", "旁侧"),
+}
+
 data class ScreenLensConfig(
     val capturePreference: CapturePreference = CapturePreference.AUTO_HYBRID,
     val translationMode: LensTranslationMode = LensTranslationMode.LOCAL_FIRST_THEN_AI,
+    val readingMode: LensReadingMode = LensReadingMode.NORMAL,
+    val resultStyle: LensResultStyle = LensResultStyle.IN_PLACE,
     val sourceLanguage: String = "auto",
     val targetLanguage: String = "zh-Hans",
     val providerIdOverride: String = "",
@@ -96,6 +116,8 @@ class ScreenLensPreferencesRepository(private val context: Context) {
     private object Keys {
         val CAPTURE_PREF = stringPreferencesKey("capture_preference")
         val TRANS_MODE = stringPreferencesKey("translation_mode")
+        val READING_MODE = stringPreferencesKey("reading_mode")
+        val RESULT_STYLE = stringPreferencesKey("result_style")
         val SOURCE_LANG = stringPreferencesKey("source_lang")
         val TARGET_LANG = stringPreferencesKey("target_lang")
         val PROVIDER_ID = stringPreferencesKey("provider_id_override")
@@ -131,6 +153,12 @@ class ScreenLensPreferencesRepository(private val context: Context) {
                 CapturePreference.valueOf(p[Keys.CAPTURE_PREF] ?: CapturePreference.AUTO_HYBRID.name)
             }.getOrDefault(CapturePreference.AUTO_HYBRID),
             translationMode = parseMode(p[Keys.TRANS_MODE]),
+            readingMode = runCatching {
+                LensReadingMode.valueOf(p[Keys.READING_MODE] ?: LensReadingMode.NORMAL.name)
+            }.getOrDefault(LensReadingMode.NORMAL),
+            resultStyle = runCatching {
+                LensResultStyle.valueOf(p[Keys.RESULT_STYLE] ?: LensResultStyle.IN_PLACE.name)
+            }.getOrDefault(LensResultStyle.IN_PLACE),
             sourceLanguage = p[Keys.SOURCE_LANG] ?: "auto",
             targetLanguage = p[Keys.TARGET_LANG] ?: "zh-Hans",
             providerIdOverride = p[Keys.PROVIDER_ID].orEmpty(),
@@ -209,6 +237,8 @@ class ScreenLensPreferencesRepository(private val context: Context) {
             val next = transform(current)
             p[Keys.CAPTURE_PREF] = next.capturePreference.name
             p[Keys.TRANS_MODE] = next.translationMode.name
+            p[Keys.READING_MODE] = next.readingMode.name
+            p[Keys.RESULT_STYLE] = next.resultStyle.name
             p[Keys.SOURCE_LANG] = next.sourceLanguage
             p[Keys.TARGET_LANG] = next.targetLanguage
             p[Keys.PROVIDER_ID] = next.providerIdOverride.trim()

@@ -261,4 +261,155 @@ class ScreenLensAlgorithmsTest {
         assertTrue(status.isPairReady(TranslateLanguage.JAPANESE, TranslateLanguage.CHINESE))
         assertFalse(status.isPairReady(TranslateLanguage.ENGLISH, TranslateLanguage.CHINESE))
     }
+
+    @Test
+    fun `ocr paragraph clusterer merges same bubble lines while separating distinct chat bubbles`() {
+        val blocks = listOf(
+            // Bubble 1 (two tight lines)
+            OcrBlockResult("ご在宅の確認が取れず配達が完了できませんでした。", ScreenRect(420, 700, 1280, 760)),
+            OcrBlockResult("置き配不可の場合は再配達をご依頼ください。", ScreenRect(420, 776, 1260, 836)),
+            // Bubble 2 (clear vertical gap > 120px)
+            OcrBlockResult("オートロック解除で玄関前配達可能ですか？", ScreenRect(420, 990, 1240, 1050)),
+            // Bubble 3 (short pill)
+            OcrBlockResult("未配達", ScreenRect(420, 1180, 620, 1240)),
+        )
+        val clusters = OcrParagraphClusterer.cluster(blocks, foldScreen, density = 3f)
+        assertEquals(3, clusters.size)
+        assertTrue(clusters[0].text.contains("ご在宅") && clusters[0].text.contains("再配達"))
+        assertEquals("オートロック解除で玄関前配達可能ですか？", clusters[1].text)
+        assertEquals("未配達", clusters[2].text)
+        assertEquals(OcrParagraphClusterer.SOURCE_PACKAGE_OCR, clusters[0].packageName)
+    }
+
+    @Test
+    fun `resolveAdaptiveHit falls back to ocr clusters and snaps magnetically near bubble edge`() {
+        val ocrClusters = listOf(
+            ScreenTextNode(
+                rect = ScreenRect(420, 1180, 620, 1240),
+                text = "未配達",
+                packageName = OcrParagraphClusterer.SOURCE_PACKAGE_OCR,
+            ),
+        )
+        // 手指落在气泡右侧 30px（10dp < 28dp 磁吸半径）处，依然自动磁吸命中
+        val hit = NodeHitResolver.resolveAdaptiveHit(
+            accessibilityNodes = emptyList(),
+            ocrNodes = ocrClusters,
+            x = 650,
+            y = 1210,
+            screenBounds = foldScreen,
+            density = 3f,
+            selfPackageName = "dev.yorozuya.app",
+        )
+        assertNotNull(hit)
+        assertEquals("未配達", hit?.text)
+    }
+
+    @Test
+    fun `placeResultCard never overlaps hinge-crossing centered bubble on expanded foldable`() {
+        // 模拟折叠屏居中看竖屏短信截图：气泡横跨中线（left=420, right=1320, centerX=870 < 1020）
+        val centeredBubble = ScreenRect(420, 700, 1320, 1060)
+        val placement = FloatingPositionCalculator.placeResultCard(
+            targetRect = centeredBubble,
+            screenWidthPx = foldScreen.width,
+            screenHeightPx = foldScreen.height,
+            density = 3f,
+            safeTopPx = 120,
+            safeBottomPx = 120,
+            avoidFoldHinge = true,
+            hingeCenterXPx = 1020,
+        )
+        val cardRect = ScreenRect(
+            left = placement.x,
+            top = placement.y,
+            right = placement.x + placement.width,
+            bottom = placement.y + 400,
+        )
+        assertNull("Card must not overlap centered bubble: $cardRect vs $centeredBubble", cardRect.intersectWith(centeredBubble))
+    }
+
+    @Test
+    fun `placeInPlaceCard aligns card snugly over snapped bubble inside safe bounds`() {
+        val bubble = ScreenRect(420, 760, 1280, 1040)
+        val placement = FloatingPositionCalculator.placeInPlaceCard(
+            targetRect = bubble,
+            screenWidthPx = foldScreen.width,
+            screenHeightPx = foldScreen.height,
+            density = 3f,
+            safeTopPx = 120,
+            safeBottomPx = 120,
+        )
+        assertTrue(placement.x in 380..440)
+        assertTrue(placement.y in 720..780)
+        assertTrue(placement.width >= bubble.width)
+    }
+
+    @Test
+    fun `bilingual sentence aligner pairs sentences 1 to 1 and degrades gracefully when counts differ`() {
+        val src = "在宅確認が取れず配達ができませんでした。置き配不可の場合は再配達をご依頼ください。"
+        val dst = "因无法确认是否在家，未能完成配送。若不可放门口，请申请再配送。"
+        val pairs = BilingualSentenceAligner.align(src, dst)
+        assertEquals(2, pairs.size)
+        assertTrue(pairs[0].source.startsWith("在宅確認"))
+        assertTrue(pairs[0].translation.startsWith("因无法确认"))
+        assertTrue(pairs[1].source.startsWith("置き配不可"))
+        assertTrue(pairs[1].translation.startsWith("若不可放门口"))
+
+        val mergedPairs = BilingualSentenceAligner.align(src, "未能完成配送且需重新预约。")
+        assertEquals(1, mergedPairs.size)
+        assertEquals(src, mergedPairs[0].source)
+    }
+
+    @Test
+    fun `furigana chip parser extracts interactive surface and reading entries`() {
+        val entries = FuriganaChipParser.parse("读音：置き配(おきばい) · 在宅（ざいたく） · 未配達(みはいたつ)")
+        assertEquals(3, entries.size)
+        assertEquals(FuriganaEntry("置き配", "おきばい"), entries[0])
+        assertEquals(FuriganaEntry("在宅", "ざいたく"), entries[1])
+        assertEquals(FuriganaEntry("未配達", "みはいたつ"), entries[2])
+    }
+
+    @Test
+    fun `normalizeOcrLine collapses bogus CJK spaces while keeping English spaces`() {
+        assertEquals(
+            "ご在宅の確認が取れず配達完了",
+            LocalOcrEngine.normalizeOcrLine("ご 在宅 の 確認 が 取れず 配達 完了"),
+        )
+        assertEquals(
+            "Text Message SMS 14:07",
+            LocalOcrEngine.normalizeOcrLine("Text   Message  SMS 14:07"),
+        )
+    }
+
+    @Test
+    fun `full screen block selector prefers rich ocr clusters on image screens and drops status noise`() {
+        val a11yNoise = listOf(
+            ScreenTextNode(ScreenRect(40, 10, 180, 50), "14:09"),
+            ScreenTextNode(ScreenRect(40, 150, 220, 200), "100%"),
+        )
+        val ocrClusters = listOf(
+            ScreenTextNode(ScreenRect(400, 500, 1260, 700), "配達スタッフよりお届けに関するご連絡です。", packageName = OcrParagraphClusterer.SOURCE_PACKAGE_OCR),
+            ScreenTextNode(ScreenRect(400, 760, 1260, 960), "ご在宅の確認が取れず配達ができませんでした。", packageName = OcrParagraphClusterer.SOURCE_PACKAGE_OCR),
+        )
+        val selected = FullScreenBlockSelector.selectTranslatableBlocks(
+            accessibilityBlocks = a11yNoise,
+            ocrBlocks = ocrClusters,
+            screenBounds = foldScreen,
+            safeTopPx = 100,
+            safeBottomPx = 120,
+            targetLanguage = "zh-Hans",
+        )
+        assertEquals(2, selected.size)
+        assertTrue(selected[0].text.contains("配達スタッフ"))
+        assertTrue(selected[1].text.contains("ご在宅"))
+    }
+
+    @Test
+    fun `parseBatchNumberedOutput parses numbered streaming translation items cleanly`() {
+        val raw = "[1] 配送员发来的通知。\n[2] 因未能确认在家，无法完成配送。\n[3] 未送达"
+        val parsed = ScreenTranslationEngine.parseBatchNumberedOutput(raw, expectedCount = 3)
+        assertEquals(3, parsed.size)
+        assertEquals("配送员发来的通知。", parsed[0])
+        assertEquals("因未能确认在家，无法完成配送。", parsed[1])
+        assertEquals("未送达", parsed[2])
+    }
 }

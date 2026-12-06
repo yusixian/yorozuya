@@ -36,7 +36,10 @@ class ScreenLensAccessibilityService : AccessibilityService(), AccessibilityCapt
         if (event == null) return
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
-                ScreenLensRuntime.onScrollOrWindowChanged?.invoke()
+                val pkg = event.packageName?.toString()
+                if (!pkg.isNullOrBlank() && pkg != packageName) {
+                    ScreenLensRuntime.onScrollOrWindowChanged?.invoke()
+                }
             }
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 val pkg = event.packageName?.toString()

@@ -1,8 +1,10 @@
 package dev.yorozuya.app.tools.lens
 
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * 纯整数屏幕矩形（像素坐标系），与 Android Rect 解耦便于 JVM 单元测试。
@@ -20,6 +22,20 @@ data class ScreenRect(
     val centerY: Int get() = top + height / 2
 
     fun contains(x: Int, y: Int): Boolean = x in left..right && y in top..bottom
+
+    fun distanceToPoint(x: Int, y: Int): Double {
+        val dx = when {
+            x < left -> (left - x).toDouble()
+            x > right -> (x - right).toDouble()
+            else -> 0.0
+        }
+        val dy = when {
+            y < top -> (top - y).toDouble()
+            y > bottom -> (y - bottom).toDouble()
+            else -> 0.0
+        }
+        return hypot(dx, dy)
+    }
 
     fun intersectWith(bounds: ScreenRect): ScreenRect? {
         val l = max(left, bounds.left)
@@ -40,9 +56,164 @@ data class ScreenTextNode(
 )
 
 /**
+ * 端侧 OCR 文本块聚类器：
+ * 将同一聊天气泡/自然段落中被 ML Kit 拆开的相邻文字行合并为紧凑段落框，
+ * 同时保持不同气泡/段落之间的清晰边界，供拖出准星弹性吸附使用。
+ */
+object OcrParagraphClusterer {
+
+    const val SOURCE_PACKAGE_OCR = "ocr"
+
+    fun cluster(
+        blocks: List<OcrBlockResult>,
+        screenBounds: ScreenRect,
+        density: Float,
+    ): List<ScreenTextNode> {
+        val screenArea = screenBounds.area.coerceAtLeast(1L)
+        val padX = (6 * density).roundToInt().coerceAtLeast(4)
+        val padY = (4 * density).roundToInt().coerceAtLeast(3)
+        val maxClusterHeight = (screenBounds.height * 0.46f).roundToInt().coerceAtLeast(120)
+
+        val cleaned = blocks.mapNotNull { block ->
+            val trimmed = block.text.trim()
+            if (trimmed.isEmpty()) return@mapNotNull null
+            val clipped = block.rect.intersectWith(screenBounds) ?: return@mapNotNull null
+            if (clipped.width < 10 || clipped.height < 10) return@mapNotNull null
+            if (clipped.area.toDouble() / screenArea.toDouble() > 0.82) return@mapNotNull null
+            OcrBlockResult(trimmed, clipped)
+        }.sortedWith(compareBy<OcrBlockResult> { it.rect.top }.thenBy { it.rect.left })
+
+        if (cleaned.isEmpty()) return emptyList()
+
+        data class MutableCluster(
+            var left: Int,
+            var top: Int,
+            var right: Int,
+            var bottom: Int,
+            val lines: MutableList<String>,
+            var totalLineHeight: Int,
+            var lineCount: Int,
+        ) {
+            val width: Int get() = (right - left).coerceAtLeast(1)
+            val height: Int get() = (bottom - top).coerceAtLeast(1)
+            val avgLineHeight: Float get() = (totalLineHeight.toFloat() / lineCount.coerceAtLeast(1)).coerceAtLeast(12f)
+        }
+
+        val clusters = mutableListOf<MutableCluster>()
+        val leftAlignTol = (28 * density).roundToInt().coerceAtLeast(18)
+        val baseGapFloor = (14 * density).roundToInt().coerceAtLeast(10)
+
+        for (item in cleaned) {
+            val itemLineCount = item.text.count { it == '\n' } + 1
+            val itemLineH = (item.rect.height.toFloat() / itemLineCount).coerceAtLeast(12f)
+
+            val match = clusters.lastOrNull { c ->
+                val gapY = item.rect.top - c.bottom
+                val refLineH = max(c.avgLineHeight, itemLineH)
+                val maxGapY = max((refLineH * 0.92f).roundToInt(), baseGapFloor)
+                val verticalClose = gapY in (-refLineH * 0.55f).roundToInt()..maxGapY
+                if (!verticalClose) return@lastOrNull false
+
+                val newBottom = max(c.bottom, item.rect.bottom)
+                val newTop = min(c.top, item.rect.top)
+                if (newBottom - newTop > maxClusterHeight) return@lastOrNull false
+
+                val overlapX = min(c.right, item.rect.right) - max(c.left, item.rect.left)
+                val minWidth = min(c.width, item.rect.width).coerceAtLeast(1)
+                val horizontallyAligned = overlapX >= (minWidth * 0.28f).roundToInt() ||
+                    abs(c.left - item.rect.left) <= leftAlignTol
+                horizontallyAligned
+            }
+
+            if (match != null) {
+                match.left = min(match.left, item.rect.left)
+                match.top = min(match.top, item.rect.top)
+                match.right = max(match.right, item.rect.right)
+                match.bottom = max(match.bottom, item.rect.bottom)
+                match.lines += item.text
+                match.totalLineHeight += item.rect.height
+                match.lineCount += itemLineCount
+            } else {
+                clusters += MutableCluster(
+                    left = item.rect.left,
+                    top = item.rect.top,
+                    right = item.rect.right,
+                    bottom = item.rect.bottom,
+                    lines = mutableListOf(item.text),
+                    totalLineHeight = item.rect.height,
+                    lineCount = itemLineCount,
+                )
+            }
+        }
+
+        return clusters.map { c ->
+            val padded = ScreenRect(
+                left = (c.left - padX).coerceAtLeast(screenBounds.left),
+                top = (c.top - padY).coerceAtLeast(screenBounds.top),
+                right = (c.right + padX).coerceAtMost(screenBounds.right),
+                bottom = (c.bottom + padY).coerceAtMost(screenBounds.bottom),
+            )
+            ScreenTextNode(
+                rect = padded,
+                text = c.lines.joinToString("\n"),
+                depth = 2,
+                packageName = SOURCE_PACKAGE_OCR,
+            )
+        }
+    }
+}
+
+/**
  * 无障碍文本节点空间命中与全屏段落去重排序器。
  */
 object NodeHitResolver {
+
+    /**
+     * 融合无障碍直读节点与端侧 OCR 聚类段落块的自适应命中解析器：
+     * 1. 优先精确命中无障碍节点；
+     * 2. 次选精确命中端侧 OCR 段落块（彻底覆盖截图、图片、漫画与游戏画面）；
+     * 3. 若手指落在气泡边缘空白内（<= 28dp），按距离磁吸到最近段落块，消除微偏脱靶。
+     */
+    fun resolveAdaptiveHit(
+        accessibilityNodes: List<ScreenTextNode>,
+        ocrNodes: List<ScreenTextNode>,
+        x: Int,
+        y: Int,
+        screenBounds: ScreenRect,
+        density: Float,
+        selfPackageName: String? = null,
+    ): ScreenTextNode? {
+        resolveHit(accessibilityNodes, x, y, screenBounds, selfPackageName)?.let { return it }
+        resolveHit(ocrNodes, x, y, screenBounds, selfPackageName)?.let { return it }
+
+        val magneticRadiusPx = (28f * density.coerceAtLeast(1f)).toDouble()
+        val combined = buildList {
+            addAll(filterValidNodes(accessibilityNodes, screenBounds, selfPackageName))
+            addAll(filterValidNodes(ocrNodes, screenBounds, selfPackageName))
+        }
+        return combined
+            .map { node -> node to node.rect.distanceToPoint(x, y) }
+            .filter { (_, dist) -> dist <= magneticRadiusPx }
+            .minWithOrNull(compareBy<Pair<ScreenTextNode, Double>> { it.second }.thenBy { it.first.rect.area })
+            ?.first
+    }
+
+    private fun filterValidNodes(
+        nodes: List<ScreenTextNode>,
+        screenBounds: ScreenRect,
+        selfPackageName: String?,
+    ): List<ScreenTextNode> {
+        val screenArea = screenBounds.area.coerceAtLeast(1L)
+        return nodes.mapNotNull { node ->
+            val trimmed = node.text.trim()
+            if (trimmed.isEmpty() || node.isPassword) return@mapNotNull null
+            if (!selfPackageName.isNullOrBlank() && node.packageName == selfPackageName) return@mapNotNull null
+            val clipped = node.rect.intersectWith(screenBounds) ?: return@mapNotNull null
+            if (clipped.width < 12 || clipped.height < 12) return@mapNotNull null
+            if (clipped.area.toDouble() / screenArea.toDouble() > 0.82) return@mapNotNull null
+            node.copy(rect = clipped, text = trimmed)
+        }
+    }
 
     /**
      * 命中屏幕坐标 (x, y) 处的最合适文本节点：
@@ -58,15 +229,7 @@ object NodeHitResolver {
         selfPackageName: String? = null,
     ): ScreenTextNode? {
         val screenArea = screenBounds.area.coerceAtLeast(1L)
-        val valid = nodes.mapNotNull { node ->
-            val trimmed = node.text.trim()
-            if (trimmed.isEmpty() || node.isPassword) return@mapNotNull null
-            if (!selfPackageName.isNullOrBlank() && node.packageName == selfPackageName) return@mapNotNull null
-            val clipped = node.rect.intersectWith(screenBounds) ?: return@mapNotNull null
-            if (clipped.width < 12 || clipped.height < 12) return@mapNotNull null
-            if (clipped.area.toDouble() / screenArea.toDouble() > 0.82) return@mapNotNull null
-            node.copy(rect = clipped, text = trimmed)
-        }
+        val valid = filterValidNodes(nodes, screenBounds, selfPackageName)
 
         val containing = valid.filter { it.rect.contains(x, y) }
         if (containing.isEmpty()) return null
@@ -143,10 +306,46 @@ data class FloatingCardPlacement(
 
 /**
  * 译文浮卡智能定位器：
- * - 折叠屏展开宽屏（widthDp >= 560）且开启避中缝时，自动停靠在命中目标的对侧半屏，零遮挡对照。
- * - 外屏/竖屏时，目标在上半屏则置底，下半屏则置顶，并严格钳位在安全区内。
+ * - [placeInPlaceCard]：原位气泡贴译（方案 A），紧贴命中/框选气泡覆盖显示，视线零跳跃。
+ * - [placeResultCard]：旁侧零遮挡对照（方案 B），优先停靠在选区对侧折叠半屏（前提是不切穿选区），
+ *   若选区跨中线则评估上下左右四侧真实剩余空隙，绝不拦腰遮挡原文。
  */
 object FloatingPositionCalculator {
+
+    fun placeInPlaceCard(
+        targetRect: ScreenRect,
+        screenWidthPx: Int,
+        screenHeightPx: Int,
+        density: Float,
+        safeTopPx: Int,
+        safeBottomPx: Int,
+    ): FloatingCardPlacement {
+        val marginPx = (14 * density).roundToInt()
+        val padX = (8 * density).roundToInt()
+        val padY = (6 * density).roundToInt()
+        val minW = (244 * density).roundToInt()
+        val maxW = min((430 * density).roundToInt(), (screenWidthPx - marginPx * 2).coerceAtLeast(minW))
+        val cardWidth = (targetRect.width + padX * 2).coerceIn(minW, maxW)
+
+        val x = (targetRect.left - padX)
+            .coerceIn(marginPx, (screenWidthPx - marginPx - cardWidth).coerceAtLeast(marginPx))
+
+        val minVisibleH = (180 * density).roundToInt()
+        val bottomBarReserve = (52 * density).roundToInt()
+        val maxTop = (screenHeightPx - safeBottomPx - bottomBarReserve - minVisibleH).coerceAtLeast(safeTopPx + marginPx)
+        val y = (targetRect.top - padY).coerceIn(safeTopPx + marginPx, maxTop)
+
+        val maxHeight = (screenHeightPx - safeBottomPx - bottomBarReserve - y)
+            .coerceIn(minVisibleH, (460 * density).roundToInt())
+
+        return FloatingCardPlacement(
+            x = x,
+            y = y,
+            width = cardWidth,
+            maxHeight = maxHeight,
+            placedOnOppositeFoldPane = false,
+        )
+    }
 
     fun placeResultCard(
         targetRect: ScreenRect,
@@ -160,30 +359,71 @@ object FloatingPositionCalculator {
     ): FloatingCardPlacement {
         val marginPx = (14 * density).toInt()
         val gapPx = (12 * density).toInt()
+        val minSideCardW = (240 * density).toInt()
+        val maxSideCardW = (360 * density).toInt()
         val screenWidthDp = screenWidthPx / density.coerceAtLeast(1f)
         val isFoldExpanded = avoidFoldHinge && screenWidthDp >= 560f
 
         if (isFoldExpanded) {
             val splitX = hingeCenterXPx ?: (screenWidthPx / 2)
-            val targetOnLeft = targetRect.centerX < splitX
-            val paneLeft = if (targetOnLeft) splitX + marginPx else marginPx
-            val paneRight = if (targetOnLeft) screenWidthPx - marginPx else splitX - marginPx
-            val cardWidth = (paneRight - paneLeft).coerceIn((240 * density).toInt(), (360 * density).toInt())
-            val x = if (targetOnLeft) paneLeft else (paneRight - cardWidth).coerceAtLeast(marginPx)
-            val availableHeight = (screenHeightPx - safeTopPx - safeBottomPx - marginPx * 2).coerceAtLeast((220 * density).toInt())
-            val preferredY = (targetRect.top - (24 * density).toInt())
-                .coerceIn(safeTopPx + marginPx, (screenHeightPx - safeBottomPx - marginPx - (260 * density).toInt()).coerceAtLeast(safeTopPx + marginPx))
-            return FloatingCardPlacement(
-                x = x,
-                y = preferredY,
-                width = cardWidth,
-                maxHeight = min(availableHeight, (440 * density).toInt()),
-                placedOnOppositeFoldPane = true,
-            )
+            val purelyLeftOfHinge = targetRect.right <= splitX - gapPx
+            val purelyRightOfHinge = targetRect.left >= splitX + gapPx
+
+            if (purelyLeftOfHinge || purelyRightOfHinge) {
+                val paneLeft = if (purelyLeftOfHinge) splitX + marginPx else marginPx
+                val paneRight = if (purelyLeftOfHinge) screenWidthPx - marginPx else splitX - marginPx
+                val cardWidth = (paneRight - paneLeft).coerceIn(minSideCardW, maxSideCardW)
+                val x = if (purelyLeftOfHinge) paneLeft else (paneRight - cardWidth).coerceAtLeast(marginPx)
+                val availableHeight = (screenHeightPx - safeTopPx - safeBottomPx - marginPx * 2)
+                    .coerceAtLeast((220 * density).toInt())
+                val preferredY = (targetRect.top - (24 * density).toInt())
+                    .coerceIn(
+                        safeTopPx + marginPx,
+                        (screenHeightPx - safeBottomPx - marginPx - (260 * density).toInt())
+                            .coerceAtLeast(safeTopPx + marginPx),
+                    )
+                return FloatingCardPlacement(
+                    x = x,
+                    y = preferredY,
+                    width = cardWidth,
+                    maxHeight = min(availableHeight, (440 * density).toInt()),
+                    placedOnOppositeFoldPane = true,
+                )
+            }
+
+            // 选区跨中线（例如折叠屏居中展示竖屏聊天截图）：评估选区左右外侧是否足够容纳卡片，绝不切穿原文
+            val rightSpace = screenWidthPx - marginPx - (targetRect.right + gapPx)
+            val leftSpace = (targetRect.left - gapPx) - marginPx
+            if (rightSpace >= minSideCardW || leftSpace >= minSideCardW) {
+                val useRight = rightSpace >= leftSpace
+                val availW = if (useRight) rightSpace else leftSpace
+                val cardWidth = availW.coerceIn(minSideCardW, maxSideCardW)
+                val x = if (useRight) {
+                    (targetRect.right + gapPx).coerceAtMost((screenWidthPx - marginPx - cardWidth).coerceAtLeast(marginPx))
+                } else {
+                    (targetRect.left - gapPx - cardWidth).coerceAtLeast(marginPx)
+                }
+                val availableHeight = (screenHeightPx - safeTopPx - safeBottomPx - marginPx * 2)
+                    .coerceAtLeast((220 * density).toInt())
+                val preferredY = (targetRect.top - (16 * density).toInt())
+                    .coerceIn(
+                        safeTopPx + marginPx,
+                        (screenHeightPx - safeBottomPx - marginPx - (260 * density).toInt())
+                            .coerceAtLeast(safeTopPx + marginPx),
+                    )
+                return FloatingCardPlacement(
+                    x = x,
+                    y = preferredY,
+                    width = cardWidth,
+                    maxHeight = min(availableHeight, (440 * density).toInt()),
+                    placedOnOppositeFoldPane = false,
+                )
+            }
         }
 
-        val cardWidth = (screenWidthPx - marginPx * 2).coerceIn((240 * density).toInt(), (420 * density).toInt())
-        val x = ((screenWidthPx - cardWidth) / 2).coerceAtLeast(marginPx)
+        val cardWidth = (screenWidthPx - marginPx * 2).coerceIn(minSideCardW, (430 * density).toInt())
+        val x = (targetRect.centerX - cardWidth / 2)
+            .coerceIn(marginPx, (screenWidthPx - marginPx - cardWidth).coerceAtLeast(marginPx))
         val estimatedCardH = (220 * density).toInt()
         val spaceBelow = screenHeightPx - safeBottomPx - marginPx - (targetRect.bottom + gapPx)
         val spaceAbove = targetRect.top - gapPx - (safeTopPx + marginPx)
@@ -191,11 +431,12 @@ object FloatingPositionCalculator {
         val y = when {
             spaceBelow >= estimatedCardH -> targetRect.bottom + gapPx
             spaceAbove >= estimatedCardH -> (targetRect.top - gapPx - estimatedCardH).coerceAtLeast(safeTopPx + marginPx)
-            spaceBelow >= spaceAbove -> (targetRect.bottom + gapPx).coerceAtMost((screenHeightPx - safeBottomPx - marginPx - (140 * density).toInt()).coerceAtLeast(safeTopPx + marginPx))
+            spaceBelow >= spaceAbove -> (targetRect.bottom + gapPx)
+                .coerceAtMost((screenHeightPx - safeBottomPx - marginPx - (140 * density).toInt()).coerceAtLeast(safeTopPx + marginPx))
             else -> safeTopPx + marginPx
         }
         val maxHeight = (screenHeightPx - safeBottomPx - marginPx - y)
-            .coerceIn((160 * density).toInt(), (360 * density).toInt())
+            .coerceIn((160 * density).toInt(), (380 * density).toInt())
 
         return FloatingCardPlacement(
             x = x,
@@ -204,6 +445,192 @@ object FloatingPositionCalculator {
             maxHeight = maxHeight,
             placedOnOppositeFoldPane = false,
         )
+    }
+}
+
+data class BilingualSentencePair(
+    val source: String,
+    val translation: String,
+)
+
+/**
+ * 学习模式逐句双语对齐器：
+ * 将日文原文与中文译文按句末标点与换行拆句，并智能对齐为 1-to-1 句对，
+ * 兼容本地离线翻译与 AI 流式输出（含流式未结束中间态）。
+ */
+object BilingualSentenceAligner {
+
+    fun align(sourceText: String, translatedText: String): List<BilingualSentencePair> {
+        val srcClean = sourceText.trim()
+        val dstClean = translatedText.trim()
+        if (srcClean.isEmpty() || dstClean.isEmpty()) return emptyList()
+
+        val srcList = splitSentences(srcClean)
+        val dstList = splitSentences(dstClean)
+        if (srcList.size <= 1 || dstList.size <= 1) {
+            return listOf(BilingualSentencePair(srcClean, dstClean))
+        }
+        if (srcList.size == dstList.size) {
+            return srcList.indices.map { i -> BilingualSentencePair(srcList[i], dstList[i]) }
+        }
+
+        // 句数略有差异时按比例归并到较短侧，保持自然对应且不丢字
+        return if (srcList.size > dstList.size) {
+            groupToTargetCount(srcList, dstList.size).mapIndexed { idx, mergedSrc ->
+                BilingualSentencePair(mergedSrc, dstList[idx])
+            }
+        } else {
+            groupToTargetCount(dstList, srcList.size).mapIndexed { idx, mergedDst ->
+                BilingualSentencePair(srcList[idx], mergedDst)
+            }
+        }
+    }
+
+    internal fun splitSentences(text: String): List<String> {
+        val out = mutableListOf<String>()
+        val buf = StringBuilder()
+
+        fun flush() {
+            val s = buf.toString().trim()
+            if (s.isNotEmpty()) out += s
+            buf.clear()
+        }
+
+        for (i in text.indices) {
+            val ch = text[i]
+            if (ch == '\n' || ch == '\r') {
+                flush()
+                continue
+            }
+            buf.append(ch)
+            val isTerminator = ch == '。' || ch == '！' || ch == '？' || ch == '!' || ch == '?'
+            val nextIsCloser = i + 1 < text.length && text[i + 1] in setOf('」', '』', '）', ')', '"', '”', '’')
+            if (isTerminator && !nextIsCloser) {
+                flush()
+            }
+        }
+        flush()
+        return out
+    }
+
+    private fun groupToTargetCount(items: List<String>, targetCount: Int): List<String> {
+        if (targetCount <= 1) return listOf(items.joinToString(" "))
+        val result = mutableListOf<String>()
+        for (i in 0 until targetCount) {
+            val start = (i * items.size) / targetCount
+            val end = ((i + 1) * items.size) / targetCount
+            result += items.subList(start, end.coerceAtLeast(start + 1)).joinToString("")
+        }
+        return result
+    }
+}
+
+data class FuriganaEntry(
+    val surface: String,
+    val reading: String,
+)
+
+/**
+ * 假名注音行解析器：将「读音：置き配(おきばい) · 在宅(ざいたく)」拆解为可点读词片列表。
+ */
+object FuriganaChipParser {
+
+    private val ENTRY_REGEX = Regex("""([^\s()（）·・、,/]+)\s*[（(]([^()（）]+)[)）]""")
+
+    fun parse(furiganaLine: String?): List<FuriganaEntry> {
+        val cleaned = furiganaLine
+            ?.trim()
+            ?.removePrefix("读音：")
+            ?.removePrefix("读音:")
+            ?.trim()
+            .orEmpty()
+        if (cleaned.isEmpty()) return emptyList()
+
+        return ENTRY_REGEX.findAll(cleaned)
+            .mapNotNull { m ->
+                val surface = m.groupValues[1].trim()
+                val reading = m.groupValues[2].trim()
+                if (surface.isEmpty() || reading.isEmpty()) null else FuriganaEntry(surface, reading)
+            }
+            .distinctBy { it.surface }
+            .take(6)
+            .toList()
+    }
+}
+
+/**
+ * 全屏双语对照的文本块优选器：
+ * 1. 自动剔除顶部状态栏、底部手势栏、纯数字/时间/电量/信号噪声与已为目标语言的文本；
+ * 2. 融合无障碍节点与端侧 OCR 聚类段落：当页面主要是图片/截图/游戏（无障碍内容稀疏）时自动以 OCR 段落为主，
+ *    确保「全屏双语」在微信/飞书看图、漫画、游戏与原生网页全场景都真正可用。
+ */
+object FullScreenBlockSelector {
+
+    private val PURE_NOISE_REGEX = Regex("""^[\d\s:：.,/%+\-—~•·|()（）\[\]<>5G4GLTEWiFiAMPM]+$""", RegexOption.IGNORE_CASE)
+
+    fun selectTranslatableBlocks(
+        accessibilityBlocks: List<ScreenTextNode>,
+        ocrBlocks: List<ScreenTextNode>,
+        screenBounds: ScreenRect,
+        safeTopPx: Int,
+        safeBottomPx: Int,
+        targetLanguage: String,
+        maxBlocks: Int = 10,
+    ): List<ScreenTextNode> {
+        val cleanA11y = filterBlocks(accessibilityBlocks, screenBounds, safeTopPx, safeBottomPx, targetLanguage)
+        val cleanOcr = filterBlocks(ocrBlocks, screenBounds, safeTopPx, safeBottomPx, targetLanguage)
+
+        // 按有效字符总量择优：看截图/图片/WebView 时 OCR 文本量远超零星无障碍控件，直接切 OCR 段落
+        val a11yScore = cleanA11y.sumOf { it.text.length }
+        val ocrScore = cleanOcr.sumOf { it.text.length }
+        val chosen = when {
+            cleanOcr.isNotEmpty() && (cleanA11y.size <= 2 || ocrScore > a11yScore * 1.25) -> cleanOcr
+            cleanA11y.isNotEmpty() -> cleanA11y
+            else -> cleanOcr
+        }
+        return chosen
+            .sortedWith(compareBy<ScreenTextNode> { it.rect.top / 28 }.thenBy { it.rect.left })
+            .take(maxBlocks)
+    }
+
+    internal fun isLikelyTranslatable(text: String, targetLanguage: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.length < 2) return false
+        if (PURE_NOISE_REGEX.matches(trimmed)) return false
+        val hasLetterOrCjk = trimmed.any { ch ->
+            ch.isLetter() || ch.code in 0x3040..0x30FF || ch.code in 0x4E00..0x9FFF || ch.code in 0xAC00..0xD7AF
+        }
+        if (!hasLetterOrCjk) return false
+
+        // 目标是简体中文时，如果整段不含任何假名/英文/韩文且只有常见中文标点与简体字，则跳过免浪费翻译
+        if (targetLanguage == "zh-Hans") {
+            val hasKana = trimmed.any { it.code in 0x3040..0x30FF }
+            val hasLatinWord = Regex("[A-Za-z]{2,}").containsMatchIn(trimmed)
+            val hasHangul = trimmed.any { it.code in 0xAC00..0xD7AF }
+            val hasKanji = trimmed.any { it.code in 0x4E00..0x9FFF }
+            // 纯汉字短词（如「未配達」「完全予約制」）仍可能是日文，保留；仅对超长纯中文且无假名时跳过
+            if (!hasKana && !hasLatinWord && !hasHangul && hasKanji && trimmed.length >= 18) {
+                // 日文长句几乎必然带平/片假名，无假名超长纯汉字段大概率是中文界面/中文说明
+                return false
+            }
+        }
+        return true
+    }
+
+    private fun filterBlocks(
+        blocks: List<ScreenTextNode>,
+        screenBounds: ScreenRect,
+        safeTopPx: Int,
+        safeBottomPx: Int,
+        targetLanguage: String,
+    ): List<ScreenTextNode> {
+        val minY = screenBounds.top + safeTopPx
+        val maxY = screenBounds.bottom - safeBottomPx
+        return blocks.filter { node ->
+            node.rect.bottom > minY + 8 &&
+                node.rect.top < maxY - 8 &&
+                isLikelyTranslatable(node.text, targetLanguage)
+        }
     }
 }
 
