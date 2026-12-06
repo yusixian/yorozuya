@@ -381,10 +381,10 @@ fun AudioToolScreen(
                         }
                         Text(
                             text = when (recState.phase) {
-                                RecordingPhase.IDLE -> "准备就绪"
-                                RecordingPhase.RECORDING -> if (recState.liveSubtitlesActive) "实时同传保活中" else "息屏稳录保活中"
+                                RecordingPhase.IDLE -> "就绪"
+                                RecordingPhase.RECORDING -> if (recState.liveSubtitlesActive) "同传中" else "录音中"
                                 RecordingPhase.PAUSED -> "已暂停"
-                                RecordingPhase.STOPPED_AWAITING_ACTION -> "✓ 已安全保存"
+                                RecordingPhase.STOPPED_AWAITING_ACTION -> "已保存"
                             },
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                             color = pillTextColor,
@@ -419,7 +419,7 @@ fun AudioToolScreen(
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
-                    text = "可随时锁屏 · 本地识别 + 4 分钟自动落盘",
+                    text = "支持锁屏 · 每 4 分钟自动分段",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -468,7 +468,7 @@ fun AudioToolScreen(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "标个重点时间点 (+${TimeUtil.formatDurationMs(recState.elapsedMs)})",
+                            text = "标重点 (+${TimeUtil.formatDurationMs(recState.elapsedMs)})",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = extColors.brandWarm,
                         )
@@ -490,12 +490,12 @@ fun AudioToolScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "防丢切片 (16kHz)",
+                                    text = "分段存档 (16kHz)",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
-                                    text = "已落盘 ${recState.savedChunkCount} 片",
+                                    text = "已存 ${recState.savedChunkCount} 段",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = extColors.success,
                                 )
@@ -518,7 +518,7 @@ fun AudioToolScreen(
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                         )
                                         Text(
-                                            text = "已安全落盘",
+                                            text = "已保存",
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                             color = extColors.success,
                                         )
@@ -549,7 +549,7 @@ fun AudioToolScreen(
                     YorozuyaTextField(
                         value = titleInput,
                         onValueChange = { titleInput = it },
-                        placeholder = "录音标题（可选，留空自动命名）",
+                        placeholder = "录音标题（可选）",
                         singleLine = true,
                         minHeight = 40.dp,
                     )
@@ -560,7 +560,7 @@ fun AudioToolScreen(
                     RecordingPhase.IDLE -> {
                         YorozuyaIvoryButton(
                             text = if (activeInstalledModel != null && preferences.liveSubtitlesEnabled) {
-                                "开始实时同传录音"
+                                "开始同传录音"
                             } else {
                                 "开始录音"
                             },
@@ -615,7 +615,7 @@ fun AudioToolScreen(
                         val provider = providers.firstOrNull { it.id == selectedProviderId }
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             YorozuyaIvoryButton(
-                                text = "立即 AI 深度解读",
+                                text = "立即解读",
                                 icon = Icons.Outlined.AutoAwesome,
                                 enabled = finishedId != null && preset != null,
                                 pill = false,
@@ -630,7 +630,7 @@ fun AudioToolScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             YorozuyaGhostButton(
-                                text = "仅保存本地",
+                                text = "仅保存",
                                 icon = Icons.Outlined.Save,
                                 height = 38.dp,
                                 cornerRadius = 11.dp,
@@ -663,7 +663,7 @@ fun AudioToolScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "实时双语同传配置",
+                    text = "同传与解读",
                     style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold),
                 )
                 if (activeInstalledModel != null) {
@@ -682,7 +682,7 @@ fun AudioToolScreen(
                 }
             }
 
-            YorozuyaSectionLabel(text = "端侧听写与翻译")
+            YorozuyaSectionLabel(text = "实时字幕")
             YorozuyaCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -696,9 +696,9 @@ fun AudioToolScreen(
                     ) {
                         Icon(Icons.Outlined.Subtitles, contentDescription = null, tint = extColors.brandWarm, modifier = Modifier.size(18.dp))
                         Column {
-                            Text("边录边出实时字幕", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                            Text("录音实时字幕", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
                             Text(
-                                text = activeInstalledModel?.summary ?: "尚未下载离线模型，前往设置按需安装",
+                                text = activeInstalledModel?.summary ?: "未下载离线模型，前往设置安装",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -715,7 +715,7 @@ fun AudioToolScreen(
 
                 if (activeInstalledModel == null) {
                     YorozuyaGhostButton(
-                        text = "去设置页下载离线语音模型",
+                        text = "下载离线语音模型",
                         icon = Icons.Outlined.Download,
                         height = 38.dp,
                         onClick = onOpenSpeechModelsSettings,
@@ -729,9 +729,9 @@ fun AudioToolScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("联网实时翻中文", style = MaterialTheme.typography.bodyMedium)
+                            Text("同步翻成中文", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                text = "断网自动保留端侧日文原字，联网秒翻中文",
+                                text = "联网实时翻译，断网保留原文",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -749,7 +749,7 @@ fun AudioToolScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "当前模型：${activeInstalledModel.title}",
+                            text = "模型：${activeInstalledModel.title}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -762,7 +762,7 @@ fun AudioToolScreen(
                 }
             }
 
-            YorozuyaSectionLabel(text = "结束后深度解读场景")
+            YorozuyaSectionLabel(text = "解读场景")
             val presetHaptic = LocalHapticFeedback.current
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 audioPresets.chunked(2).forEach { pair ->
@@ -944,8 +944,8 @@ private fun LiveSubtitleFeed(
                 border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.25f)),
             ) {
                 val badge = buildString {
-                    append(modelTitle ?: "端侧识别")
-                    if (translateEnabled) append(" · 联网秒翻")
+                    append(modelTitle ?: "本地识别")
+                    if (translateEnabled) append(" · 实时翻译")
                 }
                 Text(
                     text = badge,
@@ -967,7 +967,7 @@ private fun LiveSubtitleFeed(
         ) {
             if (subtitles.isEmpty() && partialTranscript.isBlank()) {
                 Text(
-                    text = "正在聆听日语或中英语音，说话后字幕会实时滚动出现...",
+                    text = "聆听中，说话后字幕将实时显示...",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

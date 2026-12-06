@@ -331,7 +331,7 @@ fun SettingsScreen(
         // 0. 应用内更新（GitHub Release · App 级后台下载 + HTTP Range 断点续传 + 自动重连）
         if (category == SettingsCategory.ABOUT && appUpdateManager != null) {
             item {
-                SettingsCard(title = "应用更新（GitHub Release）") {
+                SettingsCard(title = "应用更新") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -346,16 +346,16 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    text = effectiveRepoSlug.ifBlank { "未配置更新仓库" },
+                                    text = effectiveRepoSlug.ifBlank { "未配置仓库" },
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                 )
                                 YorozuyaStatusPill(
-                                    text = if (localHasToken) "Token 已加密" else "未配 Token",
+                                    text = if (localHasToken) "已授权" else "未配 Token",
                                     color = if (localHasToken) extColors.success else extColors.warning,
                                 )
                             }
                             Text(
-                                text = "当前 v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${BuildConfig.GIT_SHA}",
+                                text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${BuildConfig.GIT_SHA}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -434,7 +434,7 @@ fun SettingsScreen(
                                                     color = extColors.brandWarm,
                                                 )
                                                 Text(
-                                                    text = "支持后台下载与断点续传，切页面不中断",
+                                                    text = "支持后台续传",
                                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
@@ -460,13 +460,13 @@ fun SettingsScreen(
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = "网络波动，${ds.waitSec}s 后自动断点续传 (${ds.attempt}/${ds.maxRetries})",
+                                                    text = "${ds.waitSec}s 后重连 (${ds.attempt}/${ds.maxRetries})",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = extColors.warning,
                                                 )
                                                 if (ds.downloadedBytes > 0L) {
                                                     Text(
-                                                        text = "已保留断点 ${AppUpdater.formatBytes(ds.downloadedBytes)} / ${AppUpdater.formatBytes(ds.totalBytes)}",
+                                                        text = "已下 ${AppUpdater.formatBytes(ds.downloadedBytes)} / ${AppUpdater.formatBytes(ds.totalBytes)}",
                                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     )
@@ -487,7 +487,7 @@ fun SettingsScreen(
                                             modifier = Modifier.fillMaxWidth(),
                                         )
                                         Text(
-                                            text = "已暂停 · 已保留 ${AppUpdater.formatBytes(ds.downloadedBytes)} / ${AppUpdater.formatBytes(ds.totalBytes)}（${(ds.fraction * 100).roundToInt()}%）",
+                                            text = "已暂停 · ${AppUpdater.formatBytes(ds.downloadedBytes)} / ${AppUpdater.formatBytes(ds.totalBytes)}（${(ds.fraction * 100).roundToInt()}%）",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -585,7 +585,7 @@ fun SettingsScreen(
                                                         val launched = AppUpdater.triggerApkInstall(context, ds.apkFile)
                                                         if (!launched) {
                                                             appUpdateManager.setStatusNotice(
-                                                                "请在系统设置中允许「安装未知应用」，返回后再点一次安装",
+                                                                "请先允许「安装未知应用」，返回后再点安装",
                                                                 UpdateStatusKind.NEW_VERSION,
                                                             )
                                                         }
@@ -616,7 +616,7 @@ fun SettingsScreen(
 
                                     ApkDownloadState.Idle -> {
                                         YorozuyaIvoryButton(
-                                            text = "下载并更新 ${info.tagName}$sizeLabel",
+                                            text = "下载 ${info.tagName}$sizeLabel",
                                             pill = false,
                                             height = 42.dp,
                                             onClick = {
@@ -639,16 +639,16 @@ fun SettingsScreen(
         // 0.5 离线语音与实时字幕（拆为两张平铺卡片，彻底消除套娃边框与白色大开关）
         if (category == SettingsCategory.SPEECH && speechModelManager != null) {
             item {
-                SettingsCard(title = "实时字幕与翻译") {
+                SettingsCard(title = "实时字幕") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("录音时开启实时字幕", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                            Text("录音实时字幕", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
                             Text(
-                                text = "端侧本地识别日语/多语种，同时照常分片保存原声",
+                                text = "本地识别语音，同时保存原声",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -668,9 +668,9 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("实时翻成中文字幕", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                            Text("同步翻成中文", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
                             Text(
-                                text = "联网时调用默认接口秒翻，断网自动保留本地原文字幕",
+                                text = "联网调用默认接口，断网保留原文",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -693,7 +693,7 @@ fun SettingsScreen(
                         .orEmpty()
                 }
 
-                SettingsCard(title = "离线语音模型（按需下载）") {
+                SettingsCard(title = "离线语音模型") {
                     SpeechModelCatalog.selectableAsrModels.forEachIndexed { idx, spec ->
                         if (idx > 0) {
                             HorizontalDivider(color = extColors.hairline)
@@ -817,7 +817,7 @@ fun SettingsScreen(
                                 is ModelInstallState.Extracting -> {
                                     YorozuyaProgressBar(modifier = Modifier.fillMaxWidth())
                                     Text(
-                                        text = "正在解压模型文件，请稍候...",
+                                        text = "解压中...",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = extColors.brandWarm,
                                     )
@@ -839,13 +839,13 @@ fun SettingsScreen(
 
         // 1. 外观与显示（全套象牙白嵌入式分段控制器 + 自定义拨动开关）
         if (category == SettingsCategory.APPEARANCE) item {
-            SettingsCard(title = "主题与信息密度") {
+            SettingsCard(title = "显示") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text("外观主题", style = MaterialTheme.typography.bodyMedium)
+                        Text("主题", style = MaterialTheme.typography.bodyMedium)
                         Text(
                             text = if (preferences.darkTheme) "深夜咖啡" else "生成和纸",
                             style = MaterialTheme.typography.labelSmall,
@@ -866,7 +866,7 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text("界面信息密度", style = MaterialTheme.typography.bodyMedium)
+                        Text("密度", style = MaterialTheme.typography.bodyMedium)
                         Text(
                             text = preferences.density.label,
                             style = MaterialTheme.typography.labelSmall,
@@ -890,7 +890,7 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text("全局字号缩放", style = MaterialTheme.typography.bodyMedium)
+                        Text("字号", style = MaterialTheme.typography.bodyMedium)
                         Text("$percent%", style = MaterialTheme.typography.labelSmall, color = extColors.brandWarm)
                     }
                     YorozuyaSegmentedBar(
@@ -908,9 +908,9 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("高清小字拍照模式", style = MaterialTheme.typography.bodyMedium)
+                        Text("高清小字拍照", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "细密合同与药袋自动提升至 2560px",
+                            text = "合同、药袋提升至 2560px",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -925,21 +925,21 @@ fun SettingsScreen(
         if (category == SettingsCategory.PROVIDERS) {
             item {
                 if (providers.isEmpty()) {
-                    SettingsCard(title = "BYOK 模型接口（Keystore 加密）") {
+                    SettingsCard(title = "模型接口") {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(Icons.Outlined.Security, contentDescription = null, tint = extColors.brandWarm, modifier = Modifier.size(18.dp))
                             Text(
-                                text = "点击右上角「+ 添加接口」即可开启 AI 解读，离线仍可稳录和存图。",
+                                text = "点右上角「+ 添加接口」启用 AI 解读，密钥本地加密保存。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
                 } else {
-                    SettingsCard(title = "BYOK 模型接口（Keystore 加密）") {
+                    SettingsCard(title = "模型接口") {
                         providers.forEachIndexed { idx, profile ->
                             if (idx > 0) {
                                 HorizontalDivider(color = extColors.hairline)
@@ -1066,16 +1066,16 @@ fun SettingsScreen(
                         append(" · ${preferences.renameModelOverride}")
                     }
                 }
-                SettingsCard(title = "会话自动重命名") {
+                SettingsCard(title = "自动命名") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("解读完成后自动生成标题", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                            Text("解读后自动生成标题", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
                             Text(
-                                text = "按内容自动概括 6～14 字中文标题，也可在详情右上角手动触发",
+                                text = "按内容概括简短标题",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1095,7 +1095,7 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("重命名模型", style = MaterialTheme.typography.bodyMedium)
+                            Text("命名模型", style = MaterialTheme.typography.bodyMedium)
                             Text(
                                 text = renameSummary,
                                 style = MaterialTheme.typography.labelSmall,
@@ -1103,7 +1103,7 @@ fun SettingsScreen(
                             )
                         }
                         YorozuyaGhostButton(
-                            text = "单独配置",
+                            text = "配置",
                             height = 30.dp,
                             onClick = { showRenameConfigDialog = true },
                         )
@@ -1193,12 +1193,12 @@ fun SettingsScreen(
         // 3.5 回收站（1:1 对齐 fold-v2-settings .trash-row：单张主卡 + 内嵌深槽条目）
         if (category == SettingsCategory.TRASH) {
             item {
-                SettingsCard(title = "回收站（30 天后自动清理）") {
+                SettingsCard(title = "回收站") {
                     Text(
                         text = if (trashRecords.isEmpty()) {
-                            "回收站当前为空。首页左滑或批量删除的记录会先安全暂存于此 30 天。"
+                            "回收站为空，删除的记录会暂存 30 天。"
                         } else {
-                            "共 ${trashRecords.size} 条暂存记录，到期启动时自动彻底删除并释放本地空间。"
+                            "共 ${trashRecords.size} 条，满 30 天自动清理。"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1273,12 +1273,12 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("请求日志与诊断", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                        Text("请求日志", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
                         Text(
                             text = if (failedCount > 0) {
-                                "共 ${requestLogs.size} 条 · 失败 $failedCount 条（已脱敏）"
+                                "${requestLogs.size} 条 · 失败 $failedCount 条"
                             } else {
-                                "共 ${requestLogs.size} 条请求记录（已脱敏）"
+                                "${requestLogs.size} 条（已脱敏）"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = if (failedCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1303,9 +1303,9 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("崩溃诊断报告", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                        Text("崩溃诊断", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
                         Text(
-                            text = "查看最近闪退原因、系统退出码与音频步骤记录",
+                            text = "闪退记录与系统退出信息",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1337,7 +1337,7 @@ fun SettingsScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("GitHub 仓库", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = effectiveRepoSlug.ifBlank { "尚未配置仓库，点击设置" },
+                            text = effectiveRepoSlug.ifBlank { "未配置，点击设置" },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1364,9 +1364,9 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Releases 发布页", style = MaterialTheme.typography.bodyMedium)
+                            Text("Releases", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                text = "查看历史版本更新日志与 APK 安装包",
+                                text = "历史版本与安装包",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1393,9 +1393,9 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("创建只读更新 Token", style = MaterialTheme.typography.bodyMedium)
+                        Text("创建更新 Token", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "前往 GitHub 生成仅含 Contents: Read 权限的 PAT",
+                            text = "仅需 Contents: Read 权限",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1649,7 +1649,7 @@ fun SettingsScreen(
     if (confirmEmptyTrash) {
         YorozuyaDialog(
             title = "清空回收站？",
-            subtitle = "共 ${trashRecords.size} 条记录 · 此操作不可撤销",
+            subtitle = "共 ${trashRecords.size} 条，操作不可撤销",
             onDismissRequest = { confirmEmptyTrash = false },
             actions = {
                 YorozuyaGhostButton(
@@ -1658,7 +1658,7 @@ fun SettingsScreen(
                     onClick = { confirmEmptyTrash = false },
                 )
                 YorozuyaIvoryButton(
-                    text = "确认清空",
+                    text = "清空",
                     height = 34.dp,
                     containerColor = MaterialTheme.colorScheme.error,
                     contentColor = Color.White,
@@ -1670,7 +1670,7 @@ fun SettingsScreen(
             },
         ) {
             Text(
-                text = "将永久删除回收站中的全部 ${trashRecords.size} 条记录以及本地音频/图片文件，无法恢复。",
+                text = "将永久删除全部 ${trashRecords.size} 条记录及本地文件。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1679,8 +1679,8 @@ fun SettingsScreen(
 
     crashReportText?.let { report ->
         YorozuyaDialog(
-            title = "崩溃诊断报告",
-            subtitle = "已脱敏本地日志与系统退出信息",
+            title = "崩溃诊断",
+            subtitle = "本地日志与系统退出信息（已脱敏）",
             maxWidth = 520.dp,
             scrollableBody = true,
             onDismissRequest = { crashReportText = null },
@@ -1724,7 +1724,7 @@ fun SettingsScreen(
     if (showLogsDialog) {
         YorozuyaDialog(
             title = "请求日志（${requestLogs.size}）",
-            subtitle = "点击任意记录可查看并复制脱敏详情",
+            subtitle = "点击条目查看脱敏详情",
             maxWidth = 520.dp,
             onDismissRequest = { showLogsDialog = false },
             headerAction = {
@@ -1871,8 +1871,8 @@ fun SettingsScreen(
         var selectedPid by remember(preferences.renameProviderId) { mutableStateOf(preferences.renameProviderId) }
         var modelInput by remember(preferences.renameModelOverride) { mutableStateOf(preferences.renameModelOverride) }
         YorozuyaDialog(
-            title = "配置重命名模型",
-            subtitle = "可指定更轻快便宜的接口或小模型专门用于概括标题",
+            title = "重命名模型",
+            subtitle = "指定用于生成标题的接口或轻量模型",
             onDismissRequest = { showRenameConfigDialog = false },
             actions = {
                 YorozuyaGhostButton(
@@ -1908,10 +1908,10 @@ fun SettingsScreen(
                 }
             }
             YorozuyaLabeledField(
-                label = "轻量模型名（可选，留空沿用接口默认模型）",
+                label = "模型名（留空沿用默认）",
                 value = modelInput,
                 onValueChange = { modelInput = it },
-                placeholder = "如 gpt-4o-mini / gemini-2.5-flash-lite",
+                placeholder = "gpt-4o-mini / gemini-2.5-flash-lite",
                 singleLine = true,
             )
         }
@@ -1970,8 +1970,8 @@ private fun UpdateConfigDialog(
     var token by remember { mutableStateOf("") }
 
     YorozuyaDialog(
-        title = "应用更新配置",
-        subtitle = "配置私有仓库只读 Token（仅需 Contents: Read）",
+        title = "更新配置",
+        subtitle = "私有仓库需配置 Contents: Read 只读 Token",
         onDismissRequest = onDismiss,
         actions = {
             YorozuyaGhostButton(
@@ -1989,14 +1989,14 @@ private fun UpdateConfigDialog(
         },
     ) {
         YorozuyaLabeledField(
-            label = "GitHub 仓库（owner/repo）",
+            label = "GitHub 仓库",
             value = repoSlug,
             onValueChange = { repoSlug = it },
             placeholder = "owner/repo",
             singleLine = true,
         )
         YorozuyaLabeledField(
-            label = if (hasExistingToken) "更新只读 Token（留空保持不变）" else "GitHub 只读 Token",
+            label = if (hasExistingToken) "只读 Token（留空不变）" else "只读 Token",
             value = token,
             onValueChange = { token = it },
             placeholder = "github_pat_...",
@@ -2101,8 +2101,8 @@ private fun ProviderEditorDialog(
     }
 
     YorozuyaDialog(
-        title = if (initial == null) "新增 BYOK 提供商" else "编辑 BYOK 提供商",
-        subtitle = "API Key 仅使用 Android Keystore AES-GCM 加密保存",
+        title = if (initial == null) "添加接口" else "编辑接口",
+        subtitle = "API Key 仅本地 Keystore 加密保存",
         maxWidth = 480.dp,
         scrollableBody = true,
         onDismissRequest = onDismiss,
@@ -2160,7 +2160,7 @@ private fun ProviderEditorDialog(
             singleLine = true,
         )
         YorozuyaLabeledField(
-            label = if (initial == null) "API Key（Keystore 加密）" else "更新 API Key（留空保持不变）",
+            label = if (initial == null) "API Key" else "API Key（留空不变）",
             value = apiKey,
             onValueChange = { apiKey = it },
             placeholder = "sk-...",
@@ -2257,9 +2257,10 @@ private fun ProviderEditorDialog(
         }
 
         YorozuyaLabeledField(
-            label = "自定义请求头（可选，每行 Key: Value）",
+            label = "自定义请求头（可选）",
             value = extraHeadersText,
             onValueChange = { extraHeadersText = it },
+            placeholder = "每行 Key: Value",
             singleLine = false,
             minHeight = 64.dp,
         )
@@ -2278,8 +2279,8 @@ private fun PromptPresetEditorDialog(
     var userTemplate by remember { mutableStateOf(initial.userPromptTemplate) }
 
     YorozuyaDialog(
-        title = "编辑自定义 Prompt 预设",
-        subtitle = "建议保留 ## 核心结论与行动项，以便自动渲染暖色便利贴",
+        title = "编辑场景预设",
+        subtitle = "保留 ## 核心结论与行动项 可自动高亮摘要",
         maxWidth = 480.dp,
         scrollableBody = true,
         onDismissRequest = onDismiss,

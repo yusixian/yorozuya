@@ -437,7 +437,7 @@ fun VisionToolScreen(
                 YorozuyaTextField(
                     value = userNote,
                     onValueChange = { userNote = it },
-                    placeholder = "例如：这张需要邮寄回执吗？便利店能直接刷卡吗？",
+                    placeholder = "例如：需要回执吗？能在便利店刷卡吗？",
                     singleLine = false,
                     minHeight = 76.dp,
                     cornerRadius = 12.dp,
@@ -565,13 +565,13 @@ fun VisionToolScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = if (selectedUris.isEmpty()) "拍照 / 导入多页文档（最多 8 页）" else "已选 ${selectedUris.size} 页 · 合并深度解读",
+                            text = if (selectedUris.isEmpty()) "拍照或导入图片（最多 8 页）" else "已选 ${selectedUris.size} 页",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         if (highResSmallText) {
                             Text(
-                                text = "高清小字已开",
+                                text = "高清小字",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = extColors.brandWarm,
                             )
@@ -617,25 +617,25 @@ fun VisionToolScreen(
                                             )
                                         }
                                         Text(
-                                            text = "拍摄公文、账单、药袋或菜单",
+                                            text = "拍公文、账单、药袋或菜单",
                                             style = MaterialTheme.typography.titleMedium,
                                             color = MaterialTheme.colorScheme.onSurface,
                                         )
                                         Text(
-                                            text = "支持多页连拍合并解读，自动校正方向与清晰压缩",
+                                            text = "支持多页合并解读",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                         Spacer(Modifier.height(4.dp))
                                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                             YorozuyaIvoryButton(
-                                                text = "相机连拍",
+                                                text = "拍照",
                                                 icon = Icons.Outlined.PhotoCamera,
                                                 height = 38.dp,
                                                 onClick = { requestCamera() },
                                             )
                                             YorozuyaGhostButton(
-                                                text = "相册多选",
+                                                text = "相册",
                                                 icon = Icons.Outlined.PhotoLibrary,
                                                 height = 38.dp,
                                                 cornerRadius = 999.dp,
@@ -711,11 +711,11 @@ fun VisionToolScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (selectedUris.isEmpty()) "图文解读" else "已选 ${selectedUris.size} 页 · 合并深度解读",
+                        text = if (selectedUris.isEmpty()) "图文解读" else "已选 ${selectedUris.size} 页",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     )
                     if (highResSmallText) {
-                        Text("高清小字已开", style = MaterialTheme.typography.labelSmall, color = extColors.brandWarm)
+                        Text("高清小字", style = MaterialTheme.typography.labelSmall, color = extColors.brandWarm)
                     }
                 }
 

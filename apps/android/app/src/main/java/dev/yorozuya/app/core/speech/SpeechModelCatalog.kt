@@ -42,9 +42,9 @@ object SpeechModelCatalog {
 
     val sileroVad = SpeechModelSpec(
         id = SILERO_VAD_ID,
-        title = "Silero VAD 语音断句",
-        badge = "基础依赖",
-        summary = "自动识别停顿切分句子，下载听写模型时自动附带",
+        title = "Silero VAD",
+        badge = "基础",
+        summary = "语音断句依赖，随模型自动安装",
         kind = SpeechModelKind.VAD,
         downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.int8.onnx",
         archiveFormat = ArchiveFormat.SINGLE_FILE,
@@ -58,9 +58,9 @@ object SpeechModelCatalog {
     val selectableAsrModels: List<SpeechModelSpec> = listOf(
         SpeechModelSpec(
             id = SENSE_VOICE_ID,
-            title = "SenseVoice 多语种听写",
+            title = "SenseVoice",
             badge = "推荐",
-            summary = "阿里官方多语种版（日 / 中 / 英 + 标点），适合医院、区役所对话",
+            summary = "日/中/英多语种 + 标点，适合长对话",
             kind = SpeechModelKind.ASR_SENSE_VOICE,
             downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2",
             archiveFormat = ArchiveFormat.TAR_BZ2,
@@ -69,9 +69,9 @@ object SpeechModelCatalog {
         ),
         SpeechModelSpec(
             id = MOONSHINE_JA_TINY_ID,
-            title = "Moonshine 日语极速版",
-            badge = "超小体积",
-            summary = "仅 ~48 MB，日语专精，下载快、内存占用极低",
+            title = "Moonshine 日语",
+            badge = "轻量",
+            summary = "日语专精，体积小、内存占用低",
             kind = SpeechModelKind.ASR_MOONSHINE,
             downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-tiny-ja-quantized-2026-02-27.tar.bz2",
             archiveFormat = ArchiveFormat.TAR_BZ2,
@@ -80,9 +80,9 @@ object SpeechModelCatalog {
         ),
         SpeechModelSpec(
             id = STREAMING_ZIPFORMER_MULTI_ID,
-            title = "Zipformer 逐词流式",
-            badge = "真流式",
-            summary = "边说边逐词蹦字（日 / 中 / 英），同声传译低延迟体验",
+            title = "Zipformer 流式",
+            badge = "流式",
+            summary = "日/中/英逐词输出，低延迟",
             kind = SpeechModelKind.ASR_STREAMING_ZIPFORMER,
             downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10.tar.bz2",
             archiveFormat = ArchiveFormat.TAR_BZ2,

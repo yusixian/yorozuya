@@ -402,13 +402,13 @@ private fun LensHeroControlCard(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "悬浮球取词与译屏",
+                        text = "悬浮球译屏",
                         style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp, fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                     )
                     Text(
-                        text = "当前：${config.translationMode.shortLabel} · ${runtime.activeChannelSummary}",
+                        text = "${config.translationMode.shortLabel} · ${runtime.activeChannelSummary}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -474,7 +474,7 @@ private fun LensHeroControlCard(
                 text = when {
                     runtime.floatingVisible -> "收起悬浮球"
                     isReadyToUse -> "显示悬浮球"
-                    else -> "查看权限开启步骤"
+                    else -> "开启权限"
                 },
                 icon = if (isReadyToUse || runtime.floatingVisible) Icons.Outlined.AutoAwesome else Icons.AutoMirrored.Outlined.HelpOutline,
                 pill = false,
@@ -494,7 +494,7 @@ private fun LensHeroControlCard(
                     modifier = Modifier.size(13.dp),
                 )
                 Text(
-                    text = if (isReadyToUse) "也可在轮盘里原地打开「快捷设置」" else "需先完成下方权限配置（约 30 秒）",
+                    text = if (isReadyToUse) "轮盘内也可直接调设置" else "需先开启下方权限",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -525,7 +525,7 @@ private fun LensSettingsBlocks(
     }
 
     // 1. 翻译引擎与本地优先策略
-    YorozuyaSectionLabel("翻译引擎与本地优先")
+    YorozuyaSectionLabel("翻译引擎")
     YorozuyaCard(padding = 14.dp) {
         val modes = LensTranslationMode.entries
         YorozuyaSegmentedBar(
@@ -542,14 +542,14 @@ private fun LensSettingsBlocks(
         HorizontalDivider(color = extColors.hairline)
 
         Text(
-            text = "端侧离线翻译语言包（支持本地优先与断网使用）",
+            text = "离线语言包",
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
         )
         val offlinePacks = listOf(
-            Triple(TranslateLanguage.JAPANESE, "日语离线包 (JA)", "约 30 MB · 日译中必备"),
-            Triple(TranslateLanguage.CHINESE, "中文离线包 (ZH)", "约 30 MB · 输出简体中文必备"),
-            Triple(TranslateLanguage.ENGLISH, "英语离线包 (EN)", "约 30 MB · 英译中/日可选"),
+            Triple(TranslateLanguage.JAPANESE, "日语 (JA)", "约 30 MB"),
+            Triple(TranslateLanguage.CHINESE, "中文 (ZH)", "约 30 MB"),
+            Triple(TranslateLanguage.ENGLISH, "英语 (EN)", "约 30 MB"),
         )
         offlinePacks.forEachIndexed { idx, (code, title, sub) ->
             if (idx > 0) HorizontalDivider(color = extColors.hairline)
@@ -567,7 +567,7 @@ private fun LensSettingsBlocks(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = if (downloaded) "已下载 · 本地秒翻就绪" else sub,
+                        text = if (downloaded) "已就绪" else sub,
                         style = MaterialTheme.typography.labelSmall,
                         color = if (downloaded) extColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -608,10 +608,10 @@ private fun LensSettingsBlocks(
     }
 
     // 2. 专用 AI 接口、模型与采集偏好
-    YorozuyaSectionLabel("AI 润色接口、快速模型与采集偏好")
+    YorozuyaSectionLabel("接口与采集")
     YorozuyaCard(padding = 14.dp) {
         Text(
-            text = "屏幕翻译专用接口（可与文档解读分开）",
+            text = "翻译接口",
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
         )
@@ -622,7 +622,7 @@ private fun LensSettingsBlocks(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             ProviderSelectChip(
-                label = "跟随默认(${defaultProvider?.name ?: "未配"})",
+                label = "默认 (${defaultProvider?.name ?: "未配"})",
                 selected = config.providerIdOverride.isBlank(),
                 onClick = { onUpdateConfig { it.copy(providerIdOverride = "") } },
             )
@@ -638,7 +638,7 @@ private fun LensSettingsBlocks(
         HorizontalDivider(color = extColors.hairline)
 
         Text(
-            text = "快速翻译模型覆盖（留空则用 ${selectedProvider?.defaultModel ?: defaultProvider?.defaultModel ?: "接口默认"}）",
+            text = "快速模型（留空用 ${selectedProvider?.defaultModel ?: defaultProvider?.defaultModel ?: "默认"}）",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -650,7 +650,7 @@ private fun LensSettingsBlocks(
             YorozuyaTextField(
                 value = editingModel,
                 onValueChange = onEditingModelChange,
-                placeholder = "如 gemini-2.5-flash-lite / gpt-4.1-mini",
+                placeholder = "gemini-2.5-flash-lite / gpt-4.1-mini",
                 modifier = Modifier.weight(1f),
                 minHeight = 36.dp,
             )
@@ -739,8 +739,8 @@ private fun LensSettingsBlocks(
 
         GestureConfigRow(
             key = "拖出",
-            title = "选区秒译",
-            hint = "横向拉出磁吸段落，纵向滑动调高度",
+            title = "选区翻译",
+            hint = "横拉吸附段落，纵滑调高度",
             value = "默认",
             onClick = null,
         )
@@ -748,7 +748,7 @@ private fun LensSettingsBlocks(
         GestureConfigRow(
             key = "轻点",
             title = "单击耳标",
-            hint = "默认展开 5 键轮盘（含原地快捷设置）",
+            hint = "展开轮盘或快捷功能",
             value = config.tapAction.label,
             onClick = { onUpdateConfig { it.copy(tapAction = nextQuickAction(it.tapAction)) } },
         )
@@ -756,7 +756,7 @@ private fun LensSettingsBlocks(
         GestureConfigRow(
             key = "双击",
             title = "双击耳标",
-            hint = "快速直达全屏双语或框选",
+            hint = "直达全屏双语或框选",
             value = config.doubleTapAction.label,
             onClick = { onUpdateConfig { it.copy(doubleTapAction = nextQuickAction(it.doubleTapAction)) } },
         )
@@ -764,17 +764,17 @@ private fun LensSettingsBlocks(
         GestureConfigRow(
             key = "长按",
             title = "长按耳标",
-            hint = "直接冻结画面，可拖四角调框选大小",
+            hint = "冻结画面并框选",
             value = config.longPressAction.label,
             onClick = { onUpdateConfig { it.copy(longPressAction = nextQuickAction(it.longPressAction)) } },
         )
     }
 
     // 4. 译文浮卡样式、隐私与缓存
-    YorozuyaSectionLabel("译文浮卡、隐私与缓存")
+    YorozuyaSectionLabel("浮卡、隐私与缓存")
     YorozuyaCard(padding = 14.dp) {
         Text(
-            text = "阅读模式与译卡默认位置",
+            text = "阅读模式与位置",
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
         )
@@ -831,43 +831,43 @@ private fun LensSettingsBlocks(
 
         HorizontalDivider(color = extColors.hairline)
         LensSwitchRow(
-            title = "贴边自动半隐",
-            subtitle = "闲置 ${config.autoHideDelaySeconds} 秒后收窄为 8dp 暖琥珀细条",
+            title = "贴边半隐",
+            subtitle = "闲置 ${config.autoHideDelaySeconds} 秒后自动收窄",
             checked = config.edgeAutoHide,
             onCheckedChange = { v -> onUpdateConfig { it.copy(edgeAutoHide = v) } },
         )
         HorizontalDivider(color = extColors.hairline)
         LensSwitchRow(
-            title = "吸附与按键触感震动",
-            subtitle = "磁吸段落和展开轮盘时轻脆微震",
+            title = "触感震动",
+            subtitle = "吸附与按键时轻震",
             checked = config.hapticFeedback,
             onCheckedChange = { v -> onUpdateConfig { it.copy(hapticFeedback = v) } },
         )
         HorizontalDivider(color = extColors.hairline)
         LensSwitchRow(
-            title = "显示假名注音",
-            subtitle = "译文下方标注重点日文汉字读音",
+            title = "假名注音",
+            subtitle = "译文下方标注重点汉字读音",
             checked = config.showFuriganaHint,
             onCheckedChange = { v -> onUpdateConfig { it.copy(showFuriganaHint = v) } },
         )
         HorizontalDivider(color = extColors.hairline)
         LensSwitchRow(
-            title = "浮卡默认展开原文",
-            subtitle = "对照学习日语时无需手动点「看原文」",
+            title = "默认展开原文",
+            subtitle = "浮卡直接显示双语对照",
             checked = config.expandOriginalByDefault,
             onCheckedChange = { v -> onUpdateConfig { it.copy(expandOriginalByDefault = v) } },
         )
         HorizontalDivider(color = extColors.hairline)
         LensSwitchRow(
             title = "折叠屏避中缝",
-            subtitle = "展开态译卡自动停靠在对侧半屏",
+            subtitle = "译卡停靠对侧半屏",
             checked = config.avoidFoldHinge,
             onCheckedChange = { v -> onUpdateConfig { it.copy(avoidFoldHinge = v) } },
         )
         HorizontalDivider(color = extColors.hairline)
         LensSwitchRow(
-            title = "敏感页自动隐藏",
-            subtitle = "银行、支付与密码框自动暂隐拒读",
+            title = "敏感页隐藏",
+            subtitle = "银行、支付与密码框自动暂隐",
             checked = config.hideOnSensitiveApps,
             onCheckedChange = { v -> onUpdateConfig { it.copy(hideOnSensitiveApps = v) } },
         )
@@ -879,12 +879,12 @@ private fun LensSettingsBlocks(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "本地翻译缓存（$cacheCount / 256 条）",
+                    text = "翻译缓存（$cacheCount / 256）",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "重复按钮与短语 0ms 秒出，改模型后可手动清空",
+                    text = "重复短语直接复用",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1140,7 +1140,7 @@ private fun ScreenLensPermissionSection(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        YorozuyaSectionLabel("权限配置（开好即可用）")
+        YorozuyaSectionLabel("权限配置")
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(999.dp))
@@ -1182,12 +1182,12 @@ private fun ScreenLensPermissionSection(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = "只需 2 步：开启「悬浮窗」+「无障碍服务」（或屏幕共享）",
+                    text = "需开启「悬浮窗」和「无障碍服务」（或屏幕共享）",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "小米澎湃 OS 若提示受限：先去「应用信息 → 权限管理 → 右上角 ⋮ → 允许应用获取权限」，再开无障碍第一行即可。",
+                    text = "澎湃 OS 若受限：应用信息 → 权限管理 → 右上角 ⋮ → 允许获取权限。",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 16.sp,
@@ -1200,7 +1200,7 @@ private fun ScreenLensPermissionSection(
         PermissionChannelRow(
             icon = Icons.Outlined.Layers,
             title = "1. 悬浮窗（必选）",
-            desc = "用于显示贴边暖琥珀耳标与译文浮卡",
+            desc = "显示贴边耳标与译文浮卡",
             badge = if (runtime.overlayPermissionGranted) "已开启" else "去开启",
             active = runtime.overlayPermissionGranted,
             onClick = onOpenOverlay,
@@ -1209,7 +1209,7 @@ private fun ScreenLensPermissionSection(
         PermissionChannelRow(
             icon = Icons.Outlined.AccessibilityNew,
             title = "2. 无障碍服务（推荐）",
-            desc = "进入「已下载的应用 → 万事屋 · 屏幕翻译」，只开第一行启用开关（下方快捷方式不用开）",
+            desc = "已下载的应用 → 万事屋 · 屏幕翻译，仅开第一行开关",
             badge = if (runtime.accessibilityConnected) "已开启" else "去开启",
             active = runtime.accessibilityConnected,
             onClick = onOpenAccessibility,
@@ -1220,7 +1220,7 @@ private fun ScreenLensPermissionSection(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 YorozuyaGhostButton(
-                    text = "解除侧载限制",
+                    text = "解除受限",
                     height = 30.dp,
                     modifier = Modifier.weight(1.1f),
                     onClick = onOpenRestricted,
@@ -1237,8 +1237,8 @@ private fun ScreenLensPermissionSection(
         PermissionChannelRow(
             icon = Icons.Outlined.Cast,
             title = "3. 屏幕共享（可选）",
-            desc = "可跳过；不想开无障碍，或玩游戏/看漫画需要零限频截屏时再开启",
-            badge = if (runtime.projectionActive) "停止共享" else "按需开启",
+            desc = "不愿开无障碍，或游戏/漫画场景按需开启",
+            badge = if (runtime.projectionActive) "停止" else "开启",
             active = runtime.projectionActive,
             onClick = onToggleProjection,
         )
@@ -1257,12 +1257,12 @@ private fun ScreenLensPermissionGuideDialog(
     val extColors = LocalYorozuyaColors.current
 
     YorozuyaDialog(
-        title = "屏幕翻译 · 权限开启步骤",
-        subtitle = "只需开启「悬浮窗」和「无障碍服务」两项即可日常使用",
+        title = "权限开启步骤",
+        subtitle = "开启「悬浮窗」和「无障碍服务」即可使用",
         onDismissRequest = onDismiss,
         scrollableBody = true,
         actions = {
-            YorozuyaGhostButton(text = "我知道了", onClick = onDismiss)
+            YorozuyaGhostButton(text = "关闭", onClick = onDismiss)
             if (!runtime.overlayPermissionGranted) {
                 YorozuyaIvoryButton(text = "去开悬浮窗", onClick = onOpenOverlay)
             } else if (!runtime.accessibilityConnected) {
@@ -1272,30 +1272,29 @@ private fun ScreenLensPermissionGuideDialog(
     ) {
         GuideStepCard(
             stepNumber = "1",
-            title = "允许显示悬浮窗（必选）",
+            title = "允许悬浮窗（必选）",
             done = runtime.overlayPermissionGranted,
-            lines = listOf("用于在屏幕边缘贴靠半隐耳标与弹出译文卡片。"),
+            lines = listOf("用于显示边缘耳标与译文卡片。"),
             actionText = if (runtime.overlayPermissionGranted) null else "打开悬浮窗设置",
             onAction = onOpenOverlay,
         )
         GuideStepCard(
             stepNumber = "2",
-            title = "如果无障碍开关是灰的，先解除侧载限制（仅需 1 次）",
+            title = "若无障碍开关置灰，先解除受限",
             done = runtime.accessibilityConnected,
             lines = listOf(
-                "小米 / 澎湃 OS：点下方「打开应用信息」→ 进入「权限管理」→ 点右上角「⋮」→ 选择「允许应用获取权限」。",
-                "原生 / 其他安卓：点「打开应用信息」→ 点右上角「⋮」→ 选择「允许受限制的设置」。",
+                "小米 / 澎湃 OS：应用信息 → 权限管理 → ⋮ → 允许应用获取权限。",
+                "其他安卓：应用信息 → ⋮ → 允许受限制的设置。",
             ),
             actionText = if (runtime.accessibilityConnected) null else "打开应用信息",
             onAction = onOpenAppInfo,
         )
         GuideStepCard(
             stepNumber = "3",
-            title = "开启无障碍「万事屋 · 屏幕翻译」（推荐）",
+            title = "开启无障碍（推荐）",
             done = runtime.accessibilityConnected,
             lines = listOf(
-                "进入系统「无障碍 → 已下载的应用 → 万事屋 · 屏幕翻译」。",
-                "只需打开第一行「启用“万事屋 · 屏幕翻译”」，下方的「快捷方式」保持关闭即可。",
+                "无障碍 → 已下载的应用 → 万事屋 · 屏幕翻译，仅打开第一行开关。",
             ),
             actionText = if (runtime.accessibilityConnected) null else "打开无障碍设置",
             onAction = onOpenAccessibility,
@@ -1311,18 +1310,18 @@ private fun ScreenLensPermissionGuideDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "不想开无障碍？也可以直接用「屏幕共享」模式",
+                    text = "也可改用「屏幕共享」模式",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "只需允许悬浮窗，再点下方按钮选择「共享单个应用」或「整个屏幕」，即可直接圈选和翻译，打日服游戏或避开风控更省心。",
+                    text = "允许悬浮窗后，选择共享单个应用或整个屏幕即可直接译屏。",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 16.sp,
                 )
                 YorozuyaGhostButton(
-                    text = "改用屏幕共享模式",
+                    text = "开启屏幕共享",
                     height = 32.dp,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = onStartProjection,

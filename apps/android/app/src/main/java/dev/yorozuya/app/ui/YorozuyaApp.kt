@@ -1900,7 +1900,7 @@ private fun RecordListPane(
         // 底部轻手势提示（对齐 fold-v2-workspace .hint-bar）
         HorizontalDivider(color = extColors.hairline)
         Text(
-            text = "长按多选 · 右滑重命名 · 左滑移入回收站",
+            text = "长按多选 · 右滑重命名 · 左滑删除",
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
             textAlign = TextAlign.Center,
@@ -1911,8 +1911,7 @@ private fun RecordListPane(
     renamingRecord?.let { target ->
         var draftTitle by remember(target.id, target.title) { mutableStateOf(target.title) }
         YorozuyaDialog(
-            title = "重命名记录",
-            subtitle = "手动修改标题，或让小海獭按内容自动概括",
+            title = "重命名",
             onDismissRequest = { if (!isAiRenaming) renamingRecord = null },
             actions = {
                 YorozuyaGhostButton(
@@ -1936,11 +1935,11 @@ private fun RecordListPane(
                 label = "标题",
                 value = draftTitle,
                 onValueChange = { draftTitle = it },
-                placeholder = "输入新标题...",
+                placeholder = "输入新标题",
                 singleLine = true,
             )
             YorozuyaGhostButton(
-                text = if (isAiRenaming) "AI 生成标题中..." else "AI 按内容自动重命名",
+                text = if (isAiRenaming) "生成中..." else "AI 生成标题",
                 icon = Icons.Outlined.AutoAwesome,
                 enabled = !isAiRenaming,
                 height = 38.dp,
@@ -1971,7 +1970,7 @@ private fun RecordListPane(
     pendingSwipeDeleteRecord?.let { target ->
         YorozuyaDialog(
             title = "移入回收站",
-            subtitle = "30 天内可随时恢复，到期后自动彻底清理",
+            subtitle = "保留 30 天，到期自动清理",
             onDismissRequest = { pendingSwipeDeleteRecord = null },
             actions = {
                 YorozuyaGhostButton(
@@ -1993,7 +1992,7 @@ private fun RecordListPane(
             },
         ) {
             Text(
-                text = "确认将「${target.title}」移入回收站？可在「设置 → 回收站」中随时一键恢复。",
+                text = "将「${target.title}」移入回收站？可在设置中恢复。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2002,8 +2001,8 @@ private fun RecordListPane(
 
     if (confirmBatchDelete) {
         YorozuyaDialog(
-            title = "批量移入回收站",
-            subtitle = "共选中 ${selectedIds.size} 条记录 · 保留 30 天",
+            title = "移入回收站",
+            subtitle = "已选 ${selectedIds.size} 条 · 保留 30 天",
             onDismissRequest = { confirmBatchDelete = false },
             actions = {
                 YorozuyaGhostButton(
@@ -2027,7 +2026,7 @@ private fun RecordListPane(
             },
         ) {
             Text(
-                text = "将已选中的 ${selectedIds.size} 条记录移入回收站？30 天内可在「设置 → 回收站」恢复，过期后自动清理。",
+                text = "将已选 ${selectedIds.size} 条记录移入回收站？30 天内可恢复。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
