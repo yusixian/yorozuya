@@ -3,6 +3,9 @@
     <files-path
         name="media"
         path="media/" />
+    <files-path
+        name="updates_files"
+        path="updates/" />
     <cache-path
         name="camera_cache"
         path="camera/" />

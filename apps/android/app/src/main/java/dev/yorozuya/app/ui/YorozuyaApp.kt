@@ -354,7 +354,7 @@ fun YorozuyaApp(
                         trashRecords = trashRecords,
                         requestLogs = requestLogs,
                         aiClient = container.aiClient,
-                        appUpdater = container.appUpdater,
+                        appUpdateManager = container.appUpdateManager,
                         speechModelManager = container.speechModelManager,
                         onRestoreTrashRecord = { id ->
                             scope.launch { container.repository.restoreRecord(id) }

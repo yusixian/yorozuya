@@ -91,8 +91,12 @@ import dev.yorozuya.app.core.data.prefs.UserPreferences
 import dev.yorozuya.app.core.speech.ModelInstallState
 import dev.yorozuya.app.core.speech.SpeechModelCatalog
 import dev.yorozuya.app.core.speech.SpeechModelManager
+import dev.yorozuya.app.core.update.ApkDownloadState
+import dev.yorozuya.app.core.update.AppUpdateManager
+import dev.yorozuya.app.core.update.AppUpdateUiState
 import dev.yorozuya.app.core.update.AppUpdater
 import dev.yorozuya.app.core.update.ReleaseUpdateInfo
+import dev.yorozuya.app.core.update.UpdateStatusKind
 import dev.yorozuya.app.core.model.CaptureRecord
 import dev.yorozuya.app.core.model.PromptCategory
 import dev.yorozuya.app.core.model.PromptOutputContract
@@ -145,7 +149,7 @@ fun SettingsScreen(
     trashRecords: List<CaptureRecord> = emptyList(),
     requestLogs: List<RequestLogEntity> = emptyList(),
     aiClient: AiClient,
-    appUpdater: AppUpdater? = null,
+    appUpdateManager: AppUpdateManager? = null,
     speechModelManager: SpeechModelManager? = null,
     onRestoreTrashRecord: (String) -> Unit = {},
     onPermanentlyDeleteTrashRecord: (String) -> Unit = {},
@@ -191,7 +195,6 @@ fun SettingsScreen(
 
     var showUpdateConfigDialog by remember { mutableStateOf(false) }
     var showRenameConfigDialog by remember { mutableStateOf(false) }
-    var checkingUpdate by remember { mutableStateOf(false) }
     var localHasToken by remember(hasGithubToken) { mutableStateOf(hasGithubToken) }
     val effectiveRepoSlug = preferences.updateRepoSlug.ifBlank { BuildConfig.REPO_SLUG }
     fun openExternalUrl(url: String) {
@@ -199,10 +202,11 @@ fun SettingsScreen(
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
-    var updateInfo by remember { mutableStateOf<ReleaseUpdateInfo?>(null) }
-    var updateStatusMsg by remember { mutableStateOf<String?>(null) }
-    var downloadProgress by remember { mutableStateOf<Float?>(null) }
-    var downloadedApkFile by remember { mutableStateOf<java.io.File?>(null) }
+    val updateState by (appUpdateManager?.state?.collectAsState() ?: remember { mutableStateOf(AppUpdateUiState()) })
+    val checkingUpdate = updateState.checking
+    val updateInfo = updateState.releaseInfo
+    val updateStatusMsg = updateState.statusMessage
+    val downloadState = updateState.downloadState
 
     val displayedLogs = remember(requestLogs, onlyFailedLogs) {
         if (onlyFailedLogs) requestLogs.filter { !it.success } else requestLogs
@@ -214,45 +218,27 @@ fun SettingsScreen(
         SettingsCategory.PROVIDERS -> providers.size.takeIf { it > 0 }?.toString()
         SettingsCategory.PRESETS -> presets.size.takeIf { it > 0 }?.toString()
         SettingsCategory.TRASH -> trashRecords.size.takeIf { it > 0 }?.toString()
+        SettingsCategory.ABOUT -> when (val ds = downloadState) {
+            is ApkDownloadState.Downloading -> "${(ds.fraction * 100).roundToInt()}%"
+            is ApkDownloadState.Reconnecting -> "续传"
+            is ApkDownloadState.Ready -> "可装"
+            is ApkDownloadState.Paused -> "${(ds.fraction * 100).roundToInt()}%"
+            else -> if (updateInfo?.isNewer == true) "新" else null
+        }
         else -> null
     }
 
     fun triggerUpdateCheck() {
-        val updater = appUpdater ?: return
+        val manager = appUpdateManager ?: return
         if (effectiveRepoSlug.isBlank()) {
             showUpdateConfigDialog = true
             return
         }
-        scope.launch {
-            checkingUpdate = true
-            updateStatusMsg = null
-            updateInfo = null
-            downloadedApkFile = null
-            try {
-                val res = updater.checkLatestRelease(
-                    repoSlug = effectiveRepoSlug,
-                    currentVersionName = BuildConfig.VERSION_NAME,
-                    githubToken = getGithubToken(),
-                )
-                res.fold(
-                    onSuccess = { info ->
-                        updateInfo = info
-                        updateStatusMsg = if (info.isNewer) {
-                            "发现新版本 ${info.tagName}"
-                        } else {
-                            "已是最新（${info.tagName}）"
-                        }
-                    },
-                    onFailure = { e ->
-                        updateStatusMsg = "检查失败：${e.message ?: "网络超时或配置有误"}"
-                    },
-                )
-            } catch (e: Exception) {
-                updateStatusMsg = "检查失败：${e.message ?: "未知异常"}"
-            } finally {
-                checkingUpdate = false
-            }
-        }
+        manager.checkForUpdate(
+            repoSlug = effectiveRepoSlug,
+            currentVersionName = BuildConfig.VERSION_NAME,
+            githubToken = getGithubToken(),
+        )
     }
 
     val detailListContent: @Composable (Modifier) -> Unit = { listModifier ->
@@ -322,11 +308,11 @@ fun SettingsScreen(
                         }
                     }
                     SettingsCategory.ABOUT -> {
-                        if (appUpdater != null) {
+                        if (appUpdateManager != null) {
                             YorozuyaIvoryButton(
                                 text = if (checkingUpdate) "检查中..." else "检查更新",
                                 icon = Icons.Outlined.Refresh,
-                                enabled = !checkingUpdate && downloadProgress == null,
+                                enabled = !checkingUpdate && !updateState.isDownloadingOrRetrying,
                                 height = 32.dp,
                                 onClick = { triggerUpdateCheck() },
                             )
@@ -342,8 +328,8 @@ fun SettingsScreen(
             }
         }
 
-        // 0. 应用内更新（GitHub Release）
-        if (selectedCategory == SettingsCategory.ABOUT && appUpdater != null) {
+        // 0. 应用内更新（GitHub Release · App 级后台下载 + HTTP Range 断点续传 + 自动重连）
+        if (selectedCategory == SettingsCategory.ABOUT && appUpdateManager != null) {
             item {
                 SettingsCard(title = "应用更新（GitHub Release）") {
                     Row(
@@ -386,10 +372,11 @@ fun SettingsScreen(
                         Text(
                             text = msg,
                             style = MaterialTheme.typography.labelMedium,
-                            color = when {
-                                msg.startsWith("发现新版本") -> extColors.brandWarm
-                                msg.startsWith("已是最新") -> extColors.success
-                                else -> MaterialTheme.colorScheme.error
+                            color = when (updateState.statusKind) {
+                                UpdateStatusKind.NEW_VERSION -> extColors.brandWarm
+                                UpdateStatusKind.UP_TO_DATE -> extColors.success
+                                UpdateStatusKind.ERROR -> MaterialTheme.colorScheme.error
+                                UpdateStatusKind.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
                             },
                         )
                     }
@@ -413,62 +400,235 @@ fun SettingsScreen(
                         exit = YorozuyaMotion.drawerExit,
                     ) {
                         if (info != null && info.isNewer) {
+                            val sizeLabel = if (info.assetSizeBytes > 0L) {
+                                " (${AppUpdater.formatBytes(info.assetSizeBytes)})"
+                            } else {
+                                ""
+                            }
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                downloadProgress?.let { progress ->
-                                    YorozuyaProgressBar(
-                                        progress = progress,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                    Text(
-                                        text = "下载中 ${(progress * 100).roundToInt()}%",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = extColors.brandWarm,
-                                    )
-                                }
-                                val readyFile = downloadedApkFile
-                                val sizeMb = if (info.assetSizeBytes > 0L) {
-                                    " (%.1f MB)".format(info.assetSizeBytes / (1024f * 1024f))
-                                } else {
-                                    ""
-                                }
-                                YorozuyaIvoryButton(
-                                    text = if (readyFile != null) "安装 ${info.tagName}" else "下载并更新 ${info.tagName}$sizeMb",
-                                    enabled = downloadProgress == null,
-                                    pill = false,
-                                    height = 42.dp,
-                                    onClick = {
-                                        if (readyFile != null && readyFile.exists()) {
-                                            val launched = AppUpdater.triggerApkInstall(context, readyFile)
-                                            if (!launched) {
-                                                updateStatusMsg = "请在系统设置中允许「安装未知应用」，返回后再点一次安装"
-                                            }
-                                        } else {
-                                            scope.launch {
-                                                downloadProgress = 0f
-                                                val res = appUpdater.downloadApk(
-                                                    cacheDir = context.cacheDir,
-                                                    info = info,
-                                                    githubToken = getGithubToken(),
-                                                    onProgress = { p -> downloadProgress = p },
+                                when (val ds = downloadState) {
+                                    is ApkDownloadState.Downloading -> {
+                                        YorozuyaProgressBar(
+                                            progress = ds.fraction,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                val speedText = AppUpdater.formatSpeed(ds.speedBytesPerSec)
+                                                val detail = buildString {
+                                                    append("下载中 ${(ds.fraction * 100).roundToInt()}%")
+                                                    if (ds.totalBytes > 0L) {
+                                                        append(" · ${AppUpdater.formatBytes(ds.downloadedBytes)} / ${AppUpdater.formatBytes(ds.totalBytes)}")
+                                                    } else if (ds.downloadedBytes > 0L) {
+                                                        append(" · ${AppUpdater.formatBytes(ds.downloadedBytes)}")
+                                                    }
+                                                    if (speedText.isNotEmpty()) append(" · $speedText")
+                                                }
+                                                Text(
+                                                    text = detail,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = extColors.brandWarm,
                                                 )
-                                                downloadProgress = null
-                                                res.fold(
-                                                    onSuccess = { file ->
-                                                        downloadedApkFile = file
-                                                        val launched = AppUpdater.triggerApkInstall(context, file)
-                                                        if (!launched) {
-                                                            updateStatusMsg = "下载完成，请允许「安装未知应用」后再次点击安装"
-                                                        }
-                                                    },
-                                                    onFailure = { e ->
-                                                        updateStatusMsg = "下载失败：${e.message}"
+                                                Text(
+                                                    text = "支持后台下载与断点续传，切页面不中断",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            Spacer(Modifier.width(8.dp))
+                                            YorozuyaGhostButton(
+                                                text = "暂停",
+                                                height = 30.dp,
+                                                onClick = { appUpdateManager.pauseDownload() },
+                                            )
+                                        }
+                                    }
+
+                                    is ApkDownloadState.Reconnecting -> {
+                                        YorozuyaProgressBar(
+                                            progress = ds.fraction,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "网络波动，${ds.waitSec}s 后自动断点续传 (${ds.attempt}/${ds.maxRetries})",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = extColors.warning,
+                                                )
+                                                if (ds.downloadedBytes > 0L) {
+                                                    Text(
+                                                        text = "已保留断点 ${AppUpdater.formatBytes(ds.downloadedBytes)} / ${AppUpdater.formatBytes(ds.totalBytes)}",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                            }
+                                            Spacer(Modifier.width(8.dp))
+                                            YorozuyaGhostButton(
+                                                text = "暂停",
+                                                height = 30.dp,
+                                                onClick = { appUpdateManager.pauseDownload() },
+                                            )
+                                        }
+                                    }
+
+                                    is ApkDownloadState.Paused -> {
+                                        YorozuyaProgressBar(
+                                            progress = ds.fraction,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        Text(
+                                            text = "已暂停 · 已保留 ${AppUpdater.formatBytes(ds.downloadedBytes)} / ${AppUpdater.formatBytes(ds.totalBytes)}（${(ds.fraction * 100).roundToInt()}%）",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            YorozuyaIvoryButton(
+                                                text = "继续下载 ${info.tagName}",
+                                                pill = false,
+                                                height = 42.dp,
+                                                onClick = {
+                                                    appUpdateManager.startOrResumeDownload(
+                                                        info = info,
+                                                        githubToken = getGithubToken(),
+                                                    )
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            YorozuyaGhostButton(
+                                                text = "重下",
+                                                height = 42.dp,
+                                                cornerRadius = 13.dp,
+                                                onClick = {
+                                                    appUpdateManager.startOrResumeDownload(
+                                                        info = info,
+                                                        githubToken = getGithubToken(),
+                                                        resetExisting = true,
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
+
+                                    is ApkDownloadState.Failed -> {
+                                        if (ds.downloadedBytes > 0L) {
+                                            YorozuyaProgressBar(
+                                                progress = ds.fraction,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
+                                        Text(
+                                            text = ds.message,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            YorozuyaIvoryButton(
+                                                text = if (ds.downloadedBytes > 0L) {
+                                                    "从 ${AppUpdater.formatBytes(ds.downloadedBytes)} 续传"
+                                                } else {
+                                                    "重试下载 ${info.tagName}"
+                                                },
+                                                pill = false,
+                                                height = 42.dp,
+                                                onClick = {
+                                                    appUpdateManager.startOrResumeDownload(
+                                                        info = info,
+                                                        githubToken = getGithubToken(),
+                                                    )
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            if (ds.downloadedBytes > 0L) {
+                                                YorozuyaGhostButton(
+                                                    text = "重下",
+                                                    height = 42.dp,
+                                                    cornerRadius = 13.dp,
+                                                    onClick = {
+                                                        appUpdateManager.startOrResumeDownload(
+                                                            info = info,
+                                                            githubToken = getGithubToken(),
+                                                            resetExisting = true,
+                                                        )
                                                     },
                                                 )
                                             }
                                         }
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                                    }
+
+                                    is ApkDownloadState.Ready -> {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            YorozuyaIvoryButton(
+                                                text = "安装 ${info.tagName} (${AppUpdater.formatBytes(ds.sizeBytes)})",
+                                                pill = false,
+                                                height = 42.dp,
+                                                onClick = {
+                                                    if (ds.apkFile.exists()) {
+                                                        val launched = AppUpdater.triggerApkInstall(context, ds.apkFile)
+                                                        if (!launched) {
+                                                            appUpdateManager.setStatusNotice(
+                                                                "请在系统设置中允许「安装未知应用」，返回后再点一次安装",
+                                                                UpdateStatusKind.NEW_VERSION,
+                                                            )
+                                                        }
+                                                    } else {
+                                                        appUpdateManager.startOrResumeDownload(
+                                                            info = info,
+                                                            githubToken = getGithubToken(),
+                                                            resetExisting = true,
+                                                        )
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            YorozuyaGhostButton(
+                                                text = "重下",
+                                                height = 42.dp,
+                                                cornerRadius = 13.dp,
+                                                onClick = {
+                                                    appUpdateManager.startOrResumeDownload(
+                                                        info = info,
+                                                        githubToken = getGithubToken(),
+                                                        resetExisting = true,
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
+
+                                    ApkDownloadState.Idle -> {
+                                        YorozuyaIvoryButton(
+                                            text = "下载并更新 ${info.tagName}$sizeLabel",
+                                            pill = false,
+                                            height = 42.dp,
+                                            onClick = {
+                                                appUpdateManager.startOrResumeDownload(
+                                                    info = info,
+                                                    githubToken = getGithubToken(),
+                                                )
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
