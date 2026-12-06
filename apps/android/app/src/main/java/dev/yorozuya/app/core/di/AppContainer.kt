@@ -21,6 +21,7 @@ import dev.yorozuya.app.tools.lens.LocalOcrEngine
 import dev.yorozuya.app.tools.lens.LocalTranslateEngine
 import dev.yorozuya.app.tools.lens.ScreenLensPreferencesRepository
 import dev.yorozuya.app.tools.lens.ScreenTranslationEngine
+import dev.yorozuya.app.tools.pocket.PocketToolConfigStore
 import dev.yorozuya.app.tools.vision.ImagePreprocessor
 import java.io.File
 
@@ -112,5 +113,9 @@ class AppContainer(context: Context) {
             mediaRootDir = mediaRootDir,
             localTranslateEngine = localTranslateEngine,
         )
+    }
+
+    val pocketToolConfigStore: PocketToolConfigStore by lazy {
+        PocketToolConfigStore(appContext)
     }
 }

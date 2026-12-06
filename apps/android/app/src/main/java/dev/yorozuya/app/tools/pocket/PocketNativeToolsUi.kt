@@ -1,0 +1,1314 @@
+package dev.yorozuya.app.tools.pocket
+
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.yorozuya.app.core.theme.LocalYorozuyaColors
+import dev.yorozuya.app.ui.components.YorozuyaCard
+import dev.yorozuya.app.ui.components.YorozuyaCheckbox
+import dev.yorozuya.app.ui.components.YorozuyaChoiceChip
+import dev.yorozuya.app.ui.components.YorozuyaDialog
+import dev.yorozuya.app.ui.components.YorozuyaGhostButton
+import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
+import dev.yorozuya.app.ui.components.YorozuyaLabeledField
+import dev.yorozuya.app.ui.components.YorozuyaSectionLabel
+import dev.yorozuya.app.ui.components.YorozuyaSegmentedBar
+import dev.yorozuya.app.ui.components.YorozuyaTextField
+import dev.yorozuya.app.ui.components.yorozuyaClickable
+import kotlinx.coroutines.launch
+import java.util.Calendar
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/**
+ * 1. 日文出示卡片（点餐忌口 / 诊所 / 区役所 / 便利店 / 交通 / 自定义 + AI 临时造敬语卡 + 和纸全屏亮屏）。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PhraseCardToolPane(
+    config: PocketToolsConfig,
+    onSpeak: (String, Boolean) -> Unit,
+    onShowFullScreen: (FullScreenCardPayload) -> Unit,
+    onSaveCustomPhrase: (PhraseCardItem) -> Unit,
+    onDeleteCustomPhrase: (String) -> Unit,
+    onAskAiSimple: suspend (systemPrompt: String, userPrompt: String) -> Result<String>,
+) {
+    val context = LocalContext.current
+    val extColors = LocalYorozuyaColors.current
+    val scope = rememberCoroutineScope()
+
+    val allCards = remember(config.customPhraseCards) {
+        config.customPhraseCards + BuiltinPhraseCatalog.builtinPhrases
+    }
+    var selectedCategory by remember { mutableStateOf(BuiltinPhraseCatalog.categories.first()) }
+    val filtered = remember(allCards, selectedCategory) {
+        if (selectedCategory == "自定义") allCards.filter { it.isCustom }
+        else allCards.filter { it.category == selectedCategory }
+    }
+    var selectedCardId by remember(selectedCategory, filtered) {
+        mutableStateOf(filtered.firstOrNull()?.id ?: allCards.first().id)
+    }
+    val activeCard = remember(allCards, selectedCardId, filtered) {
+        filtered.firstOrNull { it.id == selectedCardId } ?: filtered.firstOrNull() ?: allCards.first()
+    }
+    var checkedExtras by remember(activeCard.id) { mutableStateOf<Set<String>>(emptySet()) }
+
+    var aiPromptInput by remember { mutableStateOf("") }
+    var aiGenerating by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // 分类胶囊
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            BuiltinPhraseCatalog.categories.forEach { cat ->
+                val count = if (cat == "自定义") config.customPhraseCards.size else BuiltinPhraseCatalog.builtinPhrases.count { it.category == cat }
+                YorozuyaChoiceChip(
+                    label = if (cat == "自定义" && count > 0) "$cat ($count)" else cat,
+                    selected = selectedCategory == cat,
+                    onClick = { selectedCategory = cat },
+                )
+            }
+        }
+
+        // 高对比和纸预览卡
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xFFF6F1E7),
+            border = BorderStroke(1.dp, Color(0x26191512)),
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${activeCard.category} · 高对比和纸卡",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color(0xFF8C5B32),
+                    )
+                    if (activeCard.isCustom) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0x18191512))
+                                .yorozuyaClickable(pressedScale = 0.94f, haptic = true) {
+                                    onDeleteCustomPhrase(activeCard.id)
+                                    Toast.makeText(context, "已删除自定义出示卡", Toast.LENGTH_SHORT).show()
+                                }
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(Icons.Outlined.DeleteOutline, null, tint = Color(0xFF6B5E50), modifier = Modifier.size(12.dp))
+                            Text("删除", style = MaterialTheme.typography.labelSmall, color = Color(0xFF6B5E50))
+                        }
+                    }
+                }
+                if (activeCard.furigana.isNotBlank()) {
+                    Text(
+                        text = activeCard.furigana,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF7D6E5F),
+                    )
+                }
+                Text(
+                    text = activeCard.jaText,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontSize = 21.sp,
+                        lineHeight = 31.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    ),
+                    color = Color(0xFF191512),
+                )
+                if (activeCard.zhExplain.isNotBlank()) {
+                    HorizontalDivider(color = Color(0x1E191512))
+                    Text(
+                        text = activeCard.zhExplain,
+                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                        color = Color(0xFF4A4036),
+                    )
+                }
+                if (activeCard.extraOptions.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        activeCard.extraOptions.forEach { opt ->
+                            val on = opt in checkedExtras
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (on) Color(0xFF191512) else Color(0xFFEBE2D1))
+                                    .yorozuyaClickable(pressedScale = 0.95f, haptic = true) {
+                                        checkedExtras = if (on) checkedExtras - opt else checkedExtras + opt
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                            ) {
+                                Text(
+                                    text = (if (on) "✓ " else "+ ") + opt,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (on) Color(0xFFF6F1E7) else Color(0xFF4A4036),
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    YorozuyaGhostButton(
+                        text = "慢速朗读",
+                        icon = Icons.AutoMirrored.Outlined.VolumeUp,
+                        height = 38.dp,
+                        textColor = Color(0xFF191512),
+                        borderColor = Color(0x33191512),
+                        onClick = { onSpeak(activeCard.jaText, true) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    YorozuyaIvoryButton(
+                        text = "全屏亮给对方看",
+                        icon = Icons.Outlined.Fullscreen,
+                        height = 38.dp,
+                        containerColor = Color(0xFF191512),
+                        contentColor = Color(0xFFF6F1E7),
+                        onClick = {
+                            onShowFullScreen(
+                                FullScreenCardPayload(
+                                    eyebrow = "PLEASE READ · お願い",
+                                    badge = activeCard.zhTitle,
+                                    primaryJa = activeCard.jaText,
+                                    furigana = activeCard.furigana,
+                                    secondaryZh = activeCard.zhExplain,
+                                    extraCheckedLines = checkedExtras.toList(),
+                                    speakText = activeCard.jaText,
+                                ),
+                            )
+                        },
+                        modifier = Modifier.weight(1.35f),
+                    )
+                }
+            }
+        }
+
+        // 同分类句子列表
+        if (filtered.isEmpty()) {
+            YorozuyaCard(padding = 14.dp) {
+                Text(
+                    text = "还没有自定义出示卡，直接在下方输入中文让 AI 帮你写一张敬语卡片吧。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            YorozuyaSectionLabel("切换场景短句（${filtered.size}）")
+            YorozuyaCard(padding = 8.dp) {
+                filtered.forEachIndexed { idx, item ->
+                    if (idx > 0) HorizontalDivider(color = extColors.hairline)
+                    val selected = item.id == activeCard.id
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) extColors.brandWarm.copy(alpha = 0.12f) else Color.Transparent)
+                            .yorozuyaClickable(pressedScale = 0.985f, haptic = true) { selectedCardId = item.id }
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = item.zhTitle,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (selected) extColors.brandWarm else MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = item.jaText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        // AI 临时生成敬语出示卡
+        YorozuyaSectionLabel("AI 临时生成敬语出示卡")
+        YorozuyaCard(padding = 12.dp) {
+            YorozuyaTextField(
+                value = aiPromptInput,
+                onValueChange = { aiPromptInput = it },
+                placeholder = "输入你想表达的意思，如：请问免税商品可以直接拆封吗？",
+                singleLine = false,
+                minHeight = 68.dp,
+            )
+            Spacer(Modifier.height(8.dp))
+            YorozuyaIvoryButton(
+                text = if (aiGenerating) "小海獭撰写敬语中..." else "生成并收藏出示卡",
+                icon = Icons.Outlined.AutoAwesome,
+                enabled = !aiGenerating && aiPromptInput.isNotBlank(),
+                height = 38.dp,
+                onClick = {
+                    val req = aiPromptInput.trim()
+                    aiGenerating = true
+                    scope.launch {
+                        val sys = """
+                            你是日本生活礼貌日语卡片助手。把用户的中文诉求转成适合直接亮手机给日本店员/医生/窗口人员看的地道敬语卡片。
+                            严格按以下 3 行格式输出，不要其他说明：
+                            JA: <自然礼貌的日语正文>
+                            FURI: <全假名读音>
+                            ZH: <简短中文核对>
+                        """.trimIndent()
+                        val res = onAskAiSimple(sys, req)
+                        aiGenerating = false
+                        res.onSuccess { text ->
+                            val lines = text.lines()
+                            val ja = lines.firstOrNull { it.startsWith("JA:", true) }?.substringAfter(":")?.trim().orEmpty()
+                                .ifBlank { text.trim() }
+                            val furi = lines.firstOrNull { it.startsWith("FURI:", true) }?.substringAfter(":")?.trim().orEmpty()
+                            val zh = lines.firstOrNull { it.startsWith("ZH:", true) }?.substringAfter(":")?.trim().orEmpty()
+                                .ifBlank { req }
+                            val newCard = PhraseCardItem(
+                                id = "custom_${System.currentTimeMillis()}",
+                                category = "自定义",
+                                zhTitle = req.take(16),
+                                jaText = ja,
+                                furigana = furi,
+                                zhExplain = zh,
+                                isCustom = true,
+                            )
+                            onSaveCustomPhrase(newCard)
+                            selectedCategory = "自定义"
+                            selectedCardId = newCard.id
+                            aiPromptInput = ""
+                            Toast.makeText(context, "已生成并保存到「自定义」出示卡", Toast.LENGTH_SHORT).show()
+                        }.onFailure { err ->
+                            Toast.makeText(context, err.message ?: "生成失败，请先配置 AI 接口", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/**
+ * 2. 个人地址 & 片假名卡（纯本地保存、绝不自动发给 AI，支持按次勾选要露出的字段并全屏亮屏）。
+ */
+@Composable
+internal fun PersonalAddressCardPane(
+    card: PersonalAddressCard,
+    onSaveCard: (PersonalAddressCard) -> Unit,
+    onShowFullScreen: (FullScreenCardPayload) -> Unit,
+) {
+    val context = LocalContext.current
+    val extColors = LocalYorozuyaColors.current
+
+    var editing by remember { mutableStateOf(false) }
+    var visibleFields by remember {
+        mutableStateOf(setOf("name", "postal", "address", "building"))
+    }
+
+    val rows = listOf(
+        Triple("name", "姓名（汉字 / 片假名）", "${card.nameKanji}\n${card.nameKatakana}".trim()),
+        Triple("postal", "邮编（〒）", "〒${card.postalCode}"),
+        Triple("address", "日文住址", card.addressJa),
+        Triple("building", "建筑 / 房间号", card.buildingJa),
+        Triple("phone", "日本手机号", card.phone),
+        Triple("emergency", "紧急联系人", card.emergencyContact),
+        Triple("medical", "过敏史 / 血型", card.bloodAndAllergy),
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // 隐私承诺条
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(extColors.success.copy(alpha = 0.11f))
+                .border(1.dp, extColors.success.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Outlined.Lock, null, tint = extColors.success, modifier = Modifier.size(16.dp))
+            Text(
+                text = "仅保存在本机，绝不自动发送给 AI；勾选本次要露出的字段后点全屏亮屏（打车可只勾住址）。",
+                style = MaterialTheme.typography.labelSmall.copy(lineHeight = 16.sp),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+
+        // 操作栏
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            YorozuyaGhostButton(
+                text = "编辑个人信息",
+                icon = Icons.Outlined.Edit,
+                height = 38.dp,
+                onClick = { editing = true },
+                modifier = Modifier.weight(1f),
+            )
+            YorozuyaIvoryButton(
+                text = "全屏出示已勾字段",
+                icon = Icons.Outlined.Fullscreen,
+                height = 38.dp,
+                enabled = visibleFields.isNotEmpty(),
+                onClick = {
+                    val chosen = rows.filter { it.first in visibleFields && it.third.isNotBlank() }
+                    val mainText = chosen.joinToString("\n") { it.third }
+                    onShowFullScreen(
+                        FullScreenCardPayload(
+                            eyebrow = "ADDRESS & CONTACT · ご案内",
+                            badge = "仅展示本次勾选的 ${chosen.size} 项",
+                            primaryJa = mainText,
+                            furigana = if ("name" in visibleFields) card.nameKatakana else "",
+                            secondaryZh = "如需核对，请对照上方片假名与邮编",
+                            speakText = card.addressJa,
+                        ),
+                    )
+                },
+                modifier = Modifier.weight(1.25f),
+            )
+        }
+
+        YorozuyaCard(padding = 10.dp) {
+            rows.forEachIndexed { idx, (key, label, value) ->
+                if (idx > 0) HorizontalDivider(color = extColors.hairline)
+                val checked = key in visibleFields
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    YorozuyaCheckbox(
+                        checked = checked,
+                        onCheckedChange = {
+                            visibleFields = if (checked) visibleFields - key else visibleFields + key
+                        },
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = value.ifBlank { "未填写" },
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (value.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    if (value.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(extColors.recessedSurface)
+                                .border(1.dp, extColors.hairline, RoundedCornerShape(8.dp))
+                                .yorozuyaClickable(pressedScale = 0.93f, haptic = true) {
+                                    copyPocketText(context, value, "已复制：$label")
+                                }
+                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                        ) {
+                            Icon(Icons.Outlined.ContentCopy, "复制", tint = extColors.brandWarm, modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (editing) {
+        var nameKanji by remember(card) { mutableStateOf(card.nameKanji) }
+        var nameKatakana by remember(card) { mutableStateOf(card.nameKatakana) }
+        var postal by remember(card) { mutableStateOf(card.postalCode) }
+        var address by remember(card) { mutableStateOf(card.addressJa) }
+        var building by remember(card) { mutableStateOf(card.buildingJa) }
+        var phone by remember(card) { mutableStateOf(card.phone) }
+        var emergency by remember(card) { mutableStateOf(card.emergencyContact) }
+        var medical by remember(card) { mutableStateOf(card.bloodAndAllergy) }
+
+        YorozuyaDialog(
+            title = "编辑个人地址 & 片假名卡",
+            subtitle = "仅存本机，可随时按场景勾选露出字段",
+            onDismissRequest = { editing = false },
+            actions = {
+                YorozuyaGhostButton(text = "取消", height = 36.dp, onClick = { editing = false })
+                YorozuyaIvoryButton(
+                    text = "保存",
+                    height = 36.dp,
+                    onClick = {
+                        onSaveCard(
+                            PersonalAddressCard(
+                                nameKanji = nameKanji.trim(),
+                                nameKatakana = nameKatakana.trim(),
+                                postalCode = postal.trim(),
+                                addressJa = address.trim(),
+                                buildingJa = building.trim(),
+                                phone = phone.trim(),
+                                emergencyContact = emergency.trim(),
+                                bloodAndAllergy = medical.trim(),
+                            ),
+                        )
+                        editing = false
+                        Toast.makeText(context, "已保存到本机", Toast.LENGTH_SHORT).show()
+                    },
+                )
+            },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                YorozuyaLabeledField("姓名（汉字/拼音）", nameKanji, { nameKanji = it }, placeholder = "例：林 悠真")
+                YorozuyaLabeledField("片假名姓名（フリガナ）", nameKatakana, { nameKatakana = it }, placeholder = "例：リン ユウマ")
+                YorozuyaLabeledField("邮编", postal, { postal = it }, placeholder = "例：155-0031")
+                YorozuyaLabeledField("日文住址（都道府县市区町村番地）", address, { address = it }, placeholder = "例：東京都世田谷区北沢2-14-8")
+                YorozuyaLabeledField("建筑名与房间号", building, { building = it }, placeholder = "例：下北沢メゾン 302号室")
+                YorozuyaLabeledField("日本电话", phone, { phone = it }, placeholder = "例：080-0000-0123")
+                YorozuyaLabeledField("紧急联系人", emergency, { emergency = it })
+                YorozuyaLabeledField("过敏史 / 血型备注", medical, { medical = it })
+            }
+        }
+    }
+}
+
+/**
+ * 3. 日本税率（8% 外带 / 10% 堂食 / Tax-Free 免税）& 汇率速算。
+ */
+@Composable
+internal fun TaxFxToolPane(
+    jpyToCnyRate: Double,
+    onUpdateRate: (Double) -> Unit,
+) {
+    val extColors = LocalYorozuyaColors.current
+    val context = LocalContext.current
+    var amountText by remember { mutableStateOf("5800") }
+    var mode by remember { mutableStateOf(TaxCalcMode.DINE_IN_10) }
+    var editingRate by remember { mutableStateOf(false) }
+
+    val amount = amountText.toDoubleOrNull() ?: 0.0
+    val result = remember(amount, mode, jpyToCnyRate) {
+        TaxFxEngine.calculate(amount, mode, jpyToCnyRate)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // 金额输入显示卡
+        YorozuyaCard(padding = 14.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "输入标价（JPY）",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(extColors.recessedSurface)
+                        .border(1.dp, extColors.hairline, RoundedCornerShape(999.dp))
+                        .yorozuyaClickable(pressedScale = 0.94f, haptic = true) { editingRate = true }
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        text = String.format(Locale.US, "汇率 100¥ ≈ %.2f元 · 改", jpyToCnyRate * 100),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = extColors.brandWarm,
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "¥ ${String.format(Locale.US, "%,.0f", amount)}",
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 32.sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(10.dp))
+            YorozuyaSegmentedBar(
+                options = TaxCalcMode.entries.map { it.shortLabel },
+                selectedIndex = TaxCalcMode.entries.indexOf(mode),
+                onSelect = { idx -> mode = TaxCalcMode.entries[idx] },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(extColors.brandWarm.copy(alpha = 0.12f))
+                        .border(1.dp, extColors.brandWarm.copy(alpha = 0.34f), RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                ) {
+                    Text(result.primaryLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = "¥ ${String.format(Locale.US, "%,.0f", result.finalJpy)}",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = extColors.brandWarm,
+                    )
+                    Text(result.deltaLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(extColors.recessedSurface)
+                        .border(1.dp, extColors.hairline, RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                ) {
+                    Text("约合人民币 (CNY)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = String.format(Locale.US, "≈ ¥ %.1f", result.finalCny),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "按 ${String.format(Locale.US, "%.4f", jpyToCnyRate)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        // 常用金额快选
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf("500", "1000", "3000", "5000", "10000", "25000").forEach { preset ->
+                YorozuyaChoiceChip(
+                    label = "¥$preset",
+                    selected = amountText == preset,
+                    onClick = { amountText = preset },
+                )
+            }
+        }
+
+        // 离线数字键盘
+        val rows = listOf(
+            listOf("7", "8", "9", "C"),
+            listOf("4", "5", "6", "00"),
+            listOf("1", "2", "3", "⌫"),
+            listOf("0", "000", "复制", "免税门槛"),
+        )
+        YorozuyaCard(padding = 10.dp) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                rows.forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        row.forEach { key ->
+                            val isAction = key in setOf("C", "00", "000", "⌫", "复制", "免税门槛")
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isAction) extColors.brandWarm.copy(alpha = 0.11f) else extColors.recessedSurface)
+                                    .border(
+                                        1.dp,
+                                        if (isAction) extColors.brandWarm.copy(alpha = 0.25f) else extColors.hairline,
+                                        RoundedCornerShape(10.dp),
+                                    )
+                                    .yorozuyaClickable(pressedScale = 0.94f, haptic = true) {
+                                        when (key) {
+                                            "C" -> amountText = "0"
+                                            "⌫" -> amountText = amountText.dropLast(1).ifBlank { "0" }
+                                            "复制" -> copyPocketText(
+                                                context,
+                                                "¥${result.finalJpy.roundToInt()}（约人民币 ¥${String.format(Locale.US, "%.1f", result.finalCny)}）",
+                                            )
+                                            "免税门槛" -> {
+                                                amountText = "5500"
+                                                mode = TaxCalcMode.TAX_FREE_FROM_10
+                                                Toast.makeText(context, "日本免税门槛：未税满 ¥5,000（含税 ¥5,500）", Toast.LENGTH_SHORT).show()
+                                            }
+                                            else -> {
+                                                val base = if (amountText == "0") "" else amountText
+                                                val next = (base + key).take(9)
+                                                amountText = next.ifBlank { "0" }
+                                            }
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = key,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = if (key.length > 2) 11.5.sp else 15.sp,
+                                    ),
+                                    color = if (isAction) extColors.brandWarm else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (editingRate) {
+        var draft by remember(jpyToCnyRate) { mutableStateOf(String.format(Locale.US, "%.4f", jpyToCnyRate)) }
+        YorozuyaDialog(
+            title = "设置日元换算汇率",
+            subtitle = "例如 1 日元 = 0.0470 人民币（即 100 日元 ≈ 4.7 元）",
+            onDismissRequest = { editingRate = false },
+            actions = {
+                YorozuyaGhostButton("取消", height = 36.dp, onClick = { editingRate = false })
+                YorozuyaIvoryButton(
+                    text = "保存",
+                    height = 36.dp,
+                    onClick = {
+                        val parsed = draft.trim().toDoubleOrNull()
+                        if (parsed != null && parsed in 0.005..1.0) {
+                            onUpdateRate(parsed)
+                            editingRate = false
+                        } else {
+                            Toast.makeText(context, "请输入 0.005 ~ 1.0 之间的有效汇率", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
+            },
+        ) {
+            YorozuyaLabeledField("1 JPY 等于多少 CNY", draft, { draft = it }, placeholder = "0.0470")
+        }
+    }
+}
+
+/**
+ * 4. 和历 · 西历填表换算（置顶记住「我的出生和历」+ 双向速查）。
+ */
+@Composable
+internal fun JapaneseEraToolPane(
+    savedBirthYear: Int,
+    onUpdateBirthYear: (Int) -> Unit,
+) {
+    val extColors = LocalYorozuyaColors.current
+    val context = LocalContext.current
+    val currentYear = remember { Calendar.getInstance().get(Calendar.YEAR).coerceAtLeast(2026) }
+    var selectedYear by remember(savedBirthYear) { mutableIntStateOf(savedBirthYear) }
+    var editingBirth by remember { mutableStateOf(false) }
+
+    val myBirthConv = remember(savedBirthYear, currentYear) {
+        JapaneseEraEngine.fromGregorian(savedBirthYear, currentYear)
+    }
+    val activeConv = remember(selectedYear, currentYear) {
+        JapaneseEraEngine.fromGregorian(selectedYear, currentYear)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // 我的出生和历置顶卡
+        YorozuyaCard(padding = 14.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Outlined.PushPin, null, tint = extColors.brandWarm, modifier = Modifier.size(15.dp))
+                    Text("我的出生和历（填表直接抄）", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold))
+                }
+                YorozuyaGhostButton("修改年份", height = 30.dp, onClick = { editingBirth = true })
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(extColors.brandWarm.copy(alpha = 0.12f))
+                    .border(1.dp, extColors.brandWarm.copy(alpha = 0.34f), RoundedCornerShape(12.dp))
+                    .yorozuyaClickable(pressedScale = 0.98f, haptic = true) {
+                        copyPocketText(context, "${myBirthConv.displayLabel}（${savedBirthYear}年）")
+                    }
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column {
+                    Text(
+                        text = myBirthConv.displayLabel,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = extColors.brandWarm,
+                    )
+                    Text(
+                        text = "公历 ${savedBirthYear} 年 · ${currentYear} 年满 ${myBirthConv.age ?: "-"} 岁",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Icon(Icons.Outlined.ContentCopy, "复制", tint = extColors.brandWarm, modifier = Modifier.size(16.dp))
+            }
+        }
+
+        // 任意年份双向换算
+        YorozuyaSectionLabel("任意年份快速换算")
+        YorozuyaCard(padding = 14.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column {
+                    Text(
+                        text = activeConv.displayLabel,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "西历 ${activeConv.gregorianYear} 年" + (activeConv.age?.let { " · 距今年 $it 年/岁" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    YorozuyaGhostButton("-1", height = 34.dp, onClick = { selectedYear = (selectedYear - 1).coerceAtLeast(1912) })
+                    YorozuyaGhostButton("+1", height = 34.dp, onClick = { selectedYear = (selectedYear + 1).coerceAtMost(2040) })
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf(currentYear, 2025, 2020, 2019, 2005, 2000, 1998, 1995, 1990, 1989, 1985, 1975).distinct().forEach { yr ->
+                    YorozuyaChoiceChip(
+                        label = "$yr",
+                        selected = selectedYear == yr,
+                        onClick = { selectedYear = yr },
+                    )
+                }
+            }
+        }
+
+        // 常见节点速查表
+        YorozuyaSectionLabel("日本填表常用对照")
+        YorozuyaCard(padding = 12.dp) {
+            val milestones = listOf(
+                currentYear to "今年",
+                2019 to "令和元年（5月起）",
+                2000 to "千禧年",
+                1995 to "常见出生年",
+                1989 to "平成元年 / 昭和64年",
+                1970 to "昭和中后期",
+            )
+            milestones.forEachIndexed { idx, (yr, note) ->
+                if (idx > 0) HorizontalDivider(color = extColors.hairline)
+                val conv = JapaneseEraEngine.fromGregorian(yr, currentYear)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(conv.displayLabel, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                        Text(note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(
+                        text = "${yr}年" + (conv.age?.let { if (it > 0) " · ${it}岁" else "" } ?: ""),
+                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold),
+                        color = extColors.brandWarm,
+                    )
+                }
+            }
+        }
+    }
+
+    if (editingBirth) {
+        var draft by remember(savedBirthYear) { mutableStateOf(savedBirthYear.toString()) }
+        YorozuyaDialog(
+            title = "设置我的出生公历年份",
+            subtitle = "用于置顶显示个人和历，医院/区役所填表直接抄",
+            onDismissRequest = { editingBirth = false },
+            actions = {
+                YorozuyaGhostButton("取消", height = 36.dp, onClick = { editingBirth = false })
+                YorozuyaIvoryButton(
+                    text = "保存",
+                    height = 36.dp,
+                    onClick = {
+                        val yr = draft.trim().toIntOrNull()
+                        if (yr != null && yr in 1920..currentYear) {
+                            onUpdateBirthYear(yr)
+                            selectedYear = yr
+                            editingBirth = false
+                        } else {
+                            Toast.makeText(context, "请输入 1920 ~ $currentYear 之间的年份", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
+            },
+        ) {
+            YorozuyaLabeledField("公历出生年份", draft, { draft = it }, placeholder = "例如：1998")
+        }
+    }
+}
+
+/**
+ * 5. 五十音速查（清音 / 浊音半浊音 / 拗音 + 易混字对比 + 点按发声）。
+ */
+@Composable
+internal fun GojuonToolPane(
+    onSpeak: (String, Boolean) -> Unit,
+) {
+    val extColors = LocalYorozuyaColors.current
+    var group by remember { mutableStateOf(KanaGroup.SEION) }
+    val cells = remember(group) {
+        when (group) {
+            KanaGroup.SEION -> GojuonCatalog.seion
+            KanaGroup.DAKUON -> GojuonCatalog.dakuon
+            KanaGroup.YOON -> GojuonCatalog.yoon
+        }
+    }
+    val columns = if (group == KanaGroup.YOON) 3 else 5
+    var selected by remember(group) { mutableStateOf(cells.filterNotNull().first()) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        YorozuyaSegmentedBar(
+            options = KanaGroup.entries.map { it.label },
+            selectedIndex = KanaGroup.entries.indexOf(group),
+            onSelect = { idx -> group = KanaGroup.entries[idx] },
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        // 当前选中假名详情 + 易混字提示 + 发音
+        YorozuyaCard(padding = 14.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text(
+                        text = selected.hira,
+                        style = MaterialTheme.typography.headlineLarge.copy(fontSize = 36.sp, fontWeight = FontWeight.ExtraBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "片假名 ${selected.kata}  ·  罗马音 ${selected.roma}",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = extColors.brandWarm,
+                        )
+                        Text(
+                            text = selected.tip.ifBlank { "点击任意假名格子即可即时播放日语标准发音" },
+                            style = MaterialTheme.typography.labelSmall.copy(lineHeight = 16.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                YorozuyaIvoryButton(
+                    text = "发音",
+                    icon = Icons.AutoMirrored.Outlined.VolumeUp,
+                    height = 36.dp,
+                    onClick = { onSpeak(selected.hira, false) },
+                )
+            }
+        }
+
+        // 假名矩阵
+        val rows = remember(cells, columns) { cells.chunked(columns) }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            rows.forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (i in 0 until columns) {
+                        val cell = row.getOrNull(i)
+                        if (cell == null) {
+                            Spacer(Modifier.weight(1f))
+                        } else {
+                            val isOn = cell.hira == selected.hira
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(if (isOn) extColors.brandWarm.copy(alpha = 0.16f) else extColors.cardSurface)
+                                    .border(
+                                        1.dp,
+                                        if (isOn) extColors.brandWarm.copy(alpha = 0.55f) else extColors.hairline,
+                                        RoundedCornerShape(11.dp),
+                                    )
+                                    .yorozuyaClickable(pressedScale = 0.93f, haptic = true) {
+                                        selected = cell
+                                        onSpeak(cell.hira, false)
+                                    }
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(1.dp),
+                            ) {
+                                Text(
+                                    text = cell.hira,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = cell.kata,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = extColors.brandWarm,
+                                )
+                                Text(
+                                    text = cell.roma,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 6. 日本生活换算：租房看房 坪 / 畳 ↔ ㎡ 实时算 + 日本鞋服尺码对照。
+ */
+@Composable
+internal fun UnitSizeToolPane() {
+    val extColors = LocalYorozuyaColors.current
+    var areaInput by remember { mutableStateOf("25") }
+    var areaMode by remember { mutableIntStateOf(0) } // 0: ㎡ -> 坪/畳, 1: 畳 -> ㎡/坪, 2: 坪 -> ㎡/畳
+    val areaVal = areaInput.toDoubleOrNull() ?: 0.0
+
+    val sqm = when (areaMode) {
+        0 -> areaVal
+        1 -> UnitSizeEngine.sqmFromTatami(areaVal)
+        else -> UnitSizeEngine.sqmFromTsubo(areaVal)
+    }
+    val tatami = UnitSizeEngine.tatamiFromSqm(sqm)
+    val tsubo = UnitSizeEngine.tsuboFromSqm(sqm)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        YorozuyaSectionLabel("日本租房面积换算（1 畳 ≈ 1.62㎡ · 1 坪 ≈ 3.31㎡）")
+        YorozuyaCard(padding = 14.dp) {
+            YorozuyaSegmentedBar(
+                options = listOf("输入 ㎡", "输入 畳(帖)", "输入 坪"),
+                selectedIndex = areaMode,
+                onSelect = { areaMode = it },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+            YorozuyaTextField(
+                value = areaInput,
+                onValueChange = { areaInput = it.filter { ch -> ch.isDigit() || ch == '.' }.take(8) },
+                placeholder = "输入面积数字",
+                singleLine = true,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf("6" to 1, "8" to 1, "10" to 1, "20" to 0, "25" to 0, "40" to 0).forEach { (v, m) ->
+                    val lbl = if (m == 1) "${v} 畳" else "${v} ㎡"
+                    YorozuyaChoiceChip(
+                        label = lbl,
+                        selected = areaInput == v && areaMode == m,
+                        onClick = {
+                            areaMode = m
+                            areaInput = v
+                        },
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricMiniBox("平方米 (㎡)", String.format(Locale.US, "%.1f ㎡", sqm), true, Modifier.weight(1f))
+                MetricMiniBox("榻榻米 (畳)", String.format(Locale.US, "%.1f 畳", tatami), false, Modifier.weight(1f))
+                MetricMiniBox("日式坪 (坪)", String.format(Locale.US, "%.1f 坪", tsubo), false, Modifier.weight(1f))
+            }
+        }
+
+        YorozuyaSectionLabel("日本鞋码对照（JP cm ↔ 中国/欧码 ↔ 美码）")
+        YorozuyaCard(padding = 10.dp) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+            ) {
+                Text("日本 (cm)", style = MaterialTheme.typography.labelSmall, color = extColors.brandWarm, modifier = Modifier.weight(1f))
+                Text("中国 / EU", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Text("US 男 / 女", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            }
+            UnitSizeEngine.shoeSizes.forEach { r ->
+                HorizontalDivider(color = extColors.hairline)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 7.dp),
+                ) {
+                    Text(r.jpCm, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
+                    Text(r.cnEur, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), modifier = Modifier.weight(1f))
+                    Text("${r.usMen} / ${r.usWomen}", style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+
+        YorozuyaSectionLabel("日本服装尺码参考（日版偏修身，介于两码建议偏大一码）")
+        YorozuyaCard(padding = 10.dp) {
+            UnitSizeEngine.clothingSizes.forEachIndexed { idx, r ->
+                if (idx > 0) HorizontalDivider(color = extColors.hairline)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(r.jp, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold), color = extColors.brandWarm, modifier = Modifier.weight(0.9f))
+                    Text(r.cnRef, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1.2f))
+                    Text(r.heightCm, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetricMiniBox(label: String, value: String, highlight: Boolean, modifier: Modifier = Modifier) {
+    val extColors = LocalYorozuyaColors.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(11.dp))
+            .background(if (highlight) extColors.brandWarm.copy(alpha = 0.12f) else extColors.recessedSurface)
+            .border(1.dp, if (highlight) extColors.brandWarm.copy(alpha = 0.35f) else extColors.hairline, RoundedCornerShape(11.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold),
+            color = if (highlight) extColors.brandWarm else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+/**
+ * 7. 应急求助卡（110 / 119 / #7119 / #9110 一键预填拨号 + 断网可用全屏大字求助卡）。
+ */
+@Composable
+internal fun EmergencyCardToolPane(
+    personalCard: PersonalAddressCard,
+    onShowFullScreen: (FullScreenCardPayload) -> Unit,
+) {
+    val context = LocalContext.current
+    val extColors = LocalYorozuyaColors.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        YorozuyaSectionLabel("断网大字求助出示卡（亮给路人/工作人员看）")
+        BuiltinPhraseCatalog.emergencyHelpCards.forEach { card ->
+            YorozuyaCard(padding = 13.dp) {
+                Text(card.zhTitle, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = extColors.recording)
+                Spacer(Modifier.height(4.dp))
+                Text(card.jaText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.height(8.dp))
+                YorozuyaIvoryButton(
+                    text = "全屏大字求助（附个人应急备注）",
+                    icon = Icons.Outlined.Fullscreen,
+                    height = 38.dp,
+                    onClick = {
+                        onShowFullScreen(
+                            FullScreenCardPayload(
+                                eyebrow = "EMERGENCY HELP · 緊急のお願い",
+                                badge = card.zhTitle,
+                                primaryJa = card.jaText,
+                                furigana = card.furigana,
+                                secondaryZh = card.zhExplain,
+                                extraCheckedLines = listOfNotNull(
+                                    personalCard.bloodAndAllergy.takeIf { it.isNotBlank() },
+                                    personalCard.emergencyContact.takeIf { it.isNotBlank() },
+                                ),
+                                speakText = card.jaText,
+                            ),
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
+        YorozuyaSectionLabel("日本应急电话（仅打开拨号盘确认，绝不误拨）")
+        YorozuyaCard(padding = 10.dp) {
+            BuiltinPhraseCatalog.emergencyNumbers.forEachIndexed { idx, item ->
+                if (idx > 0) HorizontalDivider(color = extColors.hairline)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .yorozuyaClickable(pressedScale = 0.98f, haptic = true) {
+                            val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(item.number)}"))
+                            runCatching { context.startActivity(dial) }
+                        }
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (item.urgent) extColors.recording.copy(alpha = 0.16f) else extColors.brandWarm.copy(alpha = 0.14f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = item.number,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.ExtraBold,
+                            ),
+                            color = if (item.urgent) extColors.recording else extColors.brandWarm,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(item.title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                        Text(item.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.Outlined.Call, "打开拨号盘", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+}

@@ -61,6 +61,7 @@ import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.HomeWork
 import androidx.compose.material.icons.outlined.MedicalServices
 import androidx.compose.material.icons.outlined.Menu
@@ -69,6 +70,7 @@ import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Tune
@@ -108,8 +110,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.yorozuya.app.R
+import dev.yorozuya.app.core.ai.AiMediaAttachment
+import dev.yorozuya.app.core.ai.AiRequest
+import dev.yorozuya.app.core.ai.AiStreamEvent
 import dev.yorozuya.app.core.data.prefs.UserPreferences
 import dev.yorozuya.app.core.di.AppContainer
+import dev.yorozuya.app.core.model.AnalysisResult
+import dev.yorozuya.app.core.model.AnalysisStatus
 import dev.yorozuya.app.core.model.CaptureRecord
 import dev.yorozuya.app.core.model.RecordStatus
 import dev.yorozuya.app.core.model.RecordToolType
@@ -117,6 +124,8 @@ import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.core.theme.LocalYorozuyaSpacing
 import dev.yorozuya.app.core.theme.YorozuyaTheme
 import dev.yorozuya.app.core.util.RecordSummaryExtractor
+import dev.yorozuya.app.core.util.TimeUtil
+import dev.yorozuya.app.core.util.UuidV7
 import dev.yorozuya.app.core.update.AppUpdater
 import dev.yorozuya.app.core.work.PendingAnalysisScheduler
 import dev.yorozuya.app.tools.audio.AudioPlaybackBar
@@ -125,6 +134,11 @@ import dev.yorozuya.app.tools.audio.AudioToolScreen
 import dev.yorozuya.app.tools.audio.RecordingPhase
 import dev.yorozuya.app.tools.lens.ScreenLensHubScreen
 import dev.yorozuya.app.tools.lens.ScreenLensRuntime
+import dev.yorozuya.app.tools.pocket.PocketToolIds
+import dev.yorozuya.app.tools.pocket.PocketToolRegistry
+import dev.yorozuya.app.tools.pocket.PocketToolsConfig
+import dev.yorozuya.app.tools.pocket.PocketToolsHubScreen
+import dev.yorozuya.app.tools.pocket.pocketToolIcon
 import dev.yorozuya.app.tools.vision.VisionToolScreen
 import dev.yorozuya.app.ui.adaptive.FoldableLayoutMode
 import dev.yorozuya.app.ui.adaptive.layoutModeForWidth
@@ -149,6 +163,7 @@ enum class ActiveSection(val label: String) {
     RECORDS("记录"),
     VISION("拍照"),
     AUDIO("录音"),
+    TOOLS("工具"),
     SETTINGS("设置"),
 }
 
@@ -178,6 +193,7 @@ fun YorozuyaApp(
     val requestLogs by container.repository.observeRequestLogs().collectAsState(initial = emptyList())
     val recState by AudioRecordingService.state.collectAsState()
     val lensRuntime by ScreenLensRuntime.state.collectAsState()
+    val pocketConfig by container.pocketToolConfigStore.configFlow.collectAsState(initial = PocketToolsConfig())
     val posture = rememberFoldablePosture()
     val scope = rememberCoroutineScope()
 
@@ -185,6 +201,7 @@ fun YorozuyaApp(
     val sectionBackStack = remember { mutableStateListOf<ActiveSection>() }
     var showScreenLensHub by rememberSaveable { mutableStateOf(false) }
     var pendingVisionPresetId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingPocketToolId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedRecordId by rememberSaveable { mutableStateOf<String?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var recordFilter by rememberSaveable { mutableStateOf(RecordFilter.ALL) }
@@ -524,6 +541,118 @@ fun YorozuyaApp(
                 val openScreenLens: () -> Unit = {
                     showScreenLensHub = true
                 }
+                val openToolsTab: () -> Unit = {
+                    navigateToSection(ActiveSection.TOOLS, false)
+                }
+                val openPocketTool: (String) -> Unit = { toolId ->
+                    when (toolId) {
+                        PocketToolIds.QUICK_AUDIO -> quickJumpAudio()
+                        PocketToolIds.QUICK_DOC -> quickJumpVisionPreset("公文")
+                        PocketToolIds.QUICK_MED -> quickJumpVisionPreset("医嘱")
+                        PocketToolIds.QUICK_RENT -> quickJumpVisionPreset("租房")
+                        else -> {
+                            pendingPocketToolId = toolId
+                            navigateToSection(ActiveSection.TOOLS, false)
+                        }
+                    }
+                }
+
+                val streamPocketAi: suspend (
+                    String,
+                    String,
+                    List<AiMediaAttachment>,
+                    (String) -> Unit,
+                ) -> Result<String> = { sysPrompt, userPrompt, attachments, onDelta ->
+                    val profile = providers.firstOrNull { it.isDefault } ?: providers.firstOrNull()
+                    if (profile == null) {
+                        Result.failure(IllegalStateException("请先在「设置 → 接口与重命名」配置一个 AI 接口"))
+                    } else {
+                        val apiKey = container.repository.getProviderApiKey(profile).orEmpty()
+                        if (apiKey.isBlank()) {
+                            Result.failure(IllegalStateException("当前接口未配置 API Key"))
+                        } else {
+                            val sb = StringBuilder()
+                            var errText: String? = null
+                            runCatching {
+                                container.aiClient.streamAnalyze(
+                                    request = AiRequest(
+                                        profile = profile,
+                                        systemPrompt = sysPrompt,
+                                        userPrompt = userPrompt,
+                                        attachments = attachments,
+                                    ),
+                                    apiKey = apiKey,
+                                ).collect { ev ->
+                                    when (ev) {
+                                        is AiStreamEvent.Delta -> {
+                                            sb.append(ev.text)
+                                            onDelta(sb.toString())
+                                        }
+                                        is AiStreamEvent.Error -> errText = ev.message
+                                        is AiStreamEvent.Completed -> Unit
+                                    }
+                                }
+                            }.onFailure { errText = it.message ?: "AI 请求异常" }
+                            val text = sb.toString().trim()
+                            if (text.isBlank()) {
+                                Result.failure(IllegalStateException(errText ?: "AI 未返回内容"))
+                            } else {
+                                Result.success(text)
+                            }
+                        }
+                    }
+                }
+
+                val askPocketAiSimple: suspend (String, String, List<AiMediaAttachment>) -> Result<String> =
+                    { sys, user, atts -> streamPocketAi(sys, user, atts) {} }
+
+                val savePocketRecord: suspend (String, String) -> Result<String> = { title, markdown ->
+                    runCatching {
+                        val now = TimeUtil.nowIsoUtc()
+                        val recId = UuidV7.generate()
+                        val rec = CaptureRecord(
+                            id = recId,
+                            toolType = RecordToolType.VISION,
+                            title = title.ifBlank { "便携工具记录" },
+                            status = RecordStatus.READY,
+                            tags = listOf("便携小工具"),
+                            analyses = listOf(
+                                AnalysisResult(
+                                    id = UuidV7.generate(),
+                                    providerProfileId = providers.firstOrNull { it.isDefault }?.id ?: "local_pocket",
+                                    model = "pocket-tool",
+                                    promptSnapshot = title,
+                                    status = AnalysisStatus.COMPLETED,
+                                    markdown = markdown,
+                                    createdAt = now,
+                                    updatedAt = now,
+                                ),
+                            ),
+                            createdAt = now,
+                            updatedAt = now,
+                        )
+                        container.repository.saveRecord(rec)
+                        recId
+                    }
+                }
+
+                val toolsContent: @Composable () -> Unit = {
+                    PocketToolsHubScreen(
+                        config = pocketConfig,
+                        configStore = container.pocketToolConfigStore,
+                        imagePreprocessor = container.imagePreprocessor,
+                        screenLensActive = lensRuntime.floatingVisible,
+                        initialToolId = pendingPocketToolId,
+                        onConsumeInitialTool = { pendingPocketToolId = null },
+                        onOpenScreenLens = openScreenLens,
+                        onQuickJumpAudio = quickJumpAudio,
+                        onQuickJumpVision = quickJumpVisionPreset,
+                        onStreamAi = streamPocketAi,
+                        onAskAiSimple = askPocketAiSimple,
+                        onSaveToRecords = savePocketRecord,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
 
                 // 全局返回优先级（内层组件如批量多选、屏幕翻译二级页优先拦截，其次详情页 -> 清空搜索 -> 上一个页面）
                 val canReturnFromCompactDetail = layoutMode == FoldableLayoutMode.COMPACT &&
@@ -568,9 +697,13 @@ fun YorozuyaApp(
                                     onQuickJumpAudio = quickJumpAudio,
                                     onOpenScreenLens = openScreenLens,
                                     screenLensActive = lensRuntime.floatingVisible,
+                                    pocketConfig = pocketConfig,
+                                    onOpenPocketTool = openPocketTool,
+                                    onOpenToolsTab = openToolsTab,
                                     onCloseDetail = { selectedRecordId = null },
                                     visionContent = visionContent,
                                     audioContent = audioContent,
+                                    toolsContent = toolsContent,
                                     settingsContent = settingsContent,
                                     detailContent = { rec -> detailContent(rec, false, null) },
                                 )
@@ -616,6 +749,9 @@ fun YorozuyaApp(
                                             onQuickJumpAudio = quickJumpAudio,
                                             onOpenScreenLens = openScreenLens,
                                             screenLensActive = lensRuntime.floatingVisible,
+                                            pocketConfig = pocketConfig,
+                                            onOpenPocketTool = openPocketTool,
+                                            onOpenToolsTab = openToolsTab,
                                             onCollapseSidebar = { sidebarExpanded = false },
                                             modifier = Modifier
                                                 .width(268.dp)
@@ -651,6 +787,7 @@ fun YorozuyaApp(
                                         expandSidebarButton = expandSidebarButton,
                                         visionContent = visionContent,
                                         audioContent = audioContent,
+                                        toolsContent = toolsContent,
                                         settingsContent = settingsContent,
                                         detailContent = { rec -> detailContent(rec, false, expandSidebarButton) },
                                         onOpenVision = { navigateToSection(ActiveSection.VISION, false) },
@@ -705,6 +842,9 @@ fun YorozuyaApp(
                                         onQuickJumpAudio = quickJumpAudio,
                                         onOpenScreenLens = openScreenLens,
                                         screenLensActive = lensRuntime.floatingVisible,
+                                        pocketConfig = pocketConfig,
+                                        onOpenPocketTool = openPocketTool,
+                                        onOpenToolsTab = openToolsTab,
                                         onCollapseSidebar = { sidebarExpanded = false },
                                         modifier = Modifier
                                             .width(268.dp)
@@ -729,6 +869,7 @@ fun YorozuyaApp(
                                     expandSidebarButton = null,
                                     visionContent = visionContent,
                                     audioContent = audioContent,
+                                    toolsContent = toolsContent,
                                     settingsContent = settingsContent,
                                     detailContent = { rec -> detailContent(rec, true, null) },
                                     onOpenVision = { navigateToSection(ActiveSection.VISION, false) },
@@ -774,6 +915,7 @@ private fun YorozuyaBottomNavBar(
         Triple(ActiveSection.RECORDS, "记录", Pair(Icons.Rounded.Bookmarks, Icons.Outlined.Bookmarks)),
         Triple(ActiveSection.VISION, "拍照", Pair(Icons.Rounded.PhotoCamera, Icons.Outlined.PhotoCamera)),
         Triple(ActiveSection.AUDIO, if (isRecordingNow) "录音中" else "录音", Pair(Icons.Rounded.Mic, Icons.Outlined.MicNone)),
+        Triple(ActiveSection.TOOLS, "工具", Pair(Icons.Rounded.GridView, Icons.Outlined.GridView)),
         Triple(ActiveSection.SETTINGS, "设置", Pair(Icons.Rounded.Tune, Icons.Outlined.Tune)),
     )
 
@@ -782,7 +924,7 @@ private fun YorozuyaBottomNavBar(
             .fillMaxWidth()
             .height(58.dp)
             .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items.forEach { (section, label, icons) ->
@@ -863,6 +1005,7 @@ private fun YorozuyaSideNavRail(
         Triple(ActiveSection.RECORDS, "记录", Pair(Icons.Rounded.Bookmarks, Icons.Outlined.Bookmarks)),
         Triple(ActiveSection.VISION, "拍照", Pair(Icons.Rounded.PhotoCamera, Icons.Outlined.PhotoCamera)),
         Triple(ActiveSection.AUDIO, if (isRecordingNow) "录音中" else "录音", Pair(Icons.Rounded.Mic, Icons.Outlined.MicNone)),
+        Triple(ActiveSection.TOOLS, "工具", Pair(Icons.Rounded.GridView, Icons.Outlined.GridView)),
     )
 
     Column(
@@ -1010,9 +1153,13 @@ private fun CompactShellBody(
     onQuickJumpAudio: () -> Unit,
     onOpenScreenLens: () -> Unit,
     screenLensActive: Boolean,
+    pocketConfig: PocketToolsConfig,
+    onOpenPocketTool: (String) -> Unit,
+    onOpenToolsTab: () -> Unit,
     onCloseDetail: () -> Unit,
     visionContent: @Composable () -> Unit,
     audioContent: @Composable () -> Unit,
+    toolsContent: @Composable () -> Unit,
     settingsContent: @Composable () -> Unit,
     detailContent: @Composable (CaptureRecord) -> Unit,
 ) {
@@ -1045,6 +1192,7 @@ private fun CompactShellBody(
             section == ActiveSection.SETTINGS -> settingsContent()
             section == ActiveSection.VISION -> visionContent()
             section == ActiveSection.AUDIO -> audioContent()
+            section == ActiveSection.TOOLS -> toolsContent()
             isDetail && slotRecord != null -> {
                 Column(modifier = Modifier.fillMaxSize()) {
                     Row(
@@ -1096,6 +1244,9 @@ private fun CompactShellBody(
                     onQuickJumpAudio = onQuickJumpAudio,
                     onOpenScreenLens = onOpenScreenLens,
                     screenLensActive = screenLensActive,
+                    pocketConfig = pocketConfig,
+                    onOpenPocketTool = onOpenPocketTool,
+                    onOpenToolsTab = onOpenToolsTab,
                     onCollapseSidebar = null,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -1123,6 +1274,9 @@ private fun RecordListPane(
     onQuickJumpAudio: () -> Unit = {},
     onOpenScreenLens: () -> Unit = {},
     screenLensActive: Boolean = false,
+    pocketConfig: PocketToolsConfig = PocketToolsConfig(),
+    onOpenPocketTool: (String) -> Unit = {},
+    onOpenToolsTab: () -> Unit = {},
     onCollapseSidebar: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -1318,108 +1472,125 @@ private fun RecordListPane(
             placeholder = "搜索记录、重点或字幕...",
         )
 
-        // 重型便携工具显性外露入口：屏幕翻译（悬浮球取词与译屏）
-        val lensCardInteraction = remember { MutableInteractionSource() }
-        val lensBg by animateColorAsState(
-            targetValue = if (screenLensActive) extColors.brandWarm.copy(alpha = 0.14f) else extColors.inputSurface,
-            animationSpec = tween(160),
-            label = "lensQuickBg",
-        )
-        val lensBorder by animateColorAsState(
-            targetValue = if (screenLensActive) extColors.brandWarm.copy(alpha = 0.38f) else extColors.hairline,
-            animationSpec = tween(160),
-            label = "lensQuickBorder",
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .yorozuyaPressScale(lensCardInteraction, pressedScale = 0.97f)
-                .clip(RoundedCornerShape(10.dp))
-                .background(lensBg)
-                .border(1.dp, lensBorder, RoundedCornerShape(10.dp))
-                .clickable(
-                    interactionSource = lensCardInteraction,
-                    indication = null,
-                    onClick = onOpenScreenLens,
-                )
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
+        // 重型便携工具显性外露入口：屏幕翻译（可在工具管理中关闭）
+        if (pocketConfig.showScreenLensOnHome) {
+            val lensCardInteraction = remember { MutableInteractionSource() }
+            val lensBg by animateColorAsState(
+                targetValue = if (screenLensActive) extColors.brandWarm.copy(alpha = 0.14f) else extColors.inputSurface,
+                animationSpec = tween(160),
+                label = "lensQuickBg",
+            )
+            val lensBorder by animateColorAsState(
+                targetValue = if (screenLensActive) extColors.brandWarm.copy(alpha = 0.38f) else extColors.hairline,
+                animationSpec = tween(160),
+                label = "lensQuickBorder",
+            )
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .yorozuyaPressScale(lensCardInteraction, pressedScale = 0.97f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(lensBg)
+                    .border(1.dp, lensBorder, RoundedCornerShape(10.dp))
+                    .clickable(
+                        interactionSource = lensCardInteraction,
+                        indication = null,
+                        onClick = onOpenScreenLens,
+                    )
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.CenterFocusWeak,
-                    contentDescription = null,
-                    tint = extColors.brandWarm,
-                    modifier = Modifier.size(15.dp),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CenterFocusWeak,
+                        contentDescription = null,
+                        tint = extColors.brandWarm,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = "屏幕翻译",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                }
                 Text(
-                    text = "屏幕翻译",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    text = if (screenLensActive) "浮球已开启" else "悬浮球 · 圈选",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (screenLensActive) extColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
             }
-            Text(
-                text = if (screenLensActive) "浮球已开启" else "悬浮球 · 圈选",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (screenLensActive) extColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
         }
 
-        // 2×2 快捷工具网格（完全不截断，1:1 对齐 fold-v2-workspace .tools）
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val row1 = listOf(
-                Triple("实时同传", Icons.Outlined.MicNone) { onQuickJumpAudio() },
-                Triple("公文账单", Icons.Outlined.Description) { onQuickJumpVision("公文") },
-            )
-            val row2 = listOf(
-                Triple("医嘱药品", Icons.Outlined.MedicalServices) { onQuickJumpVision("医嘱") },
-                Triple("租房合同", Icons.Outlined.HomeWork) { onQuickJumpVision("租房") },
-            )
-            listOf(row1, row2).forEach { pair ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    pair.forEach { (label, icon, action) ->
-                        val toolInteraction = remember { MutableInteractionSource() }
+        // A+B 混搭可配置 2×2 便携快捷位（关闭总开关即完全隐藏；超过 4 项第 4 格收口为「全部工具」）
+        if (pocketConfig.showHomeShelf) {
+            val (pinnedItems, showMoreSlot) = remember(pocketConfig) { PocketToolRegistry.homeShelfItems(pocketConfig) }
+            val enabledTotalCount = remember(pocketConfig) { PocketToolRegistry.enabledDescriptorsInOrder(pocketConfig).size }
+            val shelfCells = buildList<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, Pair<Boolean, () -> Unit>>> {
+                pinnedItems.forEach { desc ->
+                    add(Triple(desc.shortTitle, pocketToolIcon(desc.iconKey), false to { onOpenPocketTool(desc.id) }))
+                }
+                if (showMoreSlot) {
+                    add(Triple("全部工具 · $enabledTotalCount", Icons.Outlined.GridView, true to onOpenToolsTab))
+                }
+            }
+            if (shelfCells.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    shelfCells.chunked(2).forEach { pair ->
                         Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .yorozuyaPressScale(toolInteraction, pressedScale = 0.96f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(extColors.inputSurface)
-                                .border(1.dp, extColors.hairline, RoundedCornerShape(10.dp))
-                                .clickable(
-                                    interactionSource = toolInteraction,
-                                    indication = null,
-                                    onClick = action,
-                                )
-                                .padding(horizontal = 9.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = extColors.brandWarm,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp),
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            pair.forEach { (label, icon, meta) ->
+                                val (isMore, action) = meta
+                                val toolInteraction = remember { MutableInteractionSource() }
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .yorozuyaPressScale(toolInteraction, pressedScale = 0.96f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isMore) extColors.brandWarm.copy(alpha = 0.13f) else extColors.inputSurface)
+                                        .border(
+                                            1.dp,
+                                            if (isMore) extColors.brandWarm.copy(alpha = 0.36f) else extColors.hairline,
+                                            RoundedCornerShape(10.dp),
+                                        )
+                                        .clickable(
+                                            interactionSource = toolInteraction,
+                                            indication = null,
+                                            onClick = action,
+                                        )
+                                        .padding(horizontal = 9.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = extColors.brandWarm,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontSize = 11.5.sp,
+                                            fontWeight = if (isMore) FontWeight.SemiBold else FontWeight.Medium,
+                                        ),
+                                        color = if (isMore) extColors.brandWarm else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -1865,6 +2036,7 @@ private fun RightWorkspaceContent(
     expandSidebarButton: (@Composable () -> Unit)?,
     visionContent: @Composable () -> Unit,
     audioContent: @Composable () -> Unit,
+    toolsContent: @Composable () -> Unit,
     settingsContent: @Composable () -> Unit,
     detailContent: @Composable (CaptureRecord) -> Unit,
     onOpenVision: () -> Unit,
@@ -1894,6 +2066,12 @@ private fun RightWorkspaceContent(
                     Box(modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { expandSidebarButton() }
                 }
                 Box(modifier = Modifier.weight(1f)) { audioContent() }
+            }
+            ActiveSection.TOOLS -> Column(modifier = Modifier.fillMaxSize()) {
+                if (expandSidebarButton != null) {
+                    Box(modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { expandSidebarButton() }
+                }
+                Box(modifier = Modifier.weight(1f)) { toolsContent() }
             }
             ActiveSection.RECORDS -> {
                 val slotRecord = findRecordById(recId) ?: selectedRecord
