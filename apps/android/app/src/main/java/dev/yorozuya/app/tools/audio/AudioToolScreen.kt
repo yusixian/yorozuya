@@ -5,7 +5,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -16,12 +19,14 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -69,7 +74,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -94,6 +101,7 @@ import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
 import dev.yorozuya.app.ui.components.YorozuyaSectionLabel
 import dev.yorozuya.app.ui.components.YorozuyaSwitch
 import dev.yorozuya.app.ui.components.YorozuyaTextField
+import dev.yorozuya.app.ui.components.yorozuyaPressScale
 
 @Composable
 fun AudioToolScreen(
@@ -741,6 +749,7 @@ fun AudioToolScreen(
             }
 
             YorozuyaSectionLabel(text = "结束后深度解读场景")
+            val presetHaptic = LocalHapticFeedback.current
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 audioPresets.chunked(2).forEach { pair ->
                     Row(
@@ -749,17 +758,41 @@ fun AudioToolScreen(
                     ) {
                         pair.forEach { preset ->
                             val active = selectedPresetId == preset.id
+                            val interaction = remember { MutableInteractionSource() }
+                            val cardBg by animateColorAsState(
+                                targetValue = if (active) MaterialTheme.colorScheme.primary else extColors.cardSurface,
+                                animationSpec = tween(150),
+                                label = "audioPresetBg",
+                            )
+                            val cardBorder by animateColorAsState(
+                                targetValue = if (active) MaterialTheme.colorScheme.primary else extColors.hairline,
+                                animationSpec = tween(150),
+                                label = "audioPresetBorder",
+                            )
+                            val titleColor by animateColorAsState(
+                                targetValue = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                animationSpec = tween(150),
+                                label = "audioPresetTitle",
+                            )
+                            val subColor by animateColorAsState(
+                                targetValue = if (active) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                animationSpec = tween(150),
+                                label = "audioPresetSub",
+                            )
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
+                                    .yorozuyaPressScale(interaction, pressedScale = 0.96f)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(if (active) MaterialTheme.colorScheme.primary else extColors.cardSurface)
-                                    .border(
-                                        1.dp,
-                                        if (active) MaterialTheme.colorScheme.primary else extColors.hairline,
-                                        RoundedCornerShape(12.dp),
-                                    )
-                                    .clickable { selectedPresetId = preset.id }
+                                    .background(cardBg)
+                                    .border(1.dp, cardBorder, RoundedCornerShape(12.dp))
+                                    .clickable(
+                                        interactionSource = interaction,
+                                        indication = null,
+                                    ) {
+                                        if (!active) presetHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        selectedPresetId = preset.id
+                                    }
                                     .padding(horizontal = 12.dp, vertical = 11.dp),
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
@@ -768,14 +801,14 @@ fun AudioToolScreen(
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                     ),
-                                    color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                    color = titleColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = preset.subtitle,
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                    color = if (active) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = subColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -801,23 +834,27 @@ fun AudioToolScreen(
                     viewportHeight,
                 )
                 VerticalDivider(color = extColors.hairline)
-                if (isActive || recState.subtitles.isNotEmpty()) {
-                    LiveSubtitleFeed(
-                        subtitles = recState.subtitles,
-                        partialTranscript = recState.partialTranscript,
-                        modelTitle = recState.activeAsrModelTitle ?: activeInstalledModel?.title,
-                        translateEnabled = recState.liveTranslateEnabled,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    )
-                } else {
-                    studioSetupPane(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        true,
-                    )
+                AnimatedContent(
+                    targetState = isActive || recState.subtitles.isNotEmpty(),
+                    transitionSpec = {
+                        fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(130))
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    label = "audioRightPaneTransition",
+                ) { showSubtitles ->
+                    if (showSubtitles) {
+                        LiveSubtitleFeed(
+                            subtitles = recState.subtitles,
+                            partialTranscript = recState.partialTranscript,
+                            modelTitle = recState.activeAsrModelTitle ?: activeInstalledModel?.title,
+                            translateEnabled = recState.liveTranslateEnabled,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        studioSetupPane(Modifier.fillMaxSize(), true)
+                    }
                 }
             }
         } else {

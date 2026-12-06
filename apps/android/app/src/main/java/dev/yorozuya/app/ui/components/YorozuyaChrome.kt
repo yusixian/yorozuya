@@ -1,6 +1,8 @@
 package dev.yorozuya.app.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -11,11 +13,17 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,13 +58,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -70,7 +86,31 @@ import androidx.compose.ui.window.DialogProperties
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 
 /**
- * 轻量圆角搜索框（对齐 fold-v2-workspace .search：36dp 高度，柔和暖炭底色 + 细发丝边框）。
+ * 克制的按压微缩修饰符（Scale on Press 0.96f，无弹跳阻尼弹簧，GPU 合成可中断）。
+ */
+@Composable
+fun Modifier.yorozuyaPressScale(
+    interactionSource: MutableInteractionSource,
+    pressedScale: Float = 0.96f,
+    enabled: Boolean = true,
+): Modifier {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "yorozuyaPressScale",
+    )
+    return this.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
+/**
+ * 轻量圆角搜索框（对齐 fold-v2-workspace .search：36dp 高度，柔和暖炭底色 + 聚焦暖琥珀细边高亮）。
  */
 @Composable
 fun YorozuyaSearchField(
@@ -82,6 +122,17 @@ fun YorozuyaSearchField(
     val extColors = LocalYorozuyaColors.current
     val textColor = MaterialTheme.colorScheme.onSurface
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    var focused by remember { mutableStateOf(false) }
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) extColors.brandWarm.copy(alpha = 0.52f) else extColors.hairline,
+        animationSpec = tween(160),
+        label = "searchBorder",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (focused) extColors.brandWarm else mutedColor.copy(alpha = 0.85f),
+        animationSpec = tween(160),
+        label = "searchIcon",
+    )
 
     Row(
         modifier = modifier
@@ -89,7 +140,7 @@ fun YorozuyaSearchField(
             .height(36.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(extColors.inputSurface)
-            .border(1.dp, extColors.hairline, RoundedCornerShape(10.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -97,7 +148,7 @@ fun YorozuyaSearchField(
         Icon(
             imageVector = Icons.Outlined.Search,
             contentDescription = null,
-            tint = mutedColor.copy(alpha = 0.85f),
+            tint = iconTint,
             modifier = Modifier.size(15.dp),
         )
         Box(
@@ -123,15 +174,27 @@ fun YorozuyaSearchField(
                     lineHeight = 17.sp,
                 ),
                 cursorBrush = SolidColor(extColors.brandWarm),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { focused = it.isFocused },
             )
         }
-        if (value.isNotEmpty()) {
+        AnimatedVisibility(
+            visible = value.isNotEmpty(),
+            enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.8f, animationSpec = tween(120)),
+            exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.8f, animationSpec = tween(100)),
+        ) {
+            val clearInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .size(22.dp)
+                    .yorozuyaPressScale(clearInteraction, pressedScale = 0.92f)
                     .clip(RoundedCornerShape(6.dp))
-                    .clickable { onValueChange("") },
+                    .clickable(
+                        interactionSource = clearInteraction,
+                        indication = null,
+                        onClick = { onValueChange("") },
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -161,6 +224,12 @@ fun YorozuyaTextField(
     val extColors = LocalYorozuyaColors.current
     val textColor = MaterialTheme.colorScheme.onSurface
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    var focused by remember { mutableStateOf(false) }
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) extColors.brandWarm.copy(alpha = 0.52f) else extColors.hairline,
+        animationSpec = tween(160),
+        label = "textFieldBorder",
+    )
 
     Box(
         modifier = modifier
@@ -168,7 +237,7 @@ fun YorozuyaTextField(
             .defaultMinSize(minHeight = minHeight)
             .clip(RoundedCornerShape(cornerRadius))
             .background(extColors.inputSurface)
-            .border(1.dp, extColors.hairline, RoundedCornerShape(cornerRadius))
+            .border(1.dp, borderColor, RoundedCornerShape(cornerRadius))
             .padding(horizontal = 13.dp, vertical = if (singleLine) 10.dp else 11.dp),
         contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
     ) {
@@ -191,13 +260,15 @@ fun YorozuyaTextField(
                 lineHeight = 19.sp,
             ),
             cursorBrush = SolidColor(extColors.brandWarm),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { focused = it.isFocused },
         )
     }
 }
 
 /**
- * 无边框胶囊标签栏（对齐 fold-v2-workspace .tabs：选中态 #26221E 胶囊，未选中纯文字无边框）。
+ * 无边框胶囊标签栏（对齐 fold-v2-workspace .tabs：选中态 #26221E 胶囊平滑过渡，未选中纯文字无边框）。
  */
 @Composable
 fun YorozuyaPillTabs(
@@ -207,6 +278,7 @@ fun YorozuyaPillTabs(
     modifier: Modifier = Modifier,
 ) {
     val extColors = LocalYorozuyaColors.current
+    val haptic = LocalHapticFeedback.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -216,17 +288,38 @@ fun YorozuyaPillTabs(
     ) {
         labels.forEachIndexed { idx, label ->
             val active = idx == selectedIndex
+            val interaction = remember { MutableInteractionSource() }
+            val bgColor by animateColorAsState(
+                targetValue = if (active) {
+                    if (extColors.isDark) Color(0xFF26221E) else Color(0xFFEAE1D4)
+                } else {
+                    Color.Transparent
+                },
+                animationSpec = tween(150),
+                label = "pillTabBg",
+            )
+            val txtColor by animateColorAsState(
+                targetValue = if (active) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                animationSpec = tween(150),
+                label = "pillTabTxt",
+            )
             Box(
                 modifier = Modifier
+                    .yorozuyaPressScale(interaction, pressedScale = 0.96f)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(
-                        if (active) {
-                            if (extColors.isDark) Color(0xFF26221E) else Color(0xFFEAE1D4)
-                        } else {
-                            Color.Transparent
+                    .background(bgColor)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = {
+                            if (!active) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(idx)
                         },
                     )
-                    .clickable { onSelect(idx) }
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -235,11 +328,7 @@ fun YorozuyaPillTabs(
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                     ),
-                    color = if (active) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    color = txtColor,
                     maxLines = 1,
                 )
             }
@@ -248,7 +337,7 @@ fun YorozuyaPillTabs(
 }
 
 /**
- * 内嵌分段选择器（1:1 对齐 fold-v2-settings .seg：深槽底 #13110F + 象牙白 #EFE9DE 选中滑块）。
+ * 内嵌滑动分段选择器（1:1 对齐 fold-v2-settings .seg：深槽底 #13110F + 象牙白 #EFE9DE 阻尼弹簧滑动指示块）。
  */
 @Composable
 fun YorozuyaSegmentedBar(
@@ -257,49 +346,91 @@ fun YorozuyaSegmentedBar(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (options.isEmpty()) return
     val extColors = LocalYorozuyaColors.current
-    Row(
+    val haptic = LocalHapticFeedback.current
+    val safeIndex = selectedIndex.coerceIn(0, options.lastIndex)
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(extColors.recessedSurface)
             .border(1.dp, extColors.hairline, RoundedCornerShape(10.dp))
             .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        options.forEachIndexed { index, label ->
-            val active = index == selectedIndex
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(
-                        if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    )
-                    .clickable { onSelect(index) }
-                    .padding(horizontal = 6.dp, vertical = 7.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                    ),
-                    color = if (active) {
+        val gap = 4.dp
+        val count = options.size
+        val slotWidth = ((maxWidth - gap * (count - 1)) / count).coerceAtLeast(1.dp)
+        val indicatorOffset by animateDpAsState(
+            targetValue = (slotWidth + gap) * safeIndex,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+            label = "segmentedIndicator",
+        )
+
+        // 严格同心圆角：外 10dp - 内边距 3dp = 7dp
+        Box(
+            modifier = Modifier
+                .offset(x = indicatorOffset)
+                .width(slotWidth)
+                .height(31.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(MaterialTheme.colorScheme.primary),
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(gap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            options.forEachIndexed { index, label ->
+                val active = index == safeIndex
+                val interaction = remember { MutableInteractionSource() }
+                val txtColor by animateColorAsState(
+                    targetValue = if (active) {
                         MaterialTheme.colorScheme.onPrimary
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    animationSpec = tween(150),
+                    label = "segmentedText",
                 )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(31.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            onClick = {
+                                if (!active) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelect(index)
+                            },
+                        )
+                        .padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        color = txtColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
 }
 
 /**
- * 极简圆角幽灵图标按钮（对齐 .icon-ghost：30dp 方圆角 + 4% 柔光底）。
+ * 极简圆角幽灵图标按钮（对齐 .icon-ghost：30dp 方圆角 + 4% 柔光底 + 按压微缩）。
  */
 @Composable
 fun YorozuyaGhostIconButton(
@@ -312,19 +443,32 @@ fun YorozuyaGhostIconButton(
     size: Dp = 32.dp,
 ) {
     val extColors = LocalYorozuyaColors.current
-    val resolvedTint = tint ?: if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant
+    val interaction = remember { MutableInteractionSource() }
+    val bgColor by animateColorAsState(
+        targetValue = when {
+            active -> extColors.brandWarm.copy(alpha = 0.18f)
+            extColors.isDark -> Color(0x0AF4EFE6)
+            else -> Color(0x0D1F1C19)
+        },
+        animationSpec = tween(150),
+        label = "ghostIconBg",
+    )
+    val resolvedTint by animateColorAsState(
+        targetValue = tint ?: if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(150),
+        label = "ghostIconTint",
+    )
     Box(
         modifier = modifier
             .size(size)
+            .yorozuyaPressScale(interaction, pressedScale = 0.94f)
             .clip(RoundedCornerShape(9.dp))
-            .background(
-                when {
-                    active -> extColors.brandWarm.copy(alpha = 0.18f)
-                    extColors.isDark -> Color(0x0AF4EFE6)
-                    else -> Color(0x0D1F1C19)
-                },
-            )
-            .clickable(onClick = onClick),
+            .background(bgColor)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -338,7 +482,7 @@ fun YorozuyaGhostIconButton(
 
 /**
  * 精致弹簧拨动开关（替代笨重刺眼的默认 Material 3 白色大开关）：
- * 42dp × 24dp，开启态焦糖琥珀柔光轨道 + 象牙圆珠，关闭态深炭凹槽 + 暖灰圆珠。
+ * 42dp × 24dp，开启态焦糖琥珀柔光轨道 + 象牙圆珠，按压微拉伸 + 轻触触感。
  */
 @Composable
 fun YorozuyaSwitch(
@@ -348,6 +492,10 @@ fun YorozuyaSwitch(
     enabled: Boolean = true,
 ) {
     val extColors = LocalYorozuyaColors.current
+    val haptic = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+
     val trackColor by animateColorAsState(
         targetValue = when {
             checked -> extColors.brandWarm
@@ -366,8 +514,16 @@ fun YorozuyaSwitch(
         animationSpec = tween(180),
         label = "switchThumb",
     )
+    val thumbWidth by animateDpAsState(
+        targetValue = if (pressed && enabled) 21.dp else 18.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "switchThumbWidth",
+    )
     val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 18.dp else 0.dp,
+        targetValue = if (checked) (36.dp - thumbWidth) else 0.dp,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium,
@@ -386,16 +542,25 @@ fun YorozuyaSwitch(
                 color = if (checked) Color.Transparent else extColors.hairline.copy(alpha = if (extColors.isDark) 0.16f else 1f),
                 shape = RoundedCornerShape(999.dp),
             )
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onCheckedChange(!checked)
+                },
+            )
             .padding(3.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
             modifier = Modifier
                 .offset(x = thumbOffset)
-                .size(18.dp)
-                .clip(CircleShape)
-                .background(thumbColor),
+                .width(thumbWidth)
+                .height(18.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (enabled) thumbColor else thumbColor.copy(alpha = 0.65f)),
         )
     }
 }
@@ -444,18 +609,33 @@ fun YorozuyaIvoryButton(
     contentColor: Color = MaterialTheme.colorScheme.onPrimary,
 ) {
     val extColors = LocalYorozuyaColors.current
+    val interaction = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(if (pill) 999.dp else 13.dp)
-    val effectiveContainer = if (enabled) containerColor else extColors.cardSurface
-    val effectiveContent = if (enabled) contentColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+    val effectiveContainer by animateColorAsState(
+        targetValue = if (enabled) containerColor else extColors.cardSurface,
+        animationSpec = tween(150),
+        label = "ivoryBtnBg",
+    )
+    val effectiveContent by animateColorAsState(
+        targetValue = if (enabled) contentColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+        animationSpec = tween(150),
+        label = "ivoryBtnFg",
+    )
     Row(
         modifier = modifier
             .height(height)
+            .yorozuyaPressScale(interaction, pressedScale = 0.96f, enabled = enabled)
             .clip(shape)
             .background(effectiveContainer)
             .then(
                 if (!enabled) Modifier.border(1.dp, extColors.hairline, shape) else Modifier,
             )
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick,
+            )
             .padding(horizontal = if (pill) 13.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -496,15 +676,26 @@ fun YorozuyaGhostButton(
     containerColor: Color = Color.Transparent,
 ) {
     val extColors = LocalYorozuyaColors.current
+    val interaction = remember { MutableInteractionSource() }
     val resolvedBorder = borderColor ?: extColors.hairline.copy(alpha = if (extColors.isDark) 0.14f else 1f)
-    val effectiveText = if (enabled) textColor else textColor.copy(alpha = 0.4f)
+    val effectiveText by animateColorAsState(
+        targetValue = if (enabled) textColor else textColor.copy(alpha = 0.4f),
+        animationSpec = tween(150),
+        label = "ghostBtnFg",
+    )
     Row(
         modifier = modifier
             .height(height)
+            .yorozuyaPressScale(interaction, pressedScale = 0.96f, enabled = enabled)
             .clip(RoundedCornerShape(cornerRadius))
             .background(containerColor)
             .border(1.dp, resolvedBorder, RoundedCornerShape(cornerRadius))
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick,
+            )
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -589,6 +780,18 @@ fun YorozuyaDialog(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val extColors = LocalYorozuyaColors.current
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val dialogAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(170, easing = FastOutSlowInEasing),
+        label = "dialogAlpha",
+    )
+    val dialogScale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.96f,
+        animationSpec = tween(170, easing = FastOutSlowInEasing),
+        label = "dialogScale",
+    )
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -602,7 +805,12 @@ fun YorozuyaDialog(
             Surface(
                 modifier = Modifier
                     .widthIn(max = maxWidth)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = dialogAlpha
+                        scaleX = dialogScale
+                        scaleY = dialogScale
+                    },
                 shape = RoundedCornerShape(18.dp),
                 color = extColors.cardSurface,
                 border = BorderStroke(1.dp, extColors.hairline.copy(alpha = if (extColors.isDark) 0.14f else 1f)),
@@ -687,6 +895,21 @@ fun YorozuyaLabeledField(
     val extColors = LocalYorozuyaColors.current
     val textColor = MaterialTheme.colorScheme.onSurface
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    var focused by remember { mutableStateOf(false) }
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) {
+            extColors.brandWarm.copy(alpha = 0.55f)
+        } else {
+            extColors.hairline.copy(alpha = if (extColors.isDark) 0.14f else 1f)
+        },
+        animationSpec = tween(160),
+        label = "labeledFieldBorder",
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (focused) extColors.brandWarm else mutedColor,
+        animationSpec = tween(160),
+        label = "labeledFieldLabel",
+    )
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -698,7 +921,7 @@ fun YorozuyaLabeledField(
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
             ),
-            color = mutedColor,
+            color = labelColor,
         )
         Box(
             modifier = Modifier
@@ -706,7 +929,7 @@ fun YorozuyaLabeledField(
                 .defaultMinSize(minHeight = minHeight)
                 .clip(RoundedCornerShape(11.dp))
                 .background(extColors.recessedSurface)
-                .border(1.dp, extColors.hairline.copy(alpha = if (extColors.isDark) 0.14f else 1f), RoundedCornerShape(11.dp))
+                .border(1.dp, borderColor, RoundedCornerShape(11.dp))
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
         ) {
@@ -730,14 +953,16 @@ fun YorozuyaLabeledField(
                     lineHeight = 19.sp,
                 ),
                 cursorBrush = SolidColor(extColors.brandWarm),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { focused = it.isFocused },
             )
         }
     }
 }
 
 /**
- * 轻量圆角单选胶囊（替代笨重 M3 FilterChip）。
+ * 轻量圆角单选胶囊（替代笨重 M3 FilterChip，带颜色缓动与按压微缩）。
  */
 @Composable
 fun YorozuyaChoiceChip(
@@ -747,18 +972,41 @@ fun YorozuyaChoiceChip(
     modifier: Modifier = Modifier,
 ) {
     val extColors = LocalYorozuyaColors.current
+    val haptic = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else extColors.recessedSurface,
+        animationSpec = tween(150),
+        label = "choiceChipBg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else extColors.hairline.copy(alpha = if (extColors.isDark) 0.14f else 1f),
+        animationSpec = tween(150),
+        label = "choiceChipBorder",
+    )
+    val txtColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(150),
+        label = "choiceChipTxt",
+    )
     Box(
         modifier = modifier
+            .yorozuyaPressScale(interaction, pressedScale = 0.96f)
             .clip(RoundedCornerShape(999.dp))
-            .background(
-                if (selected) MaterialTheme.colorScheme.primary else extColors.recessedSurface,
-            )
+            .background(bgColor)
             .border(
                 width = 1.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary else extColors.hairline.copy(alpha = if (extColors.isDark) 0.14f else 1f),
+                color = borderColor,
                 shape = RoundedCornerShape(999.dp),
             )
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = {
+                    if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+            )
             .padding(horizontal = 12.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -768,7 +1016,7 @@ fun YorozuyaChoiceChip(
                 fontSize = 11.5.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             ),
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = txtColor,
             maxLines = 1,
         )
     }

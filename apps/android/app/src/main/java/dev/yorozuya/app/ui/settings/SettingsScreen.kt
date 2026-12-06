@@ -2,12 +2,21 @@ package dev.yorozuya.app.ui.settings
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -67,8 +76,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -106,6 +117,7 @@ import dev.yorozuya.app.ui.components.YorozuyaDialog
 import dev.yorozuya.app.ui.components.YorozuyaDropdownMenu
 import dev.yorozuya.app.ui.components.YorozuyaMarkdown
 import dev.yorozuya.app.ui.components.YorozuyaProgressBar
+import dev.yorozuya.app.ui.components.yorozuyaPressScale
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaGhostIconButton
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
@@ -1244,18 +1256,40 @@ fun SettingsScreen(
                         modifier = Modifier.padding(start = 10.dp, bottom = 10.dp),
                     )
 
+                    val haptic = LocalHapticFeedback.current
                     SettingsCategory.entries.forEach { cat ->
                         val active = selectedCategory == cat
                         val badge = categoryBadge(cat)
                         val isWarmBadge = cat == SettingsCategory.SPEECH || cat == SettingsCategory.ABOUT
+                        val interaction = remember { MutableInteractionSource() }
+                        val rowBg by animateColorAsState(
+                            targetValue = if (active) extColors.brandWarm.copy(alpha = 0.14f) else Color.Transparent,
+                            animationSpec = tween(150),
+                            label = "settingsCatBg",
+                        )
+                        val iconTint by animateColorAsState(
+                            targetValue = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                            animationSpec = tween(150),
+                            label = "settingsCatIcon",
+                        )
+                        val textTint by animateColorAsState(
+                            targetValue = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            animationSpec = tween(150),
+                            label = "settingsCatText",
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .yorozuyaPressScale(interaction, pressedScale = 0.97f)
                                 .clip(RoundedCornerShape(11.dp))
-                                .background(
-                                    if (active) extColors.brandWarm.copy(alpha = 0.14f) else Color.Transparent,
-                                )
-                                .clickable { selectedCategory = cat }
+                                .background(rowBg)
+                                .clickable(
+                                    interactionSource = interaction,
+                                    indication = null,
+                                ) {
+                                    if (!active) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedCategory = cat
+                                }
                                 .padding(horizontal = 11.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
@@ -1268,7 +1302,7 @@ fun SettingsScreen(
                                 Icon(
                                     imageVector = cat.icon,
                                     contentDescription = null,
-                                    tint = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = iconTint,
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Text(
@@ -1277,7 +1311,7 @@ fun SettingsScreen(
                                         fontSize = 12.5.sp,
                                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                                     ),
-                                    color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = textTint,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -1331,10 +1365,22 @@ fun SettingsScreen(
 
                 VerticalDivider(color = extColors.hairline)
 
-                detailListContent(Modifier.weight(1f))
+                AnimatedContent(
+                    targetState = selectedCategory,
+                    transitionSpec = {
+                        (fadeIn(tween(170, easing = FastOutSlowInEasing)) +
+                            slideInVertically(tween(170, easing = FastOutSlowInEasing)) { 10 }) togetherWith
+                            fadeOut(tween(110))
+                    },
+                    modifier = Modifier.weight(1f),
+                    label = "settingsCategoryWide",
+                ) { _ ->
+                    detailListContent(Modifier.fillMaxSize())
+                }
             }
         } else {
             // 手机 / 外屏：无边框顶部胶囊分类栏 + 详情列表
+            val haptic = LocalHapticFeedback.current
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1351,13 +1397,34 @@ fun SettingsScreen(
                     SettingsCategory.entries.forEach { cat ->
                         val active = selectedCategory == cat
                         val badge = categoryBadge(cat)
+                        val interaction = remember { MutableInteractionSource() }
+                        val chipBg by animateColorAsState(
+                            targetValue = if (active) extColors.brandWarm.copy(alpha = 0.16f) else Color.Transparent,
+                            animationSpec = tween(150),
+                            label = "settingsNarrowChipBg",
+                        )
+                        val iconTint by animateColorAsState(
+                            targetValue = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                            animationSpec = tween(150),
+                            label = "settingsNarrowChipIcon",
+                        )
+                        val txtTint by animateColorAsState(
+                            targetValue = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            animationSpec = tween(150),
+                            label = "settingsNarrowChipTxt",
+                        )
                         Row(
                             modifier = Modifier
+                                .yorozuyaPressScale(interaction, pressedScale = 0.96f)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(
-                                    if (active) extColors.brandWarm.copy(alpha = 0.16f) else Color.Transparent,
-                                )
-                                .clickable { selectedCategory = cat }
+                                .background(chipBg)
+                                .clickable(
+                                    interactionSource = interaction,
+                                    indication = null,
+                                ) {
+                                    if (!active) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedCategory = cat
+                                }
                                 .padding(horizontal = 11.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1365,7 +1432,7 @@ fun SettingsScreen(
                             Icon(
                                 imageVector = cat.icon,
                                 contentDescription = null,
-                                tint = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = iconTint,
                                 modifier = Modifier.size(14.dp),
                             )
                             Text(
@@ -1373,20 +1440,31 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                                 ),
-                                color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = txtTint,
                             )
                             if (badge != null) {
                                 Text(
                                     text = badge,
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    color = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = iconTint,
                                 )
                             }
                         }
                     }
                 }
                 HorizontalDivider(color = extColors.hairline)
-                detailListContent(Modifier.weight(1f))
+                AnimatedContent(
+                    targetState = selectedCategory,
+                    transitionSpec = {
+                        (fadeIn(tween(160, easing = FastOutSlowInEasing)) +
+                            slideInVertically(tween(160, easing = FastOutSlowInEasing)) { 8 }) togetherWith
+                            fadeOut(tween(100))
+                    },
+                    modifier = Modifier.weight(1f),
+                    label = "settingsCategoryNarrow",
+                ) { _ ->
+                    detailListContent(Modifier.fillMaxSize())
+                }
             }
         }
     }

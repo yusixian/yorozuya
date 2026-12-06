@@ -1,17 +1,28 @@
 package dev.yorozuya.app.ui.detail
 
 import android.content.Intent
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +54,7 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -51,6 +63,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,9 +75,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,6 +108,8 @@ import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
 import dev.yorozuya.app.ui.components.YorozuyaLabeledField
 import dev.yorozuya.app.ui.components.YorozuyaMarkdown
 import dev.yorozuya.app.ui.components.YorozuyaTextField
+import dev.yorozuya.app.ui.components.yorozuyaPressScale
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -113,6 +131,7 @@ fun RecordDetailPane(
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val haptic = LocalHapticFeedback.current
     val spacing = LocalYorozuyaSpacing.current
     val extColors = LocalYorozuyaColors.current
     val scope = rememberCoroutineScope()
@@ -136,10 +155,24 @@ fun RecordDetailPane(
     var manualRenameOpen by remember { mutableStateOf(false) }
     var transcriptExpanded by remember(record.id) { mutableStateOf(false) }
     var copiedSticky by remember(record.id) { mutableStateOf(false) }
+    var copiedTranscript by remember(record.id) { mutableStateOf(false) }
     var isRenaming by remember { mutableStateOf(false) }
     var followUpInput by remember { mutableStateOf("") }
     var actionFeedback by remember { mutableStateOf<String?>(null) }
     var isRunning by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copiedSticky) {
+        if (copiedSticky) {
+            delay(1800)
+            copiedSticky = false
+        }
+    }
+    LaunchedEffect(copiedTranscript) {
+        if (copiedTranscript) {
+            delay(1800)
+            copiedTranscript = false
+        }
+    }
 
     val activePreset = presets.firstOrNull { it.id == (latestAnalysis?.promptPresetId ?: record.promptPresetId) }
         ?: presets.firstOrNull()
@@ -422,7 +455,32 @@ fun RecordDetailPane(
                     }
                     else -> {
                         if (latestAnalysis.status == AnalysisStatus.STREAMING) {
-                            Text("● 生成中...", style = MaterialTheme.typography.labelMedium, color = extColors.brandWarm)
+                            val pulse = rememberInfiniteTransition(label = "streamPulse")
+                            val dotAlpha by pulse.animateFloat(
+                                initialValue = 0.28f,
+                                targetValue = 1f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(780),
+                                    repeatMode = RepeatMode.Reverse,
+                                ),
+                                label = "streamDotAlpha",
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(extColors.brandWarm.copy(alpha = dotAlpha)),
+                                )
+                                Text(
+                                    text = "小海獭正在深度解读...",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = extColors.brandWarm,
+                                )
+                            }
                         }
                         val split = remember(latestAnalysis.markdown) {
                             RecordSummaryExtractor.splitCoreSummary(latestAnalysis.markdown)
@@ -472,27 +530,47 @@ fun RecordDetailPane(
                                                 color = extColors.brandWarm,
                                             )
                                         }
+                                        val copyInteraction = remember { MutableInteractionSource() }
+                                        val copyTint by animateColorAsState(
+                                            targetValue = if (copiedSticky) extColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            animationSpec = tween(160),
+                                            label = "copyStickyTint",
+                                        )
                                         Row(
                                             modifier = Modifier
+                                                .yorozuyaPressScale(copyInteraction, pressedScale = 0.94f)
                                                 .clip(RoundedCornerShape(6.dp))
-                                                .clickable {
+                                                .clickable(
+                                                    interactionSource = copyInteraction,
+                                                    indication = null,
+                                                ) {
                                                     clipboard.setText(AnnotatedString(split.coreBody))
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     copiedSticky = true
                                                 }
                                                 .padding(horizontal = 6.dp, vertical = 3.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.ContentCopy,
-                                                contentDescription = "复制核心结论",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(13.dp),
-                                            )
+                                            AnimatedContent(
+                                                targetState = copiedSticky,
+                                                transitionSpec = {
+                                                    (fadeIn(tween(140)) + scaleIn(initialScale = 0.72f, animationSpec = tween(140))) togetherWith
+                                                        (fadeOut(tween(100)) + scaleOut(targetScale = 0.72f, animationSpec = tween(100)))
+                                                },
+                                                label = "copyStickyIcon",
+                                            ) { copied ->
+                                                Icon(
+                                                    imageVector = if (copied) Icons.Rounded.Check else Icons.Outlined.ContentCopy,
+                                                    contentDescription = "复制核心结论",
+                                                    tint = copyTint,
+                                                    modifier = Modifier.size(13.dp),
+                                                )
+                                            }
                                             Text(
                                                 text = if (copiedSticky) "已复制" else "复制",
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                                color = if (copiedSticky) extColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = copyTint,
                                             )
                                         }
                                     }
@@ -533,10 +611,16 @@ fun RecordDetailPane(
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                val arrowRotation by animateFloatAsState(
+                                    targetValue = if (transcriptExpanded) 180f else 0f,
+                                    animationSpec = tween(180),
+                                    label = "transcriptArrowRotation",
+                                )
                                 Icon(
-                                    imageVector = if (transcriptExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                    imageVector = Icons.Outlined.ExpandMore,
                                     contentDescription = if (transcriptExpanded) "收起逐字稿" else "展开逐字稿",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.graphicsLayer { rotationZ = arrowRotation },
                                 )
                             }
                             AnimatedVisibility(
@@ -560,24 +644,38 @@ fun RecordDetailPane(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.End,
                                     ) {
+                                        val copyTrInteraction = remember { MutableInteractionSource() }
+                                        val copyTrTint by animateColorAsState(
+                                            targetValue = if (copiedTranscript) extColors.success else extColors.brandWarm,
+                                            animationSpec = tween(150),
+                                            label = "copyTranscriptTint",
+                                        )
                                         Row(
                                             modifier = Modifier
+                                                .yorozuyaPressScale(copyTrInteraction, pressedScale = 0.94f)
                                                 .clip(RoundedCornerShape(6.dp))
-                                                .clickable { clipboard.setText(AnnotatedString(fullTranscript)) }
+                                                .clickable(
+                                                    interactionSource = copyTrInteraction,
+                                                    indication = null,
+                                                ) {
+                                                    clipboard.setText(AnnotatedString(fullTranscript))
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    copiedTranscript = true
+                                                }
                                                 .padding(horizontal = 6.dp, vertical = 3.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
                                             Icon(
-                                                Icons.Outlined.ContentCopy,
+                                                imageVector = if (copiedTranscript) Icons.Rounded.Check else Icons.Outlined.ContentCopy,
                                                 contentDescription = null,
-                                                tint = extColors.brandWarm,
+                                                tint = copyTrTint,
                                                 modifier = Modifier.size(13.dp),
                                             )
                                             Text(
-                                                text = "复制逐字稿",
+                                                text = if (copiedTranscript) "已复制" else "复制逐字稿",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = extColors.brandWarm,
+                                                color = copyTrTint,
                                             )
                                         }
                                     }
@@ -645,18 +743,33 @@ fun RecordDetailPane(
                         modifier = Modifier.weight(1f),
                     )
                     val canSend = !isRunning && followUpInput.isNotBlank()
+                    val sendInteraction = remember { MutableInteractionSource() }
+                    val sendBg by animateColorAsState(
+                        targetValue = if (canSend) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                        },
+                        animationSpec = tween(150),
+                        label = "sendBtnBg",
+                    )
+                    val sendTint by animateColorAsState(
+                        targetValue = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = tween(150),
+                        label = "sendBtnTint",
+                    )
                     Box(
                         modifier = Modifier
                             .size(36.dp)
+                            .yorozuyaPressScale(sendInteraction, pressedScale = 0.92f, enabled = canSend)
                             .clip(CircleShape)
-                            .background(
-                                if (canSend) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-                                },
-                            )
-                            .clickable(enabled = canSend) {
+                            .background(sendBg)
+                            .clickable(
+                                interactionSource = sendInteraction,
+                                indication = null,
+                                enabled = canSend,
+                            ) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 val q = followUpInput.trim()
                                 followUpInput = ""
                                 scope.launch {
@@ -671,7 +784,7 @@ fun RecordDetailPane(
                         Icon(
                             imageVector = Icons.Outlined.ArrowUpward,
                             contentDescription = "发送追问",
-                            tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = sendTint,
                             modifier = Modifier.size(18.dp),
                         )
                     }

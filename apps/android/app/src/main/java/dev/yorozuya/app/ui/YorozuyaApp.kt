@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
@@ -11,6 +12,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -20,6 +25,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -128,6 +134,7 @@ import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
 import dev.yorozuya.app.ui.components.YorozuyaLabeledField
 import dev.yorozuya.app.ui.components.YorozuyaPillTabs
 import dev.yorozuya.app.ui.components.YorozuyaSearchField
+import dev.yorozuya.app.ui.components.yorozuyaPressScale
 import dev.yorozuya.app.ui.detail.RecordDetailPane
 import dev.yorozuya.app.ui.settings.SettingsScreen
 import kotlinx.coroutines.launch
@@ -483,13 +490,7 @@ fun YorozuyaApp(
                     showScreenLensHub = true
                 }
 
-                if (showScreenLensHub) {
-                    ScreenLensHubScreen(
-                        container = container,
-                        onBack = { showScreenLensHub = false },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else when (layoutMode) {
+                when (layoutMode) {
                     FoldableLayoutMode.COMPACT -> {
                         Column(modifier = Modifier.fillMaxSize()) {
                             Box(modifier = Modifier.weight(1f)) {
@@ -539,8 +540,10 @@ fun YorozuyaApp(
                             Row(modifier = Modifier.weight(1f)) {
                                 AnimatedVisibility(
                                     visible = showRecordSidebar,
-                                    enter = expandHorizontally(animationSpec = tween(180)),
-                                    exit = shrinkHorizontally(animationSpec = tween(160)),
+                                    enter = expandHorizontally(animationSpec = tween(200, easing = FastOutSlowInEasing)) +
+                                        fadeIn(animationSpec = tween(170)),
+                                    exit = shrinkHorizontally(animationSpec = tween(170, easing = FastOutSlowInEasing)) +
+                                        fadeOut(animationSpec = tween(120)),
                                 ) {
                                     Row(modifier = Modifier.fillMaxHeight()) {
                                         RecordListPane(
@@ -626,8 +629,10 @@ fun YorozuyaApp(
 
                             AnimatedVisibility(
                                 visible = showRecordSidebar,
-                                enter = expandHorizontally(animationSpec = tween(180)),
-                                exit = shrinkHorizontally(animationSpec = tween(160)),
+                                enter = expandHorizontally(animationSpec = tween(200, easing = FastOutSlowInEasing)) +
+                                    fadeIn(animationSpec = tween(170)),
+                                exit = shrinkHorizontally(animationSpec = tween(170, easing = FastOutSlowInEasing)) +
+                                    fadeOut(animationSpec = tween(120)),
                             ) {
                                 Row(modifier = Modifier.fillMaxHeight()) {
                                     RecordListPane(
@@ -680,6 +685,22 @@ fun YorozuyaApp(
                         }
                     }
                 }
+
+                AnimatedVisibility(
+                    visible = showScreenLensHub,
+                    enter = fadeIn(tween(180)) +
+                        slideInVertically(tween(200, easing = FastOutSlowInEasing)) { it / 18 },
+                    exit = fadeOut(tween(140)) +
+                        slideOutVertically(tween(150, easing = FastOutSlowInEasing)) { it / 24 },
+                ) {
+                    ScreenLensHubScreen(
+                        container = container,
+                        onBack = { showScreenLensHub = false },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background),
+                    )
+                }
             }
         }
     }
@@ -692,6 +713,7 @@ private fun YorozuyaBottomNavBar(
     onSelect: (ActiveSection) -> Unit,
 ) {
     val extColors = LocalYorozuyaColors.current
+    val haptic = LocalHapticFeedback.current
     val items = listOf(
         Triple(ActiveSection.RECORDS, "记录", Pair(Icons.Rounded.Bookmarks, Icons.Outlined.Bookmarks)),
         Triple(ActiveSection.VISION, "拍照", Pair(Icons.Rounded.PhotoCamera, Icons.Outlined.PhotoCamera)),
@@ -711,30 +733,41 @@ private fun YorozuyaBottomNavBar(
             val selected = activeSection == section
             val isLiveAudioTab = section == ActiveSection.AUDIO && isRecordingNow
             val activeTint = if (isLiveAudioTab) extColors.recording else extColors.brandWarm
-            val pillBg = if (isLiveAudioTab) {
-                extColors.recording.copy(alpha = 0.16f)
+            val targetPillBg = if (selected) {
+                if (isLiveAudioTab) extColors.recording.copy(alpha = 0.16f) else extColors.brandWarm.copy(alpha = 0.16f)
             } else {
-                extColors.brandWarm.copy(alpha = 0.16f)
+                Color.Transparent
             }
-            val contentTint = when {
+            val targetTint = when {
                 selected -> activeTint
                 isLiveAudioTab -> extColors.recording
                 else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
             }
+            val pillBg by animateColorAsState(targetValue = targetPillBg, animationSpec = tween(160), label = "bottomNavBg")
+            val contentTint by animateColorAsState(targetValue = targetTint, animationSpec = tween(160), label = "bottomNavTint")
+            val interaction = remember { MutableInteractionSource() }
 
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
+                    .yorozuyaPressScale(interaction, pressedScale = 0.95f)
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable { onSelect(section) },
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = {
+                            if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(section)
+                        },
+                    ),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(if (selected) pillBg else Color.Transparent)
+                        .background(pillBg)
                         .padding(horizontal = 16.dp, vertical = 3.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -827,18 +860,34 @@ private fun SideNavItem(
     onClick: () -> Unit,
 ) {
     val extColors = LocalYorozuyaColors.current
+    val haptic = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
     val activeTint = if (highlightRecording) extColors.recording else extColors.brandWarm
-    val pillBg = if (highlightRecording) extColors.recording.copy(alpha = 0.16f) else extColors.brandWarm.copy(alpha = 0.16f)
-    val contentTint = when {
+    val targetPillBg = if (selected) {
+        if (highlightRecording) extColors.recording.copy(alpha = 0.16f) else extColors.brandWarm.copy(alpha = 0.16f)
+    } else {
+        Color.Transparent
+    }
+    val targetTint = when {
         selected -> activeTint
         highlightRecording -> extColors.recording
         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
     }
+    val pillBg by animateColorAsState(targetValue = targetPillBg, animationSpec = tween(160), label = "sideNavBg")
+    val contentTint by animateColorAsState(targetValue = targetTint, animationSpec = tween(160), label = "sideNavTint")
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .yorozuyaPressScale(interaction, pressedScale = 0.95f)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = {
+                    if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+            )
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -846,7 +895,7 @@ private fun SideNavItem(
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(999.dp))
-                .background(if (selected) pillBg else Color.Transparent)
+                .background(pillBg)
                 .padding(horizontal = 13.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -911,48 +960,77 @@ private fun CompactShellBody(
     settingsContent: @Composable () -> Unit,
     detailContent: @Composable (CaptureRecord) -> Unit,
 ) {
-    when {
-        activeSection == ActiveSection.SETTINGS -> settingsContent()
-        activeSection == ActiveSection.VISION -> visionContent()
-        activeSection == ActiveSection.AUDIO -> audioContent()
-        selectedRecord != null -> {
-            Column(modifier = Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onCloseDetail, modifier = Modifier.defaultMinSize(48.dp, 48.dp)) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
-                    }
-                    Text("返回列表", style = MaterialTheme.typography.titleSmall)
+    val navKey = Triple(
+        activeSection,
+        activeSection == ActiveSection.RECORDS && selectedRecord != null,
+        selectedRecord?.id,
+    )
+    AnimatedContent(
+        targetState = navKey,
+        transitionSpec = {
+            val enteringDetail = initialState.first == ActiveSection.RECORDS && !initialState.second &&
+                targetState.first == ActiveSection.RECORDS && targetState.second
+            val leavingDetail = initialState.first == ActiveSection.RECORDS && initialState.second &&
+                targetState.first == ActiveSection.RECORDS && !targetState.second
+            when {
+                enteringDetail -> {
+                    (slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 12 } + fadeIn(tween(180))) togetherWith
+                        (slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { -it / 16 } + fadeOut(tween(130)))
                 }
-                Box(modifier = Modifier.weight(1f)) { detailContent(selectedRecord) }
+                leavingDetail -> {
+                    (slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 12 } + fadeIn(tween(180))) togetherWith
+                        (slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { it / 16 } + fadeOut(tween(130)))
+                }
+                else -> {
+                    fadeIn(tween(150)) togetherWith fadeOut(tween(110))
+                }
             }
-        }
-        else -> {
-            RecordListPane(
-                records = records,
-                allRecords = allRecords,
-                selectedRecordId = null,
-                searchQuery = searchQuery,
-                recordFilter = recordFilter,
-                providerCount = providerCount,
-                onSearchChange = onSearchChange,
-                onFilterChange = onFilterChange,
-                onSelectRecord = onSelectRecord,
-                onBatchDeleteRecords = onBatchDeleteRecords,
-                onAutoRenameRecord = onAutoRenameRecord,
-                onManualRenameRecord = onManualRenameRecord,
-                onQuickJumpVision = onQuickJumpVision,
-                onQuickJumpAudio = onQuickJumpAudio,
-                onOpenScreenLens = onOpenScreenLens,
-                screenLensActive = screenLensActive,
-                onCollapseSidebar = null,
-                modifier = Modifier.fillMaxSize(),
-            )
+        },
+        label = "compactShellTransition",
+    ) { (section, isDetail, _) ->
+        when {
+            section == ActiveSection.SETTINGS -> settingsContent()
+            section == ActiveSection.VISION -> visionContent()
+            section == ActiveSection.AUDIO -> audioContent()
+            isDetail && selectedRecord != null -> {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = onCloseDetail, modifier = Modifier.defaultMinSize(48.dp, 48.dp)) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
+                        }
+                        Text("返回列表", style = MaterialTheme.typography.titleSmall)
+                    }
+                    Box(modifier = Modifier.weight(1f)) { detailContent(selectedRecord) }
+                }
+            }
+            else -> {
+                RecordListPane(
+                    records = records,
+                    allRecords = allRecords,
+                    selectedRecordId = null,
+                    searchQuery = searchQuery,
+                    recordFilter = recordFilter,
+                    providerCount = providerCount,
+                    onSearchChange = onSearchChange,
+                    onFilterChange = onFilterChange,
+                    onSelectRecord = onSelectRecord,
+                    onBatchDeleteRecords = onBatchDeleteRecords,
+                    onAutoRenameRecord = onAutoRenameRecord,
+                    onManualRenameRecord = onManualRenameRecord,
+                    onQuickJumpVision = onQuickJumpVision,
+                    onQuickJumpAudio = onQuickJumpAudio,
+                    onOpenScreenLens = onOpenScreenLens,
+                    screenLensActive = screenLensActive,
+                    onCollapseSidebar = null,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
 }
@@ -1164,19 +1242,29 @@ private fun RecordListPane(
         )
 
         // 重型便携工具显性外露入口：屏幕翻译（悬浮球取词与译屏）
+        val lensCardInteraction = remember { MutableInteractionSource() }
+        val lensBg by animateColorAsState(
+            targetValue = if (screenLensActive) extColors.brandWarm.copy(alpha = 0.14f) else extColors.inputSurface,
+            animationSpec = tween(160),
+            label = "lensQuickBg",
+        )
+        val lensBorder by animateColorAsState(
+            targetValue = if (screenLensActive) extColors.brandWarm.copy(alpha = 0.38f) else extColors.hairline,
+            animationSpec = tween(160),
+            label = "lensQuickBorder",
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .yorozuyaPressScale(lensCardInteraction, pressedScale = 0.97f)
                 .clip(RoundedCornerShape(10.dp))
-                .background(
-                    if (screenLensActive) extColors.brandWarm.copy(alpha = 0.14f) else extColors.inputSurface,
+                .background(lensBg)
+                .border(1.dp, lensBorder, RoundedCornerShape(10.dp))
+                .clickable(
+                    interactionSource = lensCardInteraction,
+                    indication = null,
+                    onClick = onOpenScreenLens,
                 )
-                .border(
-                    1.dp,
-                    if (screenLensActive) extColors.brandWarm.copy(alpha = 0.38f) else extColors.hairline,
-                    RoundedCornerShape(10.dp),
-                )
-                .clickable(onClick = onOpenScreenLens)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1225,13 +1313,19 @@ private fun RecordListPane(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     pair.forEach { (label, icon, action) ->
+                        val toolInteraction = remember { MutableInteractionSource() }
                         Row(
                             modifier = Modifier
                                 .weight(1f)
+                                .yorozuyaPressScale(toolInteraction, pressedScale = 0.96f)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(extColors.inputSurface)
                                 .border(1.dp, extColors.hairline, RoundedCornerShape(10.dp))
-                                .clickable(onClick = action)
+                                .clickable(
+                                    interactionSource = toolInteraction,
+                                    indication = null,
+                                    onClick = action,
+                                )
                                 .padding(horizontal = 9.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1684,7 +1778,9 @@ private fun RightWorkspaceContent(
     AnimatedContent(
         targetState = contentKey,
         transitionSpec = {
-            fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(130))
+            (fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing)) +
+                slideInVertically(animationSpec = tween(180, easing = FastOutSlowInEasing)) { 10 }) togetherWith
+                fadeOut(animationSpec = tween(120))
         },
         label = "workspaceContentTransition",
     ) { (section, _) ->
