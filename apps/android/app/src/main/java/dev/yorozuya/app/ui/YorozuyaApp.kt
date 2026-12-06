@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
@@ -12,11 +13,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -26,6 +24,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -94,6 +93,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -134,8 +134,10 @@ import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaGhostIconButton
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
 import dev.yorozuya.app.ui.components.YorozuyaLabeledField
+import dev.yorozuya.app.ui.components.YorozuyaMotion
 import dev.yorozuya.app.ui.components.YorozuyaPillTabs
 import dev.yorozuya.app.ui.components.YorozuyaSearchField
+import dev.yorozuya.app.ui.components.yorozuyaClickable
 import dev.yorozuya.app.ui.components.yorozuyaPressScale
 import dev.yorozuya.app.ui.detail.RecordDetailPane
 import dev.yorozuya.app.ui.settings.SettingsScreen
@@ -251,9 +253,14 @@ fun YorozuyaApp(
         uiDensity = prefs.density,
         fontScaleMultiplier = prefs.fontScale,
     ) {
+        val animatedRootBg by animateColorAsState(
+            targetValue = MaterialTheme.colorScheme.background,
+            animationSpec = tween(220),
+            label = "rootThemeBg",
+        )
         Surface(
             modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background,
+            color = animatedRootBg,
         ) {
             val topSafeInset = rememberEffectiveTopSafeInset()
             BoxWithConstraints(
@@ -978,17 +985,9 @@ private fun CompactShellBody(
             val leavingDetail = initialState.first == ActiveSection.RECORDS && initialState.second &&
                 targetState.first == ActiveSection.RECORDS && !targetState.second
             when {
-                enteringDetail -> {
-                    (slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 12 } + fadeIn(tween(180))) togetherWith
-                        (slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { -it / 16 } + fadeOut(tween(130)))
-                }
-                leavingDetail -> {
-                    (slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 12 } + fadeIn(tween(180))) togetherWith
-                        (slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { it / 16 } + fadeOut(tween(130)))
-                }
-                else -> {
-                    fadeIn(tween(150)) togetherWith fadeOut(tween(110))
-                }
+                enteringDetail -> YorozuyaMotion.drillTransition(forward = true)
+                leavingDetail -> YorozuyaMotion.drillTransition(forward = false)
+                else -> YorozuyaMotion.pageTransition()
             }
         },
         label = "compactShellTransition",
@@ -1002,14 +1001,30 @@ private fun CompactShellBody(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .padding(horizontal = 4.dp),
+                            .defaultMinSize(minHeight = 46.dp)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconButton(onClick = onCloseDetail, modifier = Modifier.defaultMinSize(48.dp, 48.dp)) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .yorozuyaClickable(pressedScale = 0.96f, haptic = true, onClick = onCloseDetail)
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = "返回",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = "返回列表",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
                         }
-                        Text("返回列表", style = MaterialTheme.typography.titleSmall)
                     }
                     Box(modifier = Modifier.weight(1f)) { detailContent(selectedRecord) }
                 }
@@ -1192,7 +1207,7 @@ private fun RecordListPane(
                         color = extColors.brandWarm,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .clickable {
+                            .yorozuyaClickable(pressedScale = 0.94f, haptic = true) {
                                 selectedIds = if (allSelected) emptySet() else records.map { it.id }.toSet()
                             }
                             .padding(horizontal = 6.dp, vertical = 3.dp),
@@ -1205,7 +1220,9 @@ private fun RecordListPane(
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .clickable(enabled = canDel) { confirmBatchDelete = true }
+                                .yorozuyaClickable(enabled = canDel, pressedScale = 0.94f, haptic = true) {
+                                    confirmBatchDelete = true
+                                }
                                 .padding(horizontal = 6.dp, vertical = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -1228,7 +1245,7 @@ private fun RecordListPane(
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .clickable {
+                                .yorozuyaClickable(pressedScale = 0.94f, haptic = true) {
                                     selectionMode = false
                                     selectedIds = emptySet()
                                 }
@@ -1482,9 +1499,18 @@ private fun RecordListPane(
                             }
                         },
                     ) {
+                        val rowInteraction = remember { MutableInteractionSource() }
+                        val rowPressed by rowInteraction.collectIsPressedAsState()
+                        val pressOverlayAlpha by animateFloatAsState(
+                            targetValue = if (rowPressed) 0.08f else 0f,
+                            animationSpec = tween(if (rowPressed) 70 else 140),
+                            label = "recordRowPressOverlay",
+                        )
+                        val pressOverlayColor = if (extColors.isDark) Color(0xFFF4EFE6) else Color(0xFF1F1C19)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .yorozuyaPressScale(rowInteraction, pressedScale = 0.985f)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(rowBg)
                                 .then(
@@ -1494,8 +1520,17 @@ private fun RecordListPane(
                                         Modifier
                                     },
                                 )
+                                .drawWithContent {
+                                    drawContent()
+                                    if (pressOverlayAlpha > 0.002f) {
+                                        drawRect(pressOverlayColor.copy(alpha = pressOverlayAlpha))
+                                    }
+                                }
                                 .combinedClickable(
+                                    interactionSource = rowInteraction,
+                                    indication = null,
                                     onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         if (selectionMode) {
                                             selectedIds = if (isChecked) selectedIds - rec.id else selectedIds + rec.id
                                         } else {
@@ -1782,11 +1817,7 @@ private fun RightWorkspaceContent(
     val contentKey = Pair(activeSection, if (activeSection == ActiveSection.RECORDS) selectedRecord?.id else null)
     AnimatedContent(
         targetState = contentKey,
-        transitionSpec = {
-            (fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing)) +
-                slideInVertically(animationSpec = tween(180, easing = FastOutSlowInEasing)) { 10 }) togetherWith
-                fadeOut(animationSpec = tween(120))
-        },
+        transitionSpec = { YorozuyaMotion.pageTransition() },
         label = "workspaceContentTransition",
     ) { (section, _) ->
         when (section) {

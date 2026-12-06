@@ -1,6 +1,9 @@
 package dev.yorozuya.app.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -13,10 +16,17 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -66,6 +76,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -86,7 +97,40 @@ import androidx.compose.ui.window.DialogProperties
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 
 /**
- * 克制的按压微缩修饰符（Scale on Press 0.96f，无弹跳阻尼弹簧，GPU 合成可中断）。
+ * 全应用统一动效规范（克制、零弹跳、可中断、节奏一致）。
+ */
+object YorozuyaMotion {
+    /** 同级页面 / 分类 / 工作区切换：180ms 淡入 + 轻微上浮 */
+    fun pageTransition(): ContentTransform =
+        (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+            slideInVertically(tween(180, easing = FastOutSlowInEasing)) { 10 }) togetherWith
+            fadeOut(tween(115))
+
+    /** 容器内部面板 / 状态 / 预览图切换：170ms 纯净交叉淡入淡出 */
+    fun panelCrossfade(): ContentTransform =
+        fadeIn(tween(170, easing = FastOutSlowInEasing)) togetherWith
+            fadeOut(tween(110))
+
+    /** 层级钻取（列表 ↔ 详情）：方向一致的轻微横向滑入淡出 */
+    fun drillTransition(forward: Boolean): ContentTransform = if (forward) {
+        (slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 12 } + fadeIn(tween(180))) togetherWith
+            (slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { -it / 16 } + fadeOut(tween(120)))
+    } else {
+        (slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 12 } + fadeIn(tween(180))) togetherWith
+            (slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { it / 16 } + fadeOut(tween(120)))
+    }
+
+    /** 抽屉 / 详情说明 / 提示卡纵向展开 */
+    val drawerEnter: EnterTransition =
+        expandVertically(tween(180, easing = FastOutSlowInEasing)) + fadeIn(tween(160))
+
+    /** 抽屉 / 详情说明 / 提示卡纵向收起 */
+    val drawerExit: ExitTransition =
+        shrinkVertically(tween(150, easing = FastOutSlowInEasing)) + fadeOut(tween(110))
+}
+
+/**
+ * 克制的按压微缩修饰符（Scale on Press，无弹跳阻尼弹簧，GPU 合成可中断）。
  */
 @Composable
 fun Modifier.yorozuyaPressScale(
@@ -107,6 +151,63 @@ fun Modifier.yorozuyaPressScale(
         scaleX = scale
         scaleY = scale
     }
+}
+
+/**
+ * 全应用统一静奢点击修饰符：
+ * 按下时同步呈现阻尼微缩 + 柔和暖光按压覆层，支持可选轻触触感；建议放在 `.clip(...)` 之后调用。
+ */
+@Composable
+fun Modifier.yorozuyaClickable(
+    enabled: Boolean = true,
+    pressedScale: Float = 0.97f,
+    haptic: Boolean = false,
+    darkPressOverlay: Boolean = false,
+    onClick: () -> Unit,
+): Modifier {
+    val extColors = LocalYorozuyaColors.current
+    val hapticFeedback = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "clickScale",
+    )
+    val overlayAlpha by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.09f else 0f,
+        animationSpec = tween(durationMillis = if (pressed) 70 else 140),
+        label = "clickOverlay",
+    )
+    val overlayColor = when {
+        darkPressOverlay -> Color(0xFF1A1612)
+        extColors.isDark -> Color(0xFFF4EFE6)
+        else -> Color(0xFF1F1C19)
+    }
+
+    return this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .drawWithContent {
+            drawContent()
+            if (overlayAlpha > 0.002f) {
+                drawRect(color = overlayColor.copy(alpha = overlayAlpha))
+            }
+        }
+        .clickable(
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled,
+            onClick = {
+                if (haptic) hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
+        )
 }
 
 /**
@@ -443,7 +544,6 @@ fun YorozuyaGhostIconButton(
     size: Dp = 32.dp,
 ) {
     val extColors = LocalYorozuyaColors.current
-    val interaction = remember { MutableInteractionSource() }
     val bgColor by animateColorAsState(
         targetValue = when {
             active -> extColors.brandWarm.copy(alpha = 0.18f)
@@ -461,12 +561,11 @@ fun YorozuyaGhostIconButton(
     Box(
         modifier = modifier
             .size(size)
-            .yorozuyaPressScale(interaction, pressedScale = 0.94f)
             .clip(RoundedCornerShape(9.dp))
             .background(bgColor)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
+            .yorozuyaClickable(
+                pressedScale = 0.94f,
+                haptic = true,
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,
@@ -609,7 +708,6 @@ fun YorozuyaIvoryButton(
     contentColor: Color = MaterialTheme.colorScheme.onPrimary,
 ) {
     val extColors = LocalYorozuyaColors.current
-    val interaction = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(if (pill) 999.dp else 13.dp)
     val effectiveContainer by animateColorAsState(
         targetValue = if (enabled) containerColor else extColors.cardSurface,
@@ -624,16 +722,16 @@ fun YorozuyaIvoryButton(
     Row(
         modifier = modifier
             .height(height)
-            .yorozuyaPressScale(interaction, pressedScale = 0.96f, enabled = enabled)
             .clip(shape)
             .background(effectiveContainer)
             .then(
                 if (!enabled) Modifier.border(1.dp, extColors.hairline, shape) else Modifier,
             )
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
+            .yorozuyaClickable(
                 enabled = enabled,
+                pressedScale = 0.96f,
+                haptic = true,
+                darkPressOverlay = true,
                 onClick = onClick,
             )
             .padding(horizontal = if (pill) 13.dp else 16.dp),
@@ -676,7 +774,6 @@ fun YorozuyaGhostButton(
     containerColor: Color = Color.Transparent,
 ) {
     val extColors = LocalYorozuyaColors.current
-    val interaction = remember { MutableInteractionSource() }
     val resolvedBorder = borderColor ?: extColors.hairline.copy(alpha = if (extColors.isDark) 0.14f else 1f)
     val effectiveText by animateColorAsState(
         targetValue = if (enabled) textColor else textColor.copy(alpha = 0.4f),
@@ -686,14 +783,13 @@ fun YorozuyaGhostButton(
     Row(
         modifier = modifier
             .height(height)
-            .yorozuyaPressScale(interaction, pressedScale = 0.96f, enabled = enabled)
             .clip(RoundedCornerShape(cornerRadius))
             .background(containerColor)
             .border(1.dp, resolvedBorder, RoundedCornerShape(cornerRadius))
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
+            .yorozuyaClickable(
                 enabled = enabled,
+                pressedScale = 0.96f,
+                haptic = false,
                 onClick = onClick,
             )
             .padding(horizontal = 12.dp),
@@ -1037,6 +1133,11 @@ fun YorozuyaCheckbox(
         animationSpec = tween(140),
         label = "chkBg",
     )
+    val borderColor by animateColorAsState(
+        targetValue = if (checked) extColors.brandWarm else extColors.hairline.copy(alpha = if (extColors.isDark) 0.22f else 1f),
+        animationSpec = tween(140),
+        label = "chkBorder",
+    )
     Box(
         modifier = modifier
             .size(20.dp)
@@ -1044,13 +1145,21 @@ fun YorozuyaCheckbox(
             .background(bg)
             .border(
                 width = 1.dp,
-                color = if (checked) extColors.brandWarm else extColors.hairline.copy(alpha = if (extColors.isDark) 0.22f else 1f),
+                color = borderColor,
                 shape = RoundedCornerShape(6.dp),
             )
-            .clickable { onCheckedChange(!checked) },
+            .yorozuyaClickable(
+                pressedScale = 0.92f,
+                haptic = true,
+                onClick = { onCheckedChange(!checked) },
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        if (checked) {
+        AnimatedVisibility(
+            visible = checked,
+            enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.65f, animationSpec = tween(120)),
+            exit = fadeOut(tween(90)) + scaleOut(targetScale = 0.65f, animationSpec = tween(90)),
+        ) {
             Icon(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = null,
@@ -1062,7 +1171,7 @@ fun YorozuyaCheckbox(
 }
 
 /**
- * 弹窗内精致列表选项行（替代弹窗内平铺的默认 TextButton）。
+ * 弹窗内精致列表选项行（替代弹窗内平铺的默认 TextButton，带统一按压微缩与柔光反馈）。
  */
 @Composable
 fun YorozuyaDialogOptionRow(
@@ -1073,19 +1182,31 @@ fun YorozuyaDialogOptionRow(
     modifier: Modifier = Modifier,
 ) {
     val extColors = LocalYorozuyaColors.current
+    val bg by animateColorAsState(
+        targetValue = if (selected) extColors.brandWarm.copy(alpha = 0.14f) else extColors.recessedSurface,
+        animationSpec = tween(150),
+        label = "optRowBg",
+    )
+    val border by animateColorAsState(
+        targetValue = if (selected) extColors.brandWarm.copy(alpha = 0.38f) else extColors.hairline,
+        animationSpec = tween(150),
+        label = "optRowBorder",
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(11.dp))
-            .background(
-                if (selected) extColors.brandWarm.copy(alpha = 0.14f) else extColors.recessedSurface,
-            )
+            .background(bg)
             .border(
                 width = 1.dp,
-                color = if (selected) extColors.brandWarm.copy(alpha = 0.38f) else extColors.hairline,
+                color = border,
                 shape = RoundedCornerShape(11.dp),
             )
-            .clickable(onClick = onClick)
+            .yorozuyaClickable(
+                pressedScale = 0.98f,
+                haptic = true,
+                onClick = onClick,
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,

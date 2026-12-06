@@ -107,7 +107,9 @@ import dev.yorozuya.app.ui.components.YorozuyaGhostIconButton
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
 import dev.yorozuya.app.ui.components.YorozuyaLabeledField
 import dev.yorozuya.app.ui.components.YorozuyaMarkdown
+import dev.yorozuya.app.ui.components.YorozuyaMotion
 import dev.yorozuya.app.ui.components.YorozuyaTextField
+import dev.yorozuya.app.ui.components.yorozuyaClickable
 import dev.yorozuya.app.ui.components.yorozuyaPressScale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -392,196 +394,212 @@ fun RecordDetailPane(
                     }
                 }
 
-                when {
-                    latestAnalysis == null -> {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, extColors.hairline),
-                        ) {
-                            Text(
-                                text = "已存在本地，点右上角「解读」即可开始。",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(spacing.cardPadding),
-                            )
-                        }
-                    }
-                    latestAnalysis.status == AnalysisStatus.FAILED -> {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(spacing.cardPadding),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text("解读失败", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
-                                Text(latestAnalysis.errorMessage ?: "未知错误", style = MaterialTheme.typography.bodySmall)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (activePreset != null) {
-                                        YorozuyaIvoryButton(
-                                            text = "立即重试",
-                                            enabled = !isRunning,
-                                            height = 32.dp,
-                                            onClick = {
-                                                scope.launch {
-                                                    isRunning = true
-                                                    actionFeedback = null
-                                                    val res = onRerunAnalysis(record, activePreset, null)
-                                                    actionFeedback = res.exceptionOrNull()?.message
-                                                    isRunning = false
-                                                }
-                                            },
-                                        )
-                                    }
-                                    if (providers.isNotEmpty() && activePreset != null) {
-                                        YorozuyaGhostButton(
-                                            text = "切换接口",
-                                            enabled = !isRunning,
-                                            height = 32.dp,
-                                            onClick = { providerPickerOpen = true },
-                                        )
-                                    }
+                val analysisStage = when {
+                    latestAnalysis == null -> "empty"
+                    latestAnalysis.status == AnalysisStatus.FAILED -> "failed-${latestAnalysis.id}"
+                    else -> "content-${latestAnalysis.id}-${latestAnalysis.status}"
+                }
+                AnimatedContent(
+                    targetState = analysisStage,
+                    transitionSpec = { YorozuyaMotion.panelCrossfade() },
+                    label = "analysisStageTransition",
+                ) { _ ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        when {
+                            latestAnalysis == null -> {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, extColors.hairline),
+                                ) {
+                                    Text(
+                                        text = "已存在本地，点右上角「解读」即可开始。",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(spacing.cardPadding),
+                                    )
                                 }
                             }
-                        }
-                        if (latestAnalysis.markdown.isNotBlank()) {
-                            YorozuyaMarkdown(markdown = latestAnalysis.markdown)
-                        }
-                    }
-                    else -> {
-                        if (latestAnalysis.status == AnalysisStatus.STREAMING) {
-                            val pulse = rememberInfiniteTransition(label = "streamPulse")
-                            val dotAlpha by pulse.animateFloat(
-                                initialValue = 0.28f,
-                                targetValue = 1f,
-                                animationSpec = infiniteRepeatable(
-                                    animation = tween(780),
-                                    repeatMode = RepeatMode.Reverse,
-                                ),
-                                label = "streamDotAlpha",
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(extColors.brandWarm.copy(alpha = dotAlpha)),
-                                )
-                                Text(
-                                    text = "小海獭正在深度解读...",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = extColors.brandWarm,
-                                )
-                            }
-                        }
-                        val split = remember(latestAnalysis.markdown) {
-                            RecordSummaryExtractor.splitCoreSummary(latestAnalysis.markdown)
-                        }
-                        if (split.coreTitle != null && !split.coreBody.isNullOrBlank()) {
-                            // 1:1 对齐 fold-v2-workspace .sticky：暖琥珀柔和渐变便利贴卡
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .animateContentSize(),
-                                shape = RoundedCornerShape(16.dp),
-                                color = Color.Transparent,
-                                border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.34f)),
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(
-                                            Brush.verticalGradient(
-                                                colors = listOf(
-                                                    extColors.brandWarm.copy(alpha = if (extColors.isDark) 0.13f else 0.16f),
-                                                    extColors.brandWarm.copy(alpha = if (extColors.isDark) 0.05f else 0.07f),
-                                                ),
-                                            ),
-                                        )
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                            latestAnalysis.status == AnalysisStatus.FAILED -> {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
+                                    Column(
+                                        modifier = Modifier.padding(spacing.cardPadding),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.BookmarkBorder,
-                                                contentDescription = null,
-                                                tint = extColors.brandWarm,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                            Text(
-                                                text = split.coreTitle,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = extColors.brandWarm,
-                                            )
-                                        }
-                                        val copyInteraction = remember { MutableInteractionSource() }
-                                        val copyTint by animateColorAsState(
-                                            targetValue = if (copiedSticky) extColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            animationSpec = tween(160),
-                                            label = "copyStickyTint",
-                                        )
-                                        Row(
-                                            modifier = Modifier
-                                                .yorozuyaPressScale(copyInteraction, pressedScale = 0.94f)
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .clickable(
-                                                    interactionSource = copyInteraction,
-                                                    indication = null,
-                                                ) {
-                                                    clipboard.setText(AnnotatedString(split.coreBody))
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    copiedSticky = true
-                                                }
-                                                .padding(horizontal = 6.dp, vertical = 3.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            AnimatedContent(
-                                                targetState = copiedSticky,
-                                                transitionSpec = {
-                                                    (fadeIn(tween(140)) + scaleIn(initialScale = 0.72f, animationSpec = tween(140))) togetherWith
-                                                        (fadeOut(tween(100)) + scaleOut(targetScale = 0.72f, animationSpec = tween(100)))
-                                                },
-                                                label = "copyStickyIcon",
-                                            ) { copied ->
-                                                Icon(
-                                                    imageVector = if (copied) Icons.Rounded.Check else Icons.Outlined.ContentCopy,
-                                                    contentDescription = "复制核心结论",
-                                                    tint = copyTint,
-                                                    modifier = Modifier.size(13.dp),
+                                        Text("解读失败", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
+                                        Text(latestAnalysis.errorMessage ?: "未知错误", style = MaterialTheme.typography.bodySmall)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            if (activePreset != null) {
+                                                YorozuyaIvoryButton(
+                                                    text = "立即重试",
+                                                    enabled = !isRunning,
+                                                    height = 32.dp,
+                                                    onClick = {
+                                                        scope.launch {
+                                                            isRunning = true
+                                                            actionFeedback = null
+                                                            val res = onRerunAnalysis(record, activePreset, null)
+                                                            actionFeedback = res.exceptionOrNull()?.message
+                                                            isRunning = false
+                                                        }
+                                                    },
                                                 )
                                             }
-                                            Text(
-                                                text = if (copiedSticky) "已复制" else "复制",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                                color = copyTint,
-                                            )
+                                            if (providers.isNotEmpty() && activePreset != null) {
+                                                YorozuyaGhostButton(
+                                                    text = "切换接口",
+                                                    enabled = !isRunning,
+                                                    height = 32.dp,
+                                                    onClick = { providerPickerOpen = true },
+                                                )
+                                            }
                                         }
                                     }
-                                    YorozuyaMarkdown(markdown = split.coreBody)
+                                }
+                                if (latestAnalysis.markdown.isNotBlank()) {
+                                    YorozuyaMarkdown(markdown = latestAnalysis.markdown)
                                 }
                             }
-                            if (split.restMarkdown.isNotBlank()) {
-                                YorozuyaMarkdown(markdown = split.restMarkdown)
+                            else -> {
+                                if (latestAnalysis.status == AnalysisStatus.STREAMING) {
+                                    val pulse = rememberInfiniteTransition(label = "streamPulse")
+                                    val dotAlpha by pulse.animateFloat(
+                                        initialValue = 0.28f,
+                                        targetValue = 1f,
+                                        animationSpec = infiniteRepeatable(
+                                            animation = tween(780),
+                                            repeatMode = RepeatMode.Reverse,
+                                        ),
+                                        label = "streamDotAlpha",
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(extColors.brandWarm.copy(alpha = dotAlpha)),
+                                        )
+                                        Text(
+                                            text = "小海獭正在深度解读...",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = extColors.brandWarm,
+                                        )
+                                    }
+                                }
+                                val split = remember(latestAnalysis.markdown) {
+                                    RecordSummaryExtractor.splitCoreSummary(latestAnalysis.markdown)
+                                }
+                                if (split.coreTitle != null && !split.coreBody.isNullOrBlank()) {
+                                    // 1:1 对齐 fold-v2-workspace .sticky：暖琥珀柔和渐变便利贴卡
+                                    Surface(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .animateContentSize(),
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = Color.Transparent,
+                                        border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.34f)),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        colors = listOf(
+                                                            extColors.brandWarm.copy(alpha = if (extColors.isDark) 0.13f else 0.16f),
+                                                            extColors.brandWarm.copy(alpha = if (extColors.isDark) 0.05f else 0.07f),
+                                                        ),
+                                                    ),
+                                                )
+                                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.BookmarkBorder,
+                                                        contentDescription = null,
+                                                        tint = extColors.brandWarm,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                    Text(
+                                                        text = split.coreTitle,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        color = extColors.brandWarm,
+                                                    )
+                                                }
+                                                val copyInteraction = remember { MutableInteractionSource() }
+                                                val copyTint by animateColorAsState(
+                                                    targetValue = if (copiedSticky) extColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    animationSpec = tween(160),
+                                                    label = "copyStickyTint",
+                                                )
+                                                Row(
+                                                    modifier = Modifier
+                                                        .yorozuyaPressScale(copyInteraction, pressedScale = 0.94f)
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .clickable(
+                                                            interactionSource = copyInteraction,
+                                                            indication = null,
+                                                        ) {
+                                                            clipboard.setText(AnnotatedString(split.coreBody))
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            copiedSticky = true
+                                                        }
+                                                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    AnimatedContent(
+                                                        targetState = copiedSticky,
+                                                        transitionSpec = {
+                                                            (fadeIn(tween(140)) + scaleIn(initialScale = 0.72f, animationSpec = tween(140))) togetherWith
+                                                                (fadeOut(tween(100)) + scaleOut(targetScale = 0.72f, animationSpec = tween(100)))
+                                                        },
+                                                        label = "copyStickyIcon",
+                                                    ) { copied ->
+                                                        Icon(
+                                                            imageVector = if (copied) Icons.Rounded.Check else Icons.Outlined.ContentCopy,
+                                                            contentDescription = "复制核心结论",
+                                                            tint = copyTint,
+                                                            modifier = Modifier.size(13.dp),
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = if (copiedSticky) "已复制" else "复制",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                                        color = copyTint,
+                                                    )
+                                                }
+                                            }
+                                            YorozuyaMarkdown(markdown = split.coreBody)
+                                        }
+                                    }
+                                    if (split.restMarkdown.isNotBlank()) {
+                                        YorozuyaMarkdown(markdown = split.restMarkdown)
+                                    }
+                                } else {
+                                    YorozuyaMarkdown(markdown = latestAnalysis.markdown.ifBlank { "等待输出..." })
+                                }
                             }
-                        } else {
-                            YorozuyaMarkdown(markdown = latestAnalysis.markdown.ifBlank { "等待输出..." })
                         }
                     }
                 }
@@ -601,7 +619,10 @@ fun RecordDetailPane(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { transcriptExpanded = !transcriptExpanded }
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .yorozuyaClickable(pressedScale = 0.985f, haptic = true) {
+                                        transcriptExpanded = !transcriptExpanded
+                                    }
                                     .padding(horizontal = spacing.cardPadding, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
@@ -810,14 +831,21 @@ fun RecordDetailPane(
                         .weight(1f)
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable { zoomedImageFile = currentFile },
+                        .yorozuyaClickable(pressedScale = 0.985f) { zoomedImageFile = currentFile },
                 ) {
-                    AsyncImage(
-                        model = currentFile,
-                        contentDescription = "原图",
-                        contentScale = ContentScale.Fit,
+                    AnimatedContent(
+                        targetState = currentFile,
+                        transitionSpec = { YorozuyaMotion.panelCrossfade() },
                         modifier = Modifier.fillMaxSize(),
-                    )
+                        label = "detailOriginalImage",
+                    ) { file ->
+                        AsyncImage(
+                            model = file,
+                            contentDescription = "原图",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
                 if (images.size > 1) {
                     Row(
@@ -828,15 +856,23 @@ fun RecordDetailPane(
                     ) {
                         images.forEachIndexed { idx, item ->
                             val file = File(mediaRootDir, item.relativePath)
+                            val thumbBorder by animateColorAsState(
+                                targetValue = if (idx == safeIndex) extColors.brandWarm else extColors.hairline,
+                                animationSpec = tween(150),
+                                label = "detailThumbBorder",
+                            )
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 border = BorderStroke(
                                     width = if (idx == safeIndex) 2.dp else 1.dp,
-                                    color = if (idx == safeIndex) extColors.brandWarm else extColors.hairline,
+                                    color = thumbBorder,
                                 ),
                                 modifier = Modifier
                                     .size(56.dp)
-                                    .clickable { selectedImageIndex = idx },
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .yorozuyaClickable(pressedScale = 0.94f, haptic = true) {
+                                        selectedImageIndex = idx
+                                    },
                             ) {
                                 AsyncImage(
                                     model = file,
@@ -1010,7 +1046,7 @@ private fun ImageStrip(
                 modifier = Modifier
                     .size(72.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable { onClickImage(file) },
+                    .yorozuyaClickable(pressedScale = 0.94f) { onClickImage(file) },
             )
         }
     }

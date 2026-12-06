@@ -99,8 +99,10 @@ import dev.yorozuya.app.ui.components.YorozuyaCard
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
 import dev.yorozuya.app.ui.components.YorozuyaSectionLabel
+import dev.yorozuya.app.ui.components.YorozuyaMotion
 import dev.yorozuya.app.ui.components.YorozuyaSwitch
 import dev.yorozuya.app.ui.components.YorozuyaTextField
+import dev.yorozuya.app.ui.components.yorozuyaClickable
 import dev.yorozuya.app.ui.components.yorozuyaPressScale
 
 @Composable
@@ -322,21 +324,37 @@ fun AudioToolScreen(
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = when (recState.phase) {
+                val pillBg by animateColorAsState(
+                    targetValue = when (recState.phase) {
                         RecordingPhase.RECORDING -> extColors.recording.copy(alpha = 0.14f)
                         RecordingPhase.STOPPED_AWAITING_ACTION -> extColors.success.copy(alpha = 0.14f)
                         else -> extColors.cardSurface
                     },
-                    border = BorderStroke(
-                        1.dp,
-                        when (recState.phase) {
-                            RecordingPhase.RECORDING -> extColors.recording.copy(alpha = 0.36f)
-                            RecordingPhase.STOPPED_AWAITING_ACTION -> extColors.success.copy(alpha = 0.36f)
-                            else -> extColors.hairline
-                        },
-                    ),
+                    animationSpec = tween(180),
+                    label = "recPillBg",
+                )
+                val pillBorder by animateColorAsState(
+                    targetValue = when (recState.phase) {
+                        RecordingPhase.RECORDING -> extColors.recording.copy(alpha = 0.36f)
+                        RecordingPhase.STOPPED_AWAITING_ACTION -> extColors.success.copy(alpha = 0.36f)
+                        else -> extColors.hairline
+                    },
+                    animationSpec = tween(180),
+                    label = "recPillBorder",
+                )
+                val pillTextColor by animateColorAsState(
+                    targetValue = when (recState.phase) {
+                        RecordingPhase.RECORDING -> extColors.recording
+                        RecordingPhase.STOPPED_AWAITING_ACTION -> extColors.success
+                        else -> extColors.brandWarm
+                    },
+                    animationSpec = tween(180),
+                    label = "recPillText",
+                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = pillBg,
+                    border = BorderStroke(1.dp, pillBorder),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -369,11 +387,7 @@ fun AudioToolScreen(
                                 RecordingPhase.STOPPED_AWAITING_ACTION -> "✓ 已安全保存"
                             },
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                            color = when (recState.phase) {
-                                RecordingPhase.RECORDING -> extColors.recording
-                                RecordingPhase.STOPPED_AWAITING_ACTION -> extColors.success
-                                else -> extColors.brandWarm
-                            },
+                            color = pillTextColor,
                         )
                     }
                 }
@@ -435,7 +449,7 @@ fun AudioToolScreen(
                             .clip(RoundedCornerShape(12.dp))
                             .background(extColors.cardSurface)
                             .border(1.dp, extColors.brandWarm.copy(alpha = 0.32f), RoundedCornerShape(12.dp))
-                            .clickable {
+                            .yorozuyaClickable(pressedScale = 0.96f, haptic = true) {
                                 AudioRecordingService.sendAction(
                                     context,
                                     AudioRecordingService.ACTION_MARK,
@@ -836,9 +850,7 @@ fun AudioToolScreen(
                 VerticalDivider(color = extColors.hairline)
                 AnimatedContent(
                     targetState = isActive || recState.subtitles.isNotEmpty(),
-                    transitionSpec = {
-                        fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(130))
-                    },
+                    transitionSpec = { YorozuyaMotion.panelCrossfade() },
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
@@ -867,18 +879,29 @@ fun AudioToolScreen(
             ) {
                 studioRecorderPane(Modifier.fillMaxWidth(), false, 0.dp)
                 HorizontalDivider(color = extColors.hairline)
-                if ((isActive && recState.liveSubtitlesActive) || recState.subtitles.isNotEmpty()) {
-                    LiveSubtitleFeed(
-                        subtitles = recState.subtitles,
-                        partialTranscript = recState.partialTranscript,
-                        modelTitle = recState.activeAsrModelTitle ?: activeInstalledModel?.title,
-                        translateEnabled = recState.liveTranslateEnabled,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(320.dp),
-                    )
-                } else if (recState.phase == RecordingPhase.IDLE) {
-                    studioSetupPane(Modifier.fillMaxWidth(), false)
+                val narrowBottomMode = when {
+                    (isActive && recState.liveSubtitlesActive) || recState.subtitles.isNotEmpty() -> "subtitles"
+                    recState.phase == RecordingPhase.IDLE -> "setup"
+                    else -> "none"
+                }
+                AnimatedContent(
+                    targetState = narrowBottomMode,
+                    transitionSpec = { YorozuyaMotion.panelCrossfade() },
+                    label = "audioNarrowBottomTransition",
+                ) { mode ->
+                    when (mode) {
+                        "subtitles" -> LiveSubtitleFeed(
+                            subtitles = recState.subtitles,
+                            partialTranscript = recState.partialTranscript,
+                            modelTitle = recState.activeAsrModelTitle ?: activeInstalledModel?.title,
+                            translateEnabled = recState.liveTranslateEnabled,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(320.dp),
+                        )
+                        "setup" -> studioSetupPane(Modifier.fillMaxWidth(), false)
+                        else -> Unit
+                    }
                 }
             }
         }

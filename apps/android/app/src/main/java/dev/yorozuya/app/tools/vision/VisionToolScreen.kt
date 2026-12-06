@@ -7,12 +7,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -89,8 +86,10 @@ import dev.yorozuya.app.core.util.UuidV7
 import dev.yorozuya.app.ui.components.YorozuyaDropdownMenu
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
+import dev.yorozuya.app.ui.components.YorozuyaMotion
 import dev.yorozuya.app.ui.components.YorozuyaSectionLabel
 import dev.yorozuya.app.ui.components.YorozuyaTextField
+import dev.yorozuya.app.ui.components.yorozuyaClickable
 import dev.yorozuya.app.ui.components.yorozuyaPressScale
 import kotlinx.coroutines.launch
 import java.io.File
@@ -261,16 +260,21 @@ fun VisionToolScreen(
         ) {
             selectedUris.forEachIndexed { idx, uri ->
                 val isCurrent = idx == safeIdx
+                val thumbBorder by animateColorAsState(
+                    targetValue = if (isCurrent) extColors.brandWarm else extColors.hairline,
+                    animationSpec = tween(150),
+                    label = "visionThumbBorder",
+                )
                 Box(
                     modifier = Modifier
                         .size(64.dp)
                         .clip(RoundedCornerShape(11.dp))
                         .border(
                             width = if (isCurrent) 1.5.dp else 1.dp,
-                            color = if (isCurrent) extColors.brandWarm else extColors.hairline,
+                            color = thumbBorder,
                             shape = RoundedCornerShape(11.dp),
                         )
-                        .clickable { activePreviewIdx = idx },
+                        .yorozuyaClickable(pressedScale = 0.94f, haptic = true) { activePreviewIdx = idx },
                 ) {
                     AsyncImage(
                         model = uri,
@@ -278,13 +282,17 @@ fun VisionToolScreen(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
-                    IconButton(
-                        onClick = { selectedUris = selectedUris.filterIndexed { i, _ -> i != idx } },
+                    Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(2.dp)
                             .size(22.dp)
-                            .background(Color.Black.copy(alpha = 0.68f), CircleShape),
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.68f))
+                            .yorozuyaClickable(pressedScale = 0.90f, haptic = true) {
+                                selectedUris = selectedUris.filterIndexed { i, _ -> i != idx }
+                            },
+                        contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             Icons.Outlined.Close,
@@ -302,7 +310,7 @@ fun VisionToolScreen(
                         .size(64.dp)
                         .clip(RoundedCornerShape(11.dp))
                         .border(1.dp, extColors.hairline.copy(alpha = if (extColors.isDark) 0.16f else 1f), RoundedCornerShape(11.dp))
-                        .clickable { requestCamera() },
+                        .yorozuyaClickable(pressedScale = 0.94f, haptic = true) { requestCamera() },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
@@ -324,7 +332,7 @@ fun VisionToolScreen(
                         .size(64.dp)
                         .clip(RoundedCornerShape(11.dp))
                         .border(1.dp, extColors.hairline.copy(alpha = if (extColors.isDark) 0.16f else 1f), RoundedCornerShape(11.dp))
-                        .clickable { requestGallery() },
+                        .yorozuyaClickable(pressedScale = 0.94f, haptic = true) { requestGallery() },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
@@ -447,7 +455,7 @@ fun VisionToolScreen(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(extColors.inputSurface)
                                 .border(1.dp, extColors.hairline, RoundedCornerShape(12.dp))
-                                .clickable { providerMenuExpanded = true }
+                                .yorozuyaClickable(pressedScale = 0.98f, haptic = true) { providerMenuExpanded = true }
                                 .padding(horizontal = 12.dp, vertical = 11.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
@@ -579,83 +587,86 @@ fun VisionToolScreen(
                             .border(1.dp, extColors.hairline, RoundedCornerShape(16.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (selectedUris.isEmpty()) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.padding(24.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(54.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(extColors.brandWarm.copy(alpha = 0.14f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.PhotoCamera,
-                                        contentDescription = null,
-                                        tint = extColors.brandWarm,
-                                        modifier = Modifier.size(26.dp),
-                                    )
+                        val safeIdx = activePreviewIdx.coerceIn(0, (selectedUris.lastIndex).coerceAtLeast(0))
+                        val currentPreviewUri = selectedUris.getOrNull(safeIdx)
+                        AnimatedContent(
+                            targetState = currentPreviewUri,
+                            transitionSpec = { YorozuyaMotion.panelCrossfade() },
+                            modifier = Modifier.fillMaxSize(),
+                            label = "visionStageTransition",
+                        ) { previewUri ->
+                            if (previewUri == null) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        modifier = Modifier.padding(24.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(54.dp)
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(extColors.brandWarm.copy(alpha = 0.14f)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.PhotoCamera,
+                                                contentDescription = null,
+                                                tint = extColors.brandWarm,
+                                                modifier = Modifier.size(26.dp),
+                                            )
+                                        }
+                                        Text(
+                                            text = "拍摄公文、账单、药袋或菜单",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = "支持多页连拍合并解读，自动校正方向与清晰压缩",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            YorozuyaIvoryButton(
+                                                text = "相机连拍",
+                                                icon = Icons.Outlined.PhotoCamera,
+                                                height = 38.dp,
+                                                onClick = { requestCamera() },
+                                            )
+                                            YorozuyaGhostButton(
+                                                text = "相册多选",
+                                                icon = Icons.Outlined.PhotoLibrary,
+                                                height = 38.dp,
+                                                cornerRadius = 999.dp,
+                                                onClick = { requestGallery() },
+                                            )
+                                        }
+                                    }
                                 }
-                                Text(
-                                    text = "拍摄公文、账单、药袋或菜单",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    text = "支持多页连拍合并解读，自动校正方向与清晰压缩",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    YorozuyaIvoryButton(
-                                        text = "相机连拍",
-                                        icon = Icons.Outlined.PhotoCamera,
-                                        height = 38.dp,
-                                        onClick = { requestCamera() },
+                            } else {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    AsyncImage(
+                                        model = previewUri,
+                                        contentDescription = "当前预览第 ${safeIdx + 1} 页",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxSize(),
                                     )
-                                    YorozuyaGhostButton(
-                                        text = "相册多选",
-                                        icon = Icons.Outlined.PhotoLibrary,
-                                        height = 38.dp,
-                                        cornerRadius = 999.dp,
-                                        onClick = { requestGallery() },
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = Color(0xD6141210),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(12.dp),
+                                    ) {
+                                        Text(
+                                            text = "第 ${safeIdx + 1} / ${selectedUris.size} 页",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFFEFE9DE),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        )
+                                    }
                                 }
-                            }
-                        } else {
-                            val safeIdx = activePreviewIdx.coerceIn(0, selectedUris.lastIndex)
-                            AnimatedContent(
-                                targetState = selectedUris[safeIdx],
-                                transitionSpec = {
-                                    fadeIn(tween(170, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(120))
-                                },
-                                modifier = Modifier.fillMaxSize(),
-                                label = "visionStageImage",
-                            ) { previewUri ->
-                                AsyncImage(
-                                    model = previewUri,
-                                    contentDescription = "当前预览第 ${safeIdx + 1} 页",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = Color(0xD6141210),
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(12.dp),
-                            ) {
-                                Text(
-                                    text = "第 ${safeIdx + 1} / ${selectedUris.size} 页",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFEFE9DE),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                )
                             }
                         }
                     }
@@ -708,35 +719,48 @@ fun VisionToolScreen(
                     }
                 }
 
-                if (selectedUris.isNotEmpty()) {
-                    val safeIdx = activePreviewIdx.coerceIn(0, selectedUris.lastIndex)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(220.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(extColors.cardSurface)
-                            .border(1.dp, extColors.hairline, RoundedCornerShape(14.dp)),
-                    ) {
-                        AsyncImage(
-                            model = selectedUris[safeIdx],
-                            contentDescription = "当前预览第 ${safeIdx + 1} 页",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = Color(0xD6141210),
+                AnimatedVisibility(
+                    visible = selectedUris.isNotEmpty(),
+                    enter = YorozuyaMotion.drawerEnter,
+                    exit = YorozuyaMotion.drawerExit,
+                ) {
+                    if (selectedUris.isNotEmpty()) {
+                        val safeIdx = activePreviewIdx.coerceIn(0, selectedUris.lastIndex)
+                        Box(
                             modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(10.dp),
+                                .fillMaxWidth()
+                                .height(220.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(extColors.cardSurface)
+                                .border(1.dp, extColors.hairline, RoundedCornerShape(14.dp)),
                         ) {
-                            Text(
-                                text = "第 ${safeIdx + 1} / ${selectedUris.size} 页",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFEFE9DE),
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
+                            AnimatedContent(
+                                targetState = selectedUris[safeIdx],
+                                transitionSpec = { YorozuyaMotion.panelCrossfade() },
+                                modifier = Modifier.fillMaxSize(),
+                                label = "visionNarrowPreview",
+                            ) { previewUri ->
+                                AsyncImage(
+                                    model = previewUri,
+                                    contentDescription = "当前预览第 ${safeIdx + 1} 页",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = Color(0xD6141210),
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(10.dp),
+                            ) {
+                                Text(
+                                    text = "第 ${safeIdx + 1} / ${selectedUris.size} 页",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFEFE9DE),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
                         }
                     }
                 }
