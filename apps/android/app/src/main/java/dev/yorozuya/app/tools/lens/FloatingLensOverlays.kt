@@ -1,12 +1,15 @@
 package dev.yorozuya.app.tools.lens
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -67,6 +70,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -85,10 +89,13 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -617,6 +624,7 @@ internal fun FloatingResultCardOverlay(
     onDismiss: () -> Unit,
 ) {
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
     var unpinnedX by remember(state.placement) { mutableFloatStateOf(state.placement.x.toFloat()) }
     var unpinnedY by remember(state.placement) { mutableFloatStateOf(state.placement.y.toFloat()) }
     var showOriginalInNormal by remember(state.sourceText, state.defaultExpandOriginal) {
@@ -625,9 +633,14 @@ internal fun FloatingResultCardOverlay(
     var peekingOriginal by remember { mutableStateOf(false) }
     var speakingWord by remember(state.sourceText) { mutableStateOf<String?>(null) }
 
+    DisposableEffect(Unit) {
+        onDispose { peekingOriginal = false }
+    }
+
+    // 透视原图时将译卡本体完全淡隐为 0f（保留活跃手势跟踪），彻底避免半透明文字残影糊在原图上
     val cardAlpha by animateFloatAsState(
-        targetValue = if (peekingOriginal) 0.08f else 1f,
-        animationSpec = tween(durationMillis = 120),
+        targetValue = if (peekingOriginal) 0f else 1f,
+        animationSpec = tween(durationMillis = 100),
         label = "peekAlpha",
     )
     val furiganaEntries = remember(state.furiganaLine) { FuriganaChipParser.parse(state.furiganaLine) }
@@ -659,44 +672,20 @@ internal fun FloatingResultCardOverlay(
                 )
         }
 
-        Column(
-            modifier = cardModifier,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+        Surface(
+            modifier = cardModifier.graphicsLayer { alpha = cardAlpha },
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0xFF181512).copy(alpha = state.cardBgAlpha),
+            border = BorderStroke(
+                width = if (state.pinned) 1.3.dp else 1.1.dp,
+                color = when {
+                    state.pinned -> LensAmber.copy(alpha = 0.68f)
+                    state.readingMode == LensReadingMode.LEARNING -> LensAmber.copy(alpha = 0.54f)
+                    else -> LensAmber.copy(alpha = 0.38f)
+                },
+            ),
+            shadowElevation = if (peekingOriginal) 0.dp else 14.dp,
         ) {
-            if (peekingOriginal) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(LensDarkBg)
-                        .border(1.dp, LensAmber.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
-                        .padding(horizontal = 10.dp, vertical = 3.dp),
-                ) {
-                    Text(
-                        text = "透视原图中 · 松手恢复译卡",
-                        color = LensAmber,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .alpha(cardAlpha),
-                shape = RoundedCornerShape(16.dp),
-                color = Color(0xFF181512).copy(alpha = state.cardBgAlpha),
-                border = BorderStroke(
-                    width = if (state.pinned) 1.3.dp else 1.1.dp,
-                    color = when {
-                        state.pinned -> LensAmber.copy(alpha = 0.68f)
-                        state.readingMode == LensReadingMode.LEARNING -> LensAmber.copy(alpha = 0.54f)
-                        else -> LensAmber.copy(alpha = 0.38f)
-                    },
-                ),
-                shadowElevation = 14.dp,
-            ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp),
@@ -793,11 +782,41 @@ internal fun FloatingResultCardOverlay(
                         }
                     }
 
-                    // 正文滚动区（长按也可瞬时透视原图）
+                    // 正文滚动区（稳住长按任意译文也可瞬时透视原图，完全不干扰上下滑动）
                     Column(
                         modifier = Modifier
                             .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState()),
+                            .verticalScroll(rememberScrollState())
+                            .pointerInput(Unit) {
+                                val touchSlop = viewConfiguration.touchSlop
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    var movedOrUp = false
+                                    withTimeoutOrNull(320L) {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull { it.id == down.id }
+                                            if (change == null || !change.pressed) {
+                                                movedOrUp = true
+                                                break
+                                            }
+                                            if ((change.position - down.position).getDistance() > touchSlop) {
+                                                movedOrUp = true
+                                                break
+                                            }
+                                        }
+                                    }
+                                    if (!movedOrUp) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        try {
+                                            peekingOriginal = true
+                                            waitForUpOrCancellation()
+                                        } finally {
+                                            peekingOriginal = false
+                                        }
+                                    }
+                                }
+                            },
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         when {
@@ -938,43 +957,45 @@ internal fun FloatingResultCardOverlay(
                         }
                     }
 
-                    // 辅助工具微行：按住透视原图 / 朗读原文 / 正常模式下看原文
+                    // 辅助工具微行：按住透视原图（含钉住态）/ 朗读原文 / 正常模式下看原文
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (!state.pinned) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(if (peekingOriginal) LensAmber.copy(alpha = 0.28f) else Color(0x14F4EFE6))
-                                    .border(1.dp, LensAmber.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
-                                    .pointerInput(Unit) {
-                                        awaitEachGesture {
-                                            awaitFirstDown(requireUnconsumed = false)
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (peekingOriginal) LensAmber.copy(alpha = 0.28f) else Color(0x14F4EFE6))
+                                .border(1.dp, LensAmber.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
+                                .pointerInput(Unit) {
+                                    awaitEachGesture {
+                                        awaitFirstDown(requireUnconsumed = false)
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        try {
                                             peekingOriginal = true
                                             waitForUpOrCancellation()
+                                        } finally {
                                             peekingOriginal = false
                                         }
                                     }
-                                    .padding(horizontal = 9.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Visibility,
-                                    contentDescription = "按住透视原图",
-                                    tint = LensAmber,
-                                    modifier = Modifier.size(12.dp),
-                                )
-                                Text(
-                                    text = "按住透视",
-                                    color = LensIvory,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
+                                }
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Visibility,
+                                contentDescription = "按住透视原图",
+                                tint = LensAmber,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = "按住透视",
+                                color = LensIvory,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         }
 
                         if (state.sourceText.isNotBlank()) {
@@ -1060,7 +1081,6 @@ internal fun FloatingResultCardOverlay(
                     }
                 }
             }
-        }
     }
 
     if (state.pinned) {
@@ -1072,27 +1092,70 @@ internal fun FloatingResultCardOverlay(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismiss,
+                    onClick = { if (!peekingOriginal) onDismiss() },
                 ),
         ) {
             val maxWPx = with(density) { maxWidth.toPx() }
             val maxHPx = with(density) { maxHeight.toPx() }
 
-            // 旁侧对照或透视态下在原选区绘制克制的暖琥珀虚线锚框，标明当前正在对照哪块原文
+            // 旁侧对照或透视态下在原选区外扩留白绘制克制暖琥珀虚线锚框，绝不压住气泡内文字
             val anchor = state.targetRect
             if (anchor != null && (state.resultStyle == LensResultStyle.FLOATING_BESIDE || peekingOriginal)) {
+                val expandPx = with(density) { if (peekingOriginal) 5.dp.toPx() else 2.dp.toPx() }
+                val strokePx = with(density) { 1.8.dp.toPx() }
+                val cornerPx = with(density) { 14.dp.toPx() }
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawRoundRect(
-                        color = LensAmber.copy(alpha = if (peekingOriginal) 0.85f else 0.58f),
-                        topLeft = Offset(anchor.left.toFloat(), anchor.top.toFloat()),
-                        size = Size(anchor.width.toFloat(), anchor.height.toFloat()),
-                        cornerRadius = CornerRadius(16f, 16f),
-                        style = Stroke(width = 3f, pathEffect = anchorDash),
-                    )
+                    val left = (anchor.left.toFloat() - expandPx).coerceAtLeast(2f)
+                    val top = (anchor.top.toFloat() - expandPx).coerceAtLeast(2f)
+                    val right = (anchor.right.toFloat() + expandPx).coerceAtMost(size.width - 2f)
+                    val bottom = (anchor.bottom.toFloat() + expandPx).coerceAtMost(size.height - 2f)
+                    if (right > left && bottom > top) {
+                        drawRoundRect(
+                            color = LensAmber.copy(alpha = if (peekingOriginal) 0.70f else 0.52f),
+                            topLeft = Offset(left, top),
+                            size = Size(right - left, bottom - top),
+                            cornerRadius = CornerRadius(cornerPx, cornerPx),
+                            style = Stroke(width = strokePx, pathEffect = anchorDash),
+                        )
+                    }
                 }
             }
 
             cardContent(maxWPx, maxHPx)
+
+            // 透视状态提示胶囊固定在屏幕安全区外沿（避开原选区，彻底不遮挡任何原文与选框）
+            val hudAtTop = anchor != null && anchor.bottom.toFloat() > maxHPx * 0.76f
+            AnimatedVisibility(
+                visible = peekingOriginal,
+                enter = fadeIn(tween(90)),
+                exit = fadeOut(tween(90)),
+                modifier = Modifier
+                    .align(if (hudAtTop) Alignment.TopCenter else Alignment.BottomCenter)
+                    .padding(top = if (hudAtTop) 54.dp else 0.dp, bottom = if (hudAtTop) 0.dp else 44.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(LensDarkBg)
+                        .border(1.dp, LensAmber.copy(alpha = 0.60f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Visibility,
+                        contentDescription = null,
+                        tint = LensAmber,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = "透视原图 · 松手恢复",
+                        color = LensIvory,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
         }
     }
 }
@@ -1552,14 +1615,24 @@ internal fun FullScreenBilingualOverlay(
     onDismiss: () -> Unit,
 ) {
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
     var showBilingualSheet by remember(readingMode) {
         mutableStateOf(readingMode == LensReadingMode.LEARNING)
     }
     var peekingOriginal by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose { peekingOriginal = false }
+    }
+    // 全屏透视时彻底隐藏译文覆盖层（0f），避免残影干扰看原图
     val overlayAlpha by animateFloatAsState(
-        targetValue = if (peekingOriginal) 0.06f else 1f,
-        animationSpec = tween(120),
+        targetValue = if (peekingOriginal) 0f else 1f,
+        animationSpec = tween(100),
         label = "fullPeekAlpha",
+    )
+    val barAlpha by animateFloatAsState(
+        targetValue = if (peekingOriginal) 0.78f else 1f,
+        animationSpec = tween(100),
+        label = "fullPeekBarAlpha",
     )
 
     BoxWithConstraints(
@@ -1568,7 +1641,7 @@ internal fun FullScreenBilingualOverlay(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onDismiss,
+                onClick = { if (!peekingOriginal) onDismiss() },
             ),
     ) {
         val maxWPx = with(density) { maxWidth.toPx() }
@@ -1607,7 +1680,7 @@ internal fun FullScreenBilingualOverlay(
                     .align(Alignment.Center)
                     .padding(start = 16.dp, end = 16.dp, top = 52.dp, bottom = 104.dp)
                     .widthIn(max = 520.dp)
-                    .alpha(overlayAlpha)
+                    .graphicsLayer { alpha = overlayAlpha }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -1730,7 +1803,7 @@ internal fun FullScreenBilingualOverlay(
                         .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
                         .width(with(density) { targetW.toDp() })
                         .heightIn(min = with(density) { rect.height.toDp() }.coerceAtMost(140.dp), max = with(density) { maxBoxH.toDp() })
-                        .alpha(overlayAlpha)
+                        .graphicsLayer { alpha = overlayAlpha }
                         .clip(RoundedCornerShape(12.dp))
                         .background(Color(0xF51A1612))
                         .border(1.dp, LensAmber.copy(alpha = 0.52f), RoundedCornerShape(12.dp))
@@ -1754,6 +1827,7 @@ internal fun FullScreenBilingualOverlay(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 40.dp, start = 14.dp, end = 14.dp)
+                .graphicsLayer { alpha = barAlpha }
                 .clip(RoundedCornerShape(999.dp))
                 .background(LensDarkBg)
                 .border(1.2.dp, LensAmber.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
@@ -1773,9 +1847,13 @@ internal fun FullScreenBilingualOverlay(
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false)
-                            peekingOriginal = true
-                            waitForUpOrCancellation()
-                            peekingOriginal = false
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            try {
+                                peekingOriginal = true
+                                waitForUpOrCancellation()
+                            } finally {
+                                peekingOriginal = false
+                            }
                         }
                     }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1789,7 +1867,7 @@ internal fun FullScreenBilingualOverlay(
                     modifier = Modifier.size(13.dp),
                 )
                 Text(
-                    text = if (peekingOriginal) "透视中" else "按住透视",
+                    text = if (peekingOriginal) "松手恢复" else "按住透视",
                     color = LensIvory,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
