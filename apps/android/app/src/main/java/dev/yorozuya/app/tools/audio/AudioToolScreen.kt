@@ -283,10 +283,19 @@ fun AudioToolScreen(
     }
 
     // 复用：左栏稳录中控模块（1:1 对齐 fold-v2-recording .left）
-    val studioRecorderPane: @Composable (Modifier) -> Unit = { paneMod ->
+    val studioRecorderPane: @Composable (Modifier, Boolean, androidx.compose.ui.unit.Dp) -> Unit = { paneMod, scrollable, minFillHeight ->
         Column(
             modifier = paneMod
                 .background(MaterialTheme.colorScheme.background)
+                .then(
+                    if (scrollable) {
+                        Modifier
+                            .verticalScroll(rememberScrollState())
+                            .heightIn(min = minFillHeight)
+                    } else {
+                        Modifier
+                    },
+                )
                 .padding(horizontal = 18.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -617,12 +626,12 @@ fun AudioToolScreen(
         }
     }
 
-    // 复用：右栏准备配置面板（优雅替代默认 M3 FilterChip）
-    val studioSetupPane: @Composable (Modifier) -> Unit = { paneMod ->
+    // 复用：右栏准备配置面板（优雅替代默认 M3 FilterChip；单栏外层已滚动时禁用内层 verticalScroll 避免无限高度崩溃）
+    val studioSetupPane: @Composable (Modifier, Boolean) -> Unit = { paneMod, scrollable ->
         Column(
             modifier = paneMod
                 .background(extColors.detailCanvas)
-                .verticalScroll(rememberScrollState())
+                .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -780,6 +789,7 @@ fun AudioToolScreen(
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val viewportHeight = maxHeight
         if (maxWidth >= 540.dp) {
             // 1:1 对齐 fold-v2-recording：始终展示左 276dp 稳录中控 + 右全高实时字幕/同传配置双栏
             Row(modifier = Modifier.fillMaxSize()) {
@@ -787,6 +797,8 @@ fun AudioToolScreen(
                     Modifier
                         .width(276.dp)
                         .fillMaxHeight(),
+                    true,
+                    viewportHeight,
                 )
                 VerticalDivider(color = extColors.hairline)
                 if (isActive || recState.subtitles.isNotEmpty()) {
@@ -804,31 +816,32 @@ fun AudioToolScreen(
                         Modifier
                             .weight(1f)
                             .fillMaxHeight(),
+                        true,
                     )
                 }
             }
         } else {
-            // 手机 / 外屏单栏
+            // 手机 / 外屏单栏（外层统一承担垂直滚动，内部面板禁用独立 verticalScroll 避免嵌套滚动崩溃）
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.background)
                     .verticalScroll(rememberScrollState()),
             ) {
-                studioRecorderPane(Modifier.fillMaxWidth())
+                studioRecorderPane(Modifier.fillMaxWidth(), false, 0.dp)
                 HorizontalDivider(color = extColors.hairline)
-                if (isActive && recState.liveSubtitlesActive) {
+                if ((isActive && recState.liveSubtitlesActive) || recState.subtitles.isNotEmpty()) {
                     LiveSubtitleFeed(
                         subtitles = recState.subtitles,
                         partialTranscript = recState.partialTranscript,
-                        modelTitle = recState.activeAsrModelTitle,
+                        modelTitle = recState.activeAsrModelTitle ?: activeInstalledModel?.title,
                         translateEnabled = recState.liveTranslateEnabled,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 240.dp, max = 360.dp),
+                            .height(320.dp),
                     )
                 } else if (recState.phase == RecordingPhase.IDLE) {
-                    studioSetupPane(Modifier.fillMaxWidth())
+                    studioSetupPane(Modifier.fillMaxWidth(), false)
                 }
             }
         }
