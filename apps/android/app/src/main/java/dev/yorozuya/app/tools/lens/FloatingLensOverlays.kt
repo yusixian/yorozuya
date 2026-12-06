@@ -49,6 +49,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Cast
@@ -548,8 +549,8 @@ internal fun RadialArcMenuOverlay(
             Triple("屏幕取字", Icons.Outlined.TextFields, onSelectWordPicker),
             Triple("快捷设置 · $modeShortLabel", Icons.Outlined.Tune, onOpenQuickSettings),
         )
-        val yOffsetsDp = listOf((-114).dp, (-57).dp, 0.dp, 57.dp, 114.dp)
-        val xOffsetsDp = listOf(54.dp, 98.dp, 114.dp, 98.dp, 54.dp)
+        val yOffsetsDp = listOf((-124).dp, (-62).dp, 0.dp, 62.dp, 124.dp)
+        val xOffsetsDp = listOf(56.dp, 100.dp, 116.dp, 100.dp, 56.dp)
 
         items.forEachIndexed { idx, (label, icon, action) ->
             val yPx = centerYPx + with(density) { yOffsetsDp[idx].toPx() }
@@ -560,8 +561,10 @@ internal fun RadialArcMenuOverlay(
                     .align(if (dockOnRight) Alignment.TopEnd else Alignment.TopStart)
                     .offset {
                         val xPx = with(density) { xOff.roundToPx() }
-                        IntOffset(if (dockOnRight) -xPx else xPx, (yPx - with(density) { 19.dp.toPx() }).roundToInt())
+                        IntOffset(if (dockOnRight) -xPx else xPx, (yPx - with(density) { 20.dp.toPx() }).roundToInt())
                     }
+                    .height(40.dp)
+                    .widthIn(min = 122.dp)
                     .clip(RoundedCornerShape(999.dp))
                     .background(if (highlightLearning) Color(0xF52A2118) else LensDarkBg)
                     .border(
@@ -570,20 +573,20 @@ internal fun RadialArcMenuOverlay(
                         RoundedCornerShape(999.dp),
                     )
                     .clickable(onClick = action)
-                    .padding(horizontal = 13.dp, vertical = 9.dp),
+                    .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = if (highlightLearning) LensSuccess else LensAmber,
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(16.dp),
                 )
                 Text(
                     text = label,
                     color = LensTextPrimary,
-                    fontSize = 12.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                 )
@@ -596,44 +599,46 @@ internal fun RadialArcMenuOverlay(
                 .align(if (dockOnRight) Alignment.TopEnd else Alignment.TopStart)
                 .offset {
                     val xPx = with(density) { 18.dp.roundToPx() }
-                    val yPx = (centerYPx + with(density) { 154.dp.toPx() })
+                    val yPx = (centerYPx + with(density) { 164.dp.toPx() })
                         .coerceAtMost(maxHPx - with(density) { 64.dp.toPx() })
                     IntOffset(if (dockOnRight) -xPx else xPx, yPx.roundToInt())
                 },
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier
+                    .height(34.dp)
                     .clip(RoundedCornerShape(999.dp))
                     .background(LensDarkBg)
                     .border(1.dp, LensHairline, RoundedCornerShape(999.dp))
                     .clickable(onClick = onToggleProjection)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Cast,
                     contentDescription = null,
                     tint = if (projectionActive) LensSuccess else LensTextSecondary,
-                    modifier = Modifier.size(13.dp),
+                    modifier = Modifier.size(14.dp),
                 )
                 Text(
                     text = if (projectionActive) "停投影" else "投影",
                     color = if (projectionActive) LensSuccess else LensTextSecondary,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                 )
             }
             Row(
                 modifier = Modifier
+                    .height(34.dp)
                     .clip(RoundedCornerShape(999.dp))
                     .background(LensDarkBg)
                     .border(1.dp, LensAmber.copy(alpha = 0.42f), RoundedCornerShape(999.dp))
                     .clickable(onClick = onOpenFullSettings)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
@@ -850,8 +855,8 @@ internal fun FloatingResultCardOverlay(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (liveCardHeightPx != null) Modifier.fillMaxHeight() else Modifier)
-                        .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(9.dp),
+                        .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     // 顶栏（按住拖动平移；右侧放精简模式/位置切换与关闭）
                     Row(
@@ -930,9 +935,9 @@ internal fun FloatingResultCardOverlay(
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            // 正常 / 学习模式一键互切
+                            // 正常 / 学习模式一键互切（统一 30dp 高度与圆角，拇指好点）
                             HeaderMiniChip(
                                 label = if (state.readingMode == LensReadingMode.LEARNING) "学习" else "正常",
                                 active = state.readingMode == LensReadingMode.LEARNING,
@@ -941,15 +946,15 @@ internal fun FloatingResultCardOverlay(
                             // 原位 / 旁侧一键互切
                             if (state.targetRect != null && !state.pinned) {
                                 HeaderMiniChip(
-                                    label = if (state.resultStyle == LensResultStyle.IN_PLACE) "⇄旁侧" else "⇄原位",
+                                    label = if (state.resultStyle == LensResultStyle.IN_PLACE) "旁侧" else "原位",
                                     active = false,
                                     onClick = onToggleResultStyle,
                                 )
                             }
                             Box(
                                 modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(9.dp))
                                     .background(Color(0x1AF4EFE6))
                                     .clickable(onClick = onDismiss),
                                 contentAlignment = Alignment.Center,
@@ -958,16 +963,16 @@ internal fun FloatingResultCardOverlay(
                                     imageVector = Icons.Outlined.Close,
                                     contentDescription = "关闭",
                                     tint = LensTextSecondary,
-                                    modifier = Modifier.size(14.dp),
+                                    modifier = Modifier.size(16.dp),
                                 )
                             }
                         }
                     }
 
-                    // 正文滚动区（稳住长按任意译文也可瞬时透视原图，完全不干扰上下滑动）
+                    // 正文滚动区（拉高卡片时自动撑开，让底部按钮组稳稳贴底）
                     Column(
                         modifier = Modifier
-                            .weight(1f, fill = false)
+                            .weight(1f, fill = liveCardHeightPx != null)
                             .verticalScroll(rememberScrollState())
                             .pointerInput(Unit) {
                                 val touchSlop = viewConfiguration.touchSlop
@@ -1264,245 +1269,232 @@ internal fun FloatingResultCardOverlay(
                         }
                     }
 
-                    // 辅助工具微行：按住透视原图（含钉住态）/ 朗读原文 / 正常模式下看原文
-                    Row(
+                    // 底部两行等宽对齐动作区（上行 36dp 辅助工具，下行 38dp 核心动作，统一 10dp 圆角与 4 列网格对齐）
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(if (peekingOriginal) LensAmber.copy(alpha = 0.28f) else Color(0x14F4EFE6))
-                                .border(1.dp, LensAmber.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
-                                .pointerInput(Unit) {
-                                    awaitEachGesture {
-                                        awaitFirstDown(requireUnconsumed = false)
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        try {
-                                            peekingOriginal = true
-                                            waitForUpOrCancellation()
-                                        } finally {
-                                            peekingOriginal = false
-                                        }
-                                    }
-                                }
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Visibility,
-                                contentDescription = "按住透视原图",
-                                tint = LensAmber,
-                                modifier = Modifier.size(12.dp),
-                            )
-                            Text(
-                                text = "按住透视",
-                                color = LensIvory,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-
-                        if (state.sourceText.isNotBlank()) {
-                            val isSpeakingSource = ttsState.isSpeaking && ttsState.activeText == state.sourceText.trim()
+                            // 按住透视原图（等宽占位 + 暖琥珀轻描边提示长按）
                             Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(if (isSpeakingSource) LensAmber.copy(alpha = 0.26f) else Color(0x14F4EFE6))
-                                    .then(
-                                        if (isSpeakingSource) Modifier.border(1.dp, LensAmber.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
-                                        else Modifier,
+                                    .weight(1f)
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (peekingOriginal) LensAmber.copy(alpha = 0.28f) else Color(0x14F4EFE6))
+                                    .border(
+                                        1.dp,
+                                        if (peekingOriginal) LensAmber else LensAmber.copy(alpha = 0.36f),
+                                        RoundedCornerShape(10.dp),
                                     )
-                                    .clickable {
+                                    .pointerInput(Unit) {
+                                        awaitEachGesture {
+                                            awaitFirstDown(requireUnconsumed = false)
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            try {
+                                                peekingOriginal = true
+                                                waitForUpOrCancellation()
+                                            } finally {
+                                                peekingOriginal = false
+                                            }
+                                        }
+                                    }
+                                    .padding(horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Visibility,
+                                    contentDescription = "按住透视原图",
+                                    tint = LensAmber,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                if (!compactActions) {
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = "透视",
+                                        color = LensIvory,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+
+                            if (state.sourceText.isNotBlank()) {
+                                val isSpeakingSource = ttsState.isSpeaking && ttsState.activeText == state.sourceText.trim()
+                                CardSecondaryToolButton(
+                                    label = if (isSpeakingSource) "停止" else "朗读",
+                                    icon = if (isSpeakingSource) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp,
+                                    active = isSpeakingSource,
+                                    iconOnly = compactActions,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
                                         if (ttsState.isSpeaking && isSpeakingSource) {
                                             JapaneseTtsPlayer.stop()
                                         } else {
                                             onSpeakText(state.sourceText)
                                         }
-                                    }
-                                    .padding(horizontal = 9.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = if (isSpeakingSource) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp,
-                                    contentDescription = if (isSpeakingSource) "停止朗读" else "朗读原文",
-                                    tint = LensAmber,
-                                    modifier = Modifier.size(12.dp),
+                                    },
                                 )
-                                Text(
-                                    text = if (isSpeakingSource) "停止" else "朗读",
-                                    color = if (isSpeakingSource) LensIvory else LensTextPrimary,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = if (isSpeakingSource) FontWeight.SemiBold else FontWeight.Medium,
-                                )
+
+                                if (state.readingMode == LensReadingMode.NORMAL) {
+                                    CardSecondaryToolButton(
+                                        label = if (showOriginalInNormal) "隐原文" else "原文",
+                                        icon = Icons.Outlined.Article,
+                                        active = showOriginalInNormal,
+                                        iconOnly = compactActions,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { showOriginalInNormal = !showOriginalInNormal },
+                                    )
+                                }
                             }
 
-                            if (state.readingMode == LensReadingMode.NORMAL) {
-                                Text(
-                                    text = if (showOriginalInNormal) "隐原文" else "看原文",
-                                    color = LensTextSecondary,
-                                    fontSize = 10.5.sp,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(Color(0x10F4EFE6))
-                                        .clickable { showOriginalInNormal = !showOriginalInNormal }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                            if (state.canDeepReadImage) {
+                                CardSecondaryToolButton(
+                                    label = "存图",
+                                    icon = Icons.Outlined.Download,
+                                    active = false,
+                                    iconOnly = compactActions,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = onSaveCropImage,
                                 )
                             }
                         }
 
-                        if (state.canDeepReadImage) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(Color(0x14F4EFE6))
-                                    .clickable(onClick = onSaveCropImage)
-                                    .padding(horizontal = 9.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Download,
-                                    contentDescription = "保存选区截图",
-                                    tint = LensAmber,
-                                    modifier = Modifier.size(12.dp),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            CardActionPill(
+                                label = "复制",
+                                icon = Icons.Outlined.ContentCopy,
+                                iconOnly = compactActions,
+                                modifier = Modifier.weight(1f),
+                                onClick = onCopy,
+                            )
+                            CardActionPill(
+                                label = "取字",
+                                icon = Icons.Outlined.TextFields,
+                                iconOnly = compactActions,
+                                modifier = Modifier.weight(1f),
+                                onClick = onWordPick,
+                            )
+                            CardActionPill(
+                                label = if (state.pinned) "取消钉" else "钉住",
+                                icon = Icons.Outlined.PushPin,
+                                highlighted = state.pinned,
+                                iconOnly = compactActions,
+                                modifier = Modifier.weight(1f),
+                                onClick = onTogglePin,
+                            )
+                            if (state.canDeepReadImage) {
+                                CardActionPill(
+                                    label = "精读",
+                                    icon = Icons.Outlined.AutoAwesome,
+                                    primary = true,
+                                    iconOnly = compactActions,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = onDeepRead,
                                 )
-                                Text(
-                                    text = "存图",
-                                    color = LensTextPrimary,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Medium,
+                            } else {
+                                CardActionPill(
+                                    label = if (state.savedSuccess) "已存" else "收藏",
+                                    icon = Icons.Outlined.BookmarkBorder,
+                                    primary = !state.savedSuccess,
+                                    iconOnly = compactActions,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = onSaveRecord,
                                 )
                             }
-                        }
-                    }
-
-                    // 底部主动作按钮行（右侧留出 12dp 与右下角缩放角标安全间距，窄宽态自动切换图标模式）
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(end = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        CardActionPill(
-                            label = "复制",
-                            icon = Icons.Outlined.ContentCopy,
-                            iconOnly = compactActions,
-                            modifier = Modifier.weight(1f),
-                            onClick = onCopy,
-                        )
-                        CardActionPill(
-                            label = "取字",
-                            icon = Icons.Outlined.TextFields,
-                            iconOnly = compactActions,
-                            modifier = Modifier.weight(1f),
-                            onClick = onWordPick,
-                        )
-                        CardActionPill(
-                            label = if (state.pinned) "取消钉" else "钉住",
-                            icon = Icons.Outlined.PushPin,
-                            highlighted = state.pinned,
-                            iconOnly = compactActions,
-                            modifier = Modifier.weight(1f),
-                            onClick = onTogglePin,
-                        )
-                        if (state.canDeepReadImage) {
-                            CardActionPill(
-                                label = "精读",
-                                icon = Icons.Outlined.AutoAwesome,
-                                primary = true,
-                                iconOnly = compactActions,
-                                modifier = Modifier.weight(1f),
-                                onClick = onDeepRead,
-                            )
-                        } else {
-                            CardActionPill(
-                                label = if (state.savedSuccess) "已存" else "收藏",
-                                icon = Icons.Outlined.BookmarkBorder,
-                                primary = !state.savedSuccess,
-                                iconOnly = compactActions,
-                                modifier = Modifier.weight(1f),
-                                onClick = onSaveRecord,
-                            )
                         }
                     }
                 }
 
-                // 方案 A：隐形右边拉宽热区（16dp）
+                // 方案 A：隐形右边拉宽热区（12dp，避开底部两行按钮区防止抢占点击）
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .padding(top = 24.dp, bottom = 30.dp)
-                        .width(16.dp)
+                        .padding(top = 42.dp, bottom = 98.dp)
+                        .width(12.dp)
                         .fillMaxHeight()
                         .onGloballyPositioned { rightHandleCoords = it }
                         .pointerInput(state.pinned, maxCardWidthPx) {
                             var grabOffsetX = 0f
-                            detectDragGestures(
-                                onDragStart = { startOffset ->
-                                    val cCoords = cardCoords ?: return@detectDragGestures
-                                    val hCoords = rightHandleCoords ?: return@detectDragGestures
-                                    val relX = hCoords.localToWindow(startOffset).x - cCoords.localToWindow(Offset.Zero).x
-                                    grabOffsetX = liveCardWidthPx - relX
-                                    resizingCard = true
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                },
-                                onDragEnd = {
-                                    resizingCard = false
-                                    onCardSizeChanged(liveCardWidthPx.roundToInt(), liveCardHeightPx?.roundToInt())
-                                },
-                                onDragCancel = { resizingCard = false },
-                            ) { change, _ ->
-                                change.consume()
-                                val cCoords = cardCoords ?: return@detectDragGestures
-                                val hCoords = rightHandleCoords ?: return@detectDragGestures
-                                val relX = hCoords.localToWindow(change.position).x - cCoords.localToWindow(Offset.Zero).x
-                                val nextW = (relX + grabOffsetX).coerceIn(minCardWidthPx, maxCardWidthPx)
-                                liveCardWidthPx = nextW
-                                if (state.pinned) {
-                                    onPinnedWindowResize(nextW.roundToInt(), liveCardHeightPx?.roundToInt())
-                                }
-                            }
-                        },
-                )
-
-                // 方案 A：未钉住态支持左缘隐形拉宽热区（16dp）
-                if (!state.pinned) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(top = 24.dp, bottom = 30.dp)
-                            .width(16.dp)
-                            .fillMaxHeight()
-                            .onGloballyPositioned { leftHandleCoords = it }
-                            .pointerInput(maxCardWidthPx) {
-                                var fixedRightX = 0f
-                                var grabOffsetLeft = 0f
+                            try {
                                 detectDragGestures(
                                     onDragStart = { startOffset ->
-                                        val hCoords = leftHandleCoords ?: return@detectDragGestures
-                                        fixedRightX = unpinnedX + liveCardWidthPx
-                                        grabOffsetLeft = hCoords.localToWindow(startOffset).x - unpinnedX
+                                        val cCoords = cardCoords ?: return@detectDragGestures
+                                        val hCoords = rightHandleCoords ?: return@detectDragGestures
+                                        val relX = hCoords.localToWindow(startOffset).x - cCoords.localToWindow(Offset.Zero).x
+                                        grabOffsetX = liveCardWidthPx - relX
                                         resizingCard = true
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     },
                                     onDragEnd = {
                                         resizingCard = false
-                                        onUnpinnedPositionChanged(unpinnedX.roundToInt(), unpinnedY.roundToInt())
                                         onCardSizeChanged(liveCardWidthPx.roundToInt(), liveCardHeightPx?.roundToInt())
                                     },
                                     onDragCancel = { resizingCard = false },
                                 ) { change, _ ->
                                     change.consume()
-                                    val hCoords = leftHandleCoords ?: return@detectDragGestures
-                                    val winX = hCoords.localToWindow(change.position).x
-                                    val targetLeft = (winX - grabOffsetLeft).coerceIn(minMarginPx, fixedRightX - minCardWidthPx)
-                                    val nextW = (fixedRightX - targetLeft).coerceIn(minCardWidthPx, maxCardWidthPx)
-                                    unpinnedX = fixedRightX - nextW
+                                    val cCoords = cardCoords ?: return@detectDragGestures
+                                    val hCoords = rightHandleCoords ?: return@detectDragGestures
+                                    val relX = hCoords.localToWindow(change.position).x - cCoords.localToWindow(Offset.Zero).x
+                                    val nextW = (relX + grabOffsetX).coerceIn(minCardWidthPx, maxCardWidthPx)
                                     liveCardWidthPx = nextW
+                                    if (state.pinned) {
+                                        onPinnedWindowResize(nextW.roundToInt(), liveCardHeightPx?.roundToInt())
+                                    }
+                                }
+                            } finally {
+                                resizingCard = false
+                            }
+                        },
+                )
+
+                // 方案 A：未钉住态支持左缘隐形拉宽热区（12dp，避开底部两行按钮区）
+                if (!state.pinned) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(top = 42.dp, bottom = 98.dp)
+                            .width(12.dp)
+                            .fillMaxHeight()
+                            .onGloballyPositioned { leftHandleCoords = it }
+                            .pointerInput(maxCardWidthPx) {
+                                var fixedRightX = 0f
+                                var grabOffsetLeft = 0f
+                                try {
+                                    detectDragGestures(
+                                        onDragStart = { startOffset ->
+                                            val hCoords = leftHandleCoords ?: return@detectDragGestures
+                                            fixedRightX = unpinnedX + liveCardWidthPx
+                                            grabOffsetLeft = hCoords.localToWindow(startOffset).x - unpinnedX
+                                            resizingCard = true
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        },
+                                        onDragEnd = {
+                                            resizingCard = false
+                                            onUnpinnedPositionChanged(unpinnedX.roundToInt(), unpinnedY.roundToInt())
+                                            onCardSizeChanged(liveCardWidthPx.roundToInt(), liveCardHeightPx?.roundToInt())
+                                        },
+                                        onDragCancel = { resizingCard = false },
+                                    ) { change, _ ->
+                                        change.consume()
+                                        val hCoords = leftHandleCoords ?: return@detectDragGestures
+                                        val winX = hCoords.localToWindow(change.position).x
+                                        val targetLeft = (winX - grabOffsetLeft).coerceIn(minMarginPx, fixedRightX - minCardWidthPx)
+                                        val nextW = (fixedRightX - targetLeft).coerceIn(minCardWidthPx, maxCardWidthPx)
+                                        unpinnedX = fixedRightX - nextW
+                                        liveCardWidthPx = nextW
+                                    }
+                                } finally {
+                                    resizingCard = false
                                 }
                             },
                     )
@@ -1536,31 +1528,35 @@ internal fun FloatingResultCardOverlay(
                         }
                         .pointerInput(state.pinned, maxCardHeightPx) {
                             var grabOffsetY = 0f
-                            detectDragGestures(
-                                onDragStart = { startOffset ->
+                            try {
+                                detectDragGestures(
+                                    onDragStart = { startOffset ->
+                                        val cCoords = cardCoords ?: return@detectDragGestures
+                                        val hCoords = bottomHandleCoords ?: return@detectDragGestures
+                                        val relY = hCoords.localToWindow(startOffset).y - cCoords.localToWindow(Offset.Zero).y
+                                        val startH = liveCardHeightPx ?: measuredCardHeightPx.coerceAtLeast(minCardHeightPx)
+                                        grabOffsetY = startH - relY
+                                        resizingCard = true
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    },
+                                    onDragEnd = {
+                                        resizingCard = false
+                                        onCardSizeChanged(liveCardWidthPx.roundToInt(), liveCardHeightPx?.roundToInt())
+                                    },
+                                    onDragCancel = { resizingCard = false },
+                                ) { change, _ ->
+                                    change.consume()
                                     val cCoords = cardCoords ?: return@detectDragGestures
                                     val hCoords = bottomHandleCoords ?: return@detectDragGestures
-                                    val relY = hCoords.localToWindow(startOffset).y - cCoords.localToWindow(Offset.Zero).y
-                                    val startH = liveCardHeightPx ?: measuredCardHeightPx.coerceAtLeast(minCardHeightPx)
-                                    grabOffsetY = startH - relY
-                                    resizingCard = true
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                },
-                                onDragEnd = {
-                                    resizingCard = false
-                                    onCardSizeChanged(liveCardWidthPx.roundToInt(), liveCardHeightPx?.roundToInt())
-                                },
-                                onDragCancel = { resizingCard = false },
-                            ) { change, _ ->
-                                change.consume()
-                                val cCoords = cardCoords ?: return@detectDragGestures
-                                val hCoords = bottomHandleCoords ?: return@detectDragGestures
-                                val relY = hCoords.localToWindow(change.position).y - cCoords.localToWindow(Offset.Zero).y
-                                val nextH = (relY + grabOffsetY).coerceIn(minCardHeightPx, maxCardHeightPx)
-                                liveCardHeightPx = nextH
-                                if (state.pinned) {
-                                    onPinnedWindowResize(liveCardWidthPx.roundToInt(), nextH.roundToInt())
+                                    val relY = hCoords.localToWindow(change.position).y - cCoords.localToWindow(Offset.Zero).y
+                                    val nextH = (relY + grabOffsetY).coerceIn(minCardHeightPx, maxCardHeightPx)
+                                    liveCardHeightPx = nextH
+                                    if (state.pinned) {
+                                        onPinnedWindowResize(liveCardWidthPx.roundToInt(), nextH.roundToInt())
+                                    }
                                 }
+                            } finally {
+                                resizingCard = false
                             }
                         },
                     contentAlignment = Alignment.BottomCenter,
@@ -1584,7 +1580,7 @@ internal fun FloatingResultCardOverlay(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .size(30.dp)
+                        .size(24.dp)
                         .onGloballyPositioned { cornerHandleCoords = it }
                         .pointerInput(Unit) {
                             detectTapGestures(
@@ -1597,36 +1593,40 @@ internal fun FloatingResultCardOverlay(
                         .pointerInput(state.pinned, maxCardWidthPx, maxCardHeightPx) {
                             var grabOffsetX = 0f
                             var grabOffsetY = 0f
-                            detectDragGestures(
-                                onDragStart = { startOffset ->
+                            try {
+                                detectDragGestures(
+                                    onDragStart = { startOffset ->
+                                        val cCoords = cardCoords ?: return@detectDragGestures
+                                        val hCoords = cornerHandleCoords ?: return@detectDragGestures
+                                        val cardOrigin = cCoords.localToWindow(Offset.Zero)
+                                        val rel = hCoords.localToWindow(startOffset) - cardOrigin
+                                        val startH = liveCardHeightPx ?: measuredCardHeightPx.coerceAtLeast(minCardHeightPx)
+                                        grabOffsetX = liveCardWidthPx - rel.x
+                                        grabOffsetY = startH - rel.y
+                                        resizingCard = true
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    },
+                                    onDragEnd = {
+                                        resizingCard = false
+                                        onCardSizeChanged(liveCardWidthPx.roundToInt(), liveCardHeightPx?.roundToInt())
+                                    },
+                                    onDragCancel = { resizingCard = false },
+                                ) { change, _ ->
+                                    change.consume()
                                     val cCoords = cardCoords ?: return@detectDragGestures
                                     val hCoords = cornerHandleCoords ?: return@detectDragGestures
                                     val cardOrigin = cCoords.localToWindow(Offset.Zero)
-                                    val rel = hCoords.localToWindow(startOffset) - cardOrigin
-                                    val startH = liveCardHeightPx ?: measuredCardHeightPx.coerceAtLeast(minCardHeightPx)
-                                    grabOffsetX = liveCardWidthPx - rel.x
-                                    grabOffsetY = startH - rel.y
-                                    resizingCard = true
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                },
-                                onDragEnd = {
-                                    resizingCard = false
-                                    onCardSizeChanged(liveCardWidthPx.roundToInt(), liveCardHeightPx?.roundToInt())
-                                },
-                                onDragCancel = { resizingCard = false },
-                            ) { change, _ ->
-                                change.consume()
-                                val cCoords = cardCoords ?: return@detectDragGestures
-                                val hCoords = cornerHandleCoords ?: return@detectDragGestures
-                                val cardOrigin = cCoords.localToWindow(Offset.Zero)
-                                val rel = hCoords.localToWindow(change.position) - cardOrigin
-                                val nextW = (rel.x + grabOffsetX).coerceIn(minCardWidthPx, maxCardWidthPx)
-                                val nextH = (rel.y + grabOffsetY).coerceIn(minCardHeightPx, maxCardHeightPx)
-                                liveCardWidthPx = nextW
-                                liveCardHeightPx = nextH
-                                if (state.pinned) {
-                                    onPinnedWindowResize(nextW.roundToInt(), nextH.roundToInt())
+                                    val rel = hCoords.localToWindow(change.position) - cardOrigin
+                                    val nextW = (rel.x + grabOffsetX).coerceIn(minCardWidthPx, maxCardWidthPx)
+                                    val nextH = (rel.y + grabOffsetY).coerceIn(minCardHeightPx, maxCardHeightPx)
+                                    liveCardWidthPx = nextW
+                                    liveCardHeightPx = nextH
+                                    if (state.pinned) {
+                                        onPinnedWindowResize(nextW.roundToInt(), nextH.roundToInt())
+                                    }
                                 }
+                            } finally {
+                                resizingCard = false
                             }
                         },
                     contentAlignment = Alignment.BottomEnd,
@@ -1903,23 +1903,67 @@ private fun HeaderMiniChip(
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (active) LensAmber.copy(alpha = 0.24f) else Color(0x14F4EFE6))
+            .height(30.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (active) LensAmber.copy(alpha = 0.24f) else Color(0x18F4EFE6))
             .border(
                 1.dp,
                 if (active) LensAmber.copy(alpha = 0.65f) else Color.Transparent,
-                RoundedCornerShape(999.dp),
+                RoundedCornerShape(9.dp),
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 7.dp, vertical = 3.dp),
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            color = if (active) LensIvory else LensTextSecondary,
-            fontSize = 10.5.sp,
+            color = if (active) LensIvory else LensTextPrimary.copy(alpha = 0.85f),
+            fontSize = 11.5.sp,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
         )
+    }
+}
+
+@Composable
+private fun CardSecondaryToolButton(
+    label: String,
+    icon: ImageVector,
+    active: Boolean,
+    iconOnly: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val bg = if (active) LensAmber.copy(alpha = 0.24f) else Color(0x14F4EFE6)
+    val borderColor = if (active) LensAmber.copy(alpha = 0.68f) else LensHairline
+    Row(
+        modifier = modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (active) LensAmber else LensAmber.copy(alpha = 0.88f),
+            modifier = Modifier.size(14.dp),
+        )
+        if (!iconOnly) {
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = label,
+                color = if (active) LensIvory else LensTextPrimary.copy(alpha = 0.90f),
+                fontSize = 11.5.sp,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -3228,11 +3272,11 @@ private fun CardActionPill(
     }
     Row(
         modifier = modifier
-            .height(31.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .height(38.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(bg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -3240,14 +3284,14 @@ private fun CardActionPill(
             imageVector = icon,
             contentDescription = label,
             tint = fg,
-            modifier = Modifier.size(13.dp),
+            modifier = Modifier.size(15.dp),
         )
         if (!iconOnly) {
-            Spacer(Modifier.width(3.dp))
+            Spacer(Modifier.width(4.dp))
             Text(
                 text = label,
                 color = fg,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 fontWeight = if (primary) FontWeight.Bold else FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

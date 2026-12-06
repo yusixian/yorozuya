@@ -37,11 +37,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -156,6 +158,18 @@ fun YorozuyaResizableSplitPane(
         var lastBelowThreshold by remember { mutableStateOf(effectiveCollapsed) }
         var splitRootLeftPx by remember { mutableFloatStateOf(0f) }
         var handleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
+        DisposableEffect(paneKey) {
+            onDispose { isDragging = false }
+        }
+
+        val latestMaxAllowed by rememberUpdatedState(maxAllowed)
+        val latestMinExpanded by rememberUpdatedState(minExpanded)
+        val latestPersistedExpanded by rememberUpdatedState(persistedExpanded)
+        val latestEffectiveCollapsed by rememberUpdatedState(effectiveCollapsed)
+        val latestRailW by rememberUpdatedState(railW)
+        val latestSnapThreshold by rememberUpdatedState(snapThreshold)
+        val latestCommitLayout by rememberUpdatedState(::commitLayout)
 
         val targetWidth = when {
             isDragging -> dragWidthDp
@@ -286,49 +300,55 @@ fun YorozuyaResizableSplitPane(
                     .width(handleWidthDp)
                     .fillMaxHeight()
                     .onGloballyPositioned { handleCoords = it }
-                    .pointerInput(defaultInt) {
+                    .pointerInput(paneKey, defaultInt) {
                         detectTapGestures(
                             onDoubleTap = {
+                                isDragging = false
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                commitLayout(defaultInt, false)
+                                latestCommitLayout(defaultInt, false)
                             },
                         )
                     }
-                    .pointerInput(maxAllowed, persistedExpanded, effectiveCollapsed, railW) {
-                        detectHorizontalDragGestures(
-                            onDragStart = {
-                                isDragging = true
-                                dragWidthDp = if (effectiveCollapsed) railW else persistedExpanded
-                                lastBelowThreshold = dragWidthDp < snapThreshold
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            },
-                            onHorizontalDrag = { change, _ ->
-                                change.consume()
-                                val coords = handleCoords ?: return@detectHorizontalDragGestures
-                                val rootX = coords.localToRoot(change.position).x
-                                val rawDp = with(density) { (rootX - splitRootLeftPx).toDp().value }
-                                val clamped = rawDp.coerceIn(railW, maxAllowed)
-                                dragWidthDp = clamped
-                                val nowBelow = clamped < snapThreshold
-                                if (nowBelow != lastBelowThreshold) {
-                                    lastBelowThreshold = nowBelow
+                    .pointerInput(paneKey) {
+                        try {
+                            detectHorizontalDragGestures(
+                                onDragStart = {
+                                    isDragging = true
+                                    dragWidthDp = if (latestEffectiveCollapsed) latestRailW else latestPersistedExpanded
+                                    lastBelowThreshold = dragWidthDp < latestSnapThreshold
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                            },
-                            onDragEnd = {
-                                val shouldCollapse = dragWidthDp < snapThreshold
-                                val nextWidth = if (shouldCollapse) {
-                                    persistedExpanded.roundToInt()
-                                } else {
-                                    dragWidthDp.coerceIn(minExpanded, maxAllowed).roundToInt()
-                                }
-                                isDragging = false
-                                commitLayout(nextWidth, shouldCollapse)
-                            },
-                            onDragCancel = {
-                                isDragging = false
-                            },
-                        )
+                                },
+                                onHorizontalDrag = { change, _ ->
+                                    change.consume()
+                                    val coords = handleCoords ?: return@detectHorizontalDragGestures
+                                    val rootX = coords.localToRoot(change.position).x
+                                    val rawDp = with(density) { (rootX - splitRootLeftPx).toDp().value }
+                                    val clamped = rawDp.coerceIn(latestRailW, latestMaxAllowed)
+                                    dragWidthDp = clamped
+                                    val nowBelow = clamped < latestSnapThreshold
+                                    if (nowBelow != lastBelowThreshold) {
+                                        lastBelowThreshold = nowBelow
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                },
+                                onDragEnd = {
+                                    val shouldCollapse = dragWidthDp < latestSnapThreshold
+                                    val nextWidth = if (shouldCollapse) {
+                                        latestPersistedExpanded.roundToInt()
+                                    } else {
+                                        dragWidthDp.coerceIn(latestMinExpanded, latestMaxAllowed).roundToInt()
+                                    }
+                                    isDragging = false
+                                    latestCommitLayout(nextWidth, shouldCollapse)
+                                },
+                                onDragCancel = {
+                                    isDragging = false
+                                },
+                            )
+                        } finally {
+                            // 防止系统手势拦截、折叠屏切态或协程取消时跳过 onDragCancel 导致 "212 dp" 浮标永久卡死
+                            isDragging = false
+                        }
                     },
                 contentAlignment = if (isFullyCollapsedIdle) Alignment.CenterStart else Alignment.Center,
             ) {
