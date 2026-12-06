@@ -140,6 +140,12 @@ data class CustomPocketTool(
 )
 
 @Serializable
+enum class ToolAssistModelMode(val label: String) {
+    ON_DEVICE_LOCAL("端侧 / 本地模型"),
+    SAVED_PROVIDER("已配接口"),
+}
+
+@Serializable
 data class PocketToolsConfig(
     val version: Int = 1,
     val showHomeShelf: Boolean = true,
@@ -152,6 +158,12 @@ data class PocketToolsConfig(
     val fxHistorySource: String = FxHistorySourcePreference.ECB.id,
     val fxAiProviderId: String = "",
     val fxAiModelOverride: String = "",
+    val toolAssistMode: String = ToolAssistModelMode.SAVED_PROVIDER.name,
+    val toolAssistLocalBaseUrl: String = "http://127.0.0.1:11434/v1",
+    val toolAssistLocalModel: String = "qwen2.5:3b",
+    val toolAssistLocalVision: Boolean = false,
+    val toolAssistProviderId: String = "",
+    val toolAssistModelOverride: String = "",
     val sidebarWidthDp: Int = 252,
     val sidebarCollapsedRail: Boolean = false,
     val savedBirthYear: Int = 1998,

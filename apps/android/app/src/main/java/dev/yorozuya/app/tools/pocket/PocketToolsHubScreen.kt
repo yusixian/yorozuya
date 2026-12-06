@@ -141,6 +141,17 @@ fun PocketToolsHubScreen(
         userPrompt: String,
         attachments: List<AiMediaAttachment>,
     ) -> Result<String>,
+    onAskToolAssistAi: suspend (
+        systemPrompt: String,
+        userPrompt: String,
+        attachments: List<AiMediaAttachment>,
+    ) -> Result<String> = onAskAiSimple,
+    onExtractLocalOcr: suspend (android.net.Uri) -> Result<String> = {
+        Result.failure(IllegalStateException("端侧离线 OCR 未初始化"))
+    },
+    onTestLocalAssistEndpoint: suspend (baseUrl: String) -> Result<List<String>> = {
+        Result.failure(IllegalStateException("本地端点探测未初始化"))
+    },
     onSaveToRecords: suspend (title: String, markdown: String) -> Result<String>,
     modifier: Modifier = Modifier,
 ) {
@@ -148,6 +159,29 @@ fun PocketToolsHubScreen(
     val extColors = LocalYorozuyaColors.current
     val scope = rememberCoroutineScope()
     val speakJa = rememberJapaneseTts()
+
+    val assistRuntime = remember(config, providers, imagePreprocessor) {
+        ToolAssistRuntime(
+            config = config,
+            providers = providers,
+            imagePreprocessor = imagePreprocessor,
+            onAskAssistAi = onAskToolAssistAi,
+            onExtractLocalOcr = onExtractLocalOcr,
+            onTestLocalEndpoint = onTestLocalAssistEndpoint,
+            onSaveAssistModelConfig = { mode, localUrl, localModel, localVision, pid, override ->
+                scope.launch {
+                    configStore.setToolAssistModelConfig(
+                        mode = mode,
+                        localBaseUrl = localUrl,
+                        localModel = localModel,
+                        localVision = localVision,
+                        providerId = pid,
+                        modelOverride = override,
+                    )
+                }
+            },
+        )
+    }
 
     val enabledDescriptors = remember(config) { PocketToolRegistry.enabledDescriptorsInOrder(config) }
     val selectableDescriptors = remember(enabledDescriptors) {
@@ -274,12 +308,14 @@ fun PocketToolsHubScreen(
                             onSaveCustomPhrase = { item -> scope.launch { configStore.upsertPhraseCard(item) } },
                             onDeleteCustomPhrase = { id -> scope.launch { configStore.deletePhraseCard(id) } },
                             onAskAiSimple = { sys, user -> onAskAiSimple(sys, user, emptyList()) },
+                            assistRuntime = assistRuntime,
                         )
 
                         PocketToolIds.ADDRESS_CARD -> PersonalAddressCardPane(
                             card = config.personalCard,
                             onSaveCard = { card -> scope.launch { configStore.savePersonalCard(card) } },
                             onShowFullScreen = { fullScreenPayload = it },
+                            assistRuntime = assistRuntime,
                         )
 
                         PocketToolIds.TAX_FX -> FxStudioPane(
@@ -334,6 +370,7 @@ fun PocketToolsHubScreen(
                                                 if (selectedToolId == id) selectedToolId = null
                                             }
                                         },
+                                        assistRuntime = assistRuntime,
                                     )
 
                                     CustomToolKind.HTML_MICRO_APP -> SandboxedMicroAppPane(

@@ -118,6 +118,9 @@ import dev.yorozuya.app.core.di.AppContainer
 import dev.yorozuya.app.core.model.AnalysisResult
 import dev.yorozuya.app.core.model.AnalysisStatus
 import dev.yorozuya.app.core.model.CaptureRecord
+import dev.yorozuya.app.core.model.ProviderCapabilities
+import dev.yorozuya.app.core.model.ProviderProfile
+import dev.yorozuya.app.core.model.ProviderProtocol
 import dev.yorozuya.app.core.model.RecordStatus
 import dev.yorozuya.app.core.model.RecordToolType
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
@@ -134,10 +137,12 @@ import dev.yorozuya.app.tools.audio.AudioToolScreen
 import dev.yorozuya.app.tools.audio.RecordingPhase
 import dev.yorozuya.app.tools.lens.ScreenLensHubScreen
 import dev.yorozuya.app.tools.lens.ScreenLensRuntime
+import dev.yorozuya.app.tools.pocket.PocketToolAiAssistEngine
 import dev.yorozuya.app.tools.pocket.PocketToolIds
 import dev.yorozuya.app.tools.pocket.PocketToolRegistry
 import dev.yorozuya.app.tools.pocket.PocketToolsConfig
 import dev.yorozuya.app.tools.pocket.PocketToolsHubScreen
+import dev.yorozuya.app.tools.pocket.ToolAssistModelMode
 import dev.yorozuya.app.tools.pocket.pocketToolIcon
 import dev.yorozuya.app.tools.vision.VisionToolScreen
 import dev.yorozuya.app.ui.adaptive.FoldableLayoutMode
@@ -651,6 +656,128 @@ fun YorozuyaApp(
                 val askPocketAiSimple: suspend (String, String, List<AiMediaAttachment>) -> Result<String> =
                     { sys, user, atts -> streamPocketAi(sys, user, atts) {} }
 
+                val askToolAssistAi: suspend (String, String, List<AiMediaAttachment>) -> Result<String> =
+                    { sysPrompt, userPrompt, attachments ->
+                        val cfg = container.pocketToolConfigStore.currentConfig()
+                        val assistMode = PocketToolAiAssistEngine.resolveAssistMode(cfg)
+                        val resolvedPair: Result<Pair<ProviderProfile, String>> = when (assistMode) {
+                            ToolAssistModelMode.ON_DEVICE_LOCAL -> {
+                                val baseUrl = cfg.toolAssistLocalBaseUrl.trim()
+                                val localModel = cfg.toolAssistLocalModel.trim()
+                                when {
+                                    baseUrl.isBlank() -> Result.failure(IllegalStateException("请先在模型设置中填写端侧/本地服务地址"))
+                                    localModel.isBlank() -> Result.failure(IllegalStateException("请先在模型设置中填写本地模型名称"))
+                                    else -> {
+                                        val now = TimeUtil.nowIsoUtc()
+                                        Result.success(
+                                            ProviderProfile(
+                                                id = "tool_assist_local",
+                                                name = "端侧本地模型",
+                                                protocol = ProviderProtocol.OPENAI_COMPATIBLE,
+                                                baseUrl = baseUrl,
+                                                defaultModel = localModel,
+                                                secretRef = "",
+                                                capabilities = ProviderCapabilities(
+                                                    vision = cfg.toolAssistLocalVision,
+                                                    audio = false,
+                                                    streaming = true,
+                                                    stt = false,
+                                                ),
+                                                createdAt = now,
+                                                updatedAt = now,
+                                            ) to "",
+                                        )
+                                    }
+                                }
+                            }
+
+                            ToolAssistModelMode.SAVED_PROVIDER -> {
+                                val profile = providers.firstOrNull { it.id == cfg.toolAssistProviderId && cfg.toolAssistProviderId.isNotBlank() }
+                                    ?: providers.firstOrNull { it.isDefault }
+                                    ?: providers.firstOrNull()
+                                if (profile == null) {
+                                    Result.failure(IllegalStateException("请先在「切换端侧/模型」配置端侧模型，或在设置中配置接口"))
+                                } else {
+                                    val key = container.repository.getProviderApiKey(profile).orEmpty()
+                                    val allowEmptyKey = PocketToolAiAssistEngine.isLocalEndpoint(profile.baseUrl)
+                                    if (key.isBlank() && !allowEmptyKey) {
+                                        Result.failure(IllegalStateException("接口「${profile.name}」未配置 API Key"))
+                                    } else {
+                                        Result.success(profile to key)
+                                    }
+                                }
+                            }
+                        }
+
+                        resolvedPair.fold(
+                            onFailure = { Result.failure(it) },
+                            onSuccess = { (profile, apiKey) ->
+                                val modelOverride = if (assistMode == ToolAssistModelMode.SAVED_PROVIDER) {
+                                    cfg.toolAssistModelOverride.trim().takeIf { it.isNotEmpty() }
+                                } else {
+                                    null
+                                }
+                                val sb = StringBuilder()
+                                var errText: String? = null
+                                runCatching {
+                                    container.aiClient.streamAnalyze(
+                                        request = AiRequest(
+                                            profile = profile,
+                                            systemPrompt = sysPrompt,
+                                            userPrompt = userPrompt,
+                                            attachments = attachments,
+                                            modelOverride = modelOverride,
+                                        ),
+                                        apiKey = apiKey,
+                                    ).collect { ev ->
+                                        when (ev) {
+                                            is AiStreamEvent.Delta -> sb.append(ev.text)
+                                            is AiStreamEvent.Error -> errText = ev.message
+                                            is AiStreamEvent.Completed -> Unit
+                                        }
+                                    }
+                                }.onFailure { errText = it.message ?: "工具 AI 请求异常" }
+                                val text = sb.toString().trim()
+                                if (text.isBlank()) {
+                                    Result.failure(IllegalStateException(errText ?: "AI 未返回内容"))
+                                } else {
+                                    Result.success(text)
+                                }
+                            },
+                        )
+                    }
+
+                val extractLocalOcrForUri: suspend (android.net.Uri) -> Result<String> = { uri ->
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching {
+                            val bmp = context.contentResolver.openInputStream(uri)?.use { stream ->
+                                android.graphics.BitmapFactory.decodeStream(stream)
+                            } ?: error("无法读取所选图片")
+                            try {
+                                container.localOcrEngine.recognize(bmp).getOrThrow().fullText
+                            } finally {
+                                if (!bmp.isRecycled) bmp.recycle()
+                            }
+                        }
+                    }
+                }
+
+                val probeLocalAssistModels: suspend (String) -> Result<List<String>> = { baseUrl ->
+                    val now = TimeUtil.nowIsoUtc()
+                    val probeProfile = ProviderProfile(
+                        id = "tool_assist_local_probe",
+                        name = "端侧本地模型探测",
+                        protocol = ProviderProtocol.OPENAI_COMPATIBLE,
+                        baseUrl = baseUrl.trim(),
+                        defaultModel = "local",
+                        secretRef = "",
+                        capabilities = ProviderCapabilities(vision = false, audio = false, streaming = true),
+                        createdAt = now,
+                        updatedAt = now,
+                    )
+                    container.aiClient.fetchModels(probeProfile, apiKey = "")
+                }
+
                 val streamFxAdvisorAi: suspend (
                     String,
                     String,
@@ -753,6 +880,9 @@ fun YorozuyaApp(
                         onStreamAi = streamPocketAi,
                         onStreamFxAdvisor = streamFxAdvisorAi,
                         onAskAiSimple = askPocketAiSimple,
+                        onAskToolAssistAi = askToolAssistAi,
+                        onExtractLocalOcr = extractLocalOcrForUri,
+                        onTestLocalAssistEndpoint = probeLocalAssistModels,
                         onSaveToRecords = savePocketRecord,
                         modifier = Modifier.fillMaxSize(),
                     )

@@ -113,6 +113,7 @@ internal fun DeclarativeFormToolPane(
     onExportJson: (CustomPocketTool) -> Unit,
     onRequestIterate: (CustomPocketTool, String?) -> Unit,
     onDeleteTool: (String) -> Unit,
+    assistRuntime: ToolAssistRuntime? = null,
 ) {
     val context = LocalContext.current
     val extColors = LocalYorozuyaColors.current
@@ -180,6 +181,27 @@ internal fun DeclarativeFormToolPane(
                 icon = Icons.Outlined.DeleteOutline,
                 height = 32.dp,
                 onClick = { confirmDelete = true },
+            )
+        }
+
+        if (assistRuntime != null && spec.fields.isNotEmpty()) {
+            val formFields = spec.fields.map { f ->
+                AssistFieldSchema(
+                    key = f.key,
+                    label = f.label,
+                    currentValue = values[f.key].orEmpty(),
+                    hint = f.placeholder,
+                    options = if (f.type == FormFieldType.SWITCH) listOf("是", "否") else f.options,
+                )
+            }
+            PocketToolAiAssistCard(
+                toolTitle = tool.title,
+                fields = formFields,
+                runtime = assistRuntime,
+                placeholder = "一句话描述需求或选一张照片，AI 自动帮你填满下方表单并检查漏项…",
+                onApplyPatches = { patches ->
+                    patches.forEach { (k, v) -> values[k] = v }
+                },
             )
         }
 

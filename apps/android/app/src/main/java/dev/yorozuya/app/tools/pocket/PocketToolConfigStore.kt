@@ -80,6 +80,24 @@ class PocketToolConfigStore(private val context: Context) {
         )
     }
 
+    suspend fun setToolAssistModelConfig(
+        mode: ToolAssistModelMode,
+        localBaseUrl: String,
+        localModel: String,
+        localVision: Boolean,
+        providerId: String,
+        modelOverride: String,
+    ) = update { cfg ->
+        cfg.copy(
+            toolAssistMode = mode.name,
+            toolAssistLocalBaseUrl = localBaseUrl.trim().ifBlank { "http://127.0.0.1:11434/v1" },
+            toolAssistLocalModel = localModel.trim(),
+            toolAssistLocalVision = localVision,
+            toolAssistProviderId = providerId.trim(),
+            toolAssistModelOverride = modelOverride.trim(),
+        )
+    }
+
     suspend fun setSidebarLayout(widthDp: Int, collapsedRail: Boolean) = update { cfg ->
         cfg.copy(
             sidebarWidthDp = widthDp.coerceIn(188, 320),

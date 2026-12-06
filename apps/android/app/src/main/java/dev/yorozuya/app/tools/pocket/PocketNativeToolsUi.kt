@@ -90,6 +90,7 @@ internal fun PhraseCardToolPane(
     onSaveCustomPhrase: (PhraseCardItem) -> Unit,
     onDeleteCustomPhrase: (String) -> Unit,
     onAskAiSimple: suspend (systemPrompt: String, userPrompt: String) -> Result<String>,
+    assistRuntime: ToolAssistRuntime? = null,
 ) {
     val context = LocalContext.current
     val extColors = LocalYorozuyaColors.current
@@ -457,7 +458,34 @@ internal fun PhraseCardToolPane(
                 )
             },
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (assistRuntime != null) {
+                    val phraseFields = remember(title, ja, furi, zh) {
+                        listOf(
+                            AssistFieldSchema("zhTitle", "场景标题（中文）", title, "简短中文标题"),
+                            AssistFieldSchema("jaText", "日文正文", ja, "自然礼貌的日文敬语"),
+                            AssistFieldSchema("furigana", "假名读音", furi, "平假名读音，空格分节"),
+                            AssistFieldSchema("zhExplain", "中文核对说明", zh, "方便自己一眼核对"),
+                        )
+                    }
+                    PocketToolAiAssistCard(
+                        toolTitle = "日文出示卡片（手写卡）",
+                        fields = phraseFields,
+                        runtime = assistRuntime,
+                        placeholder = "描述场景，如：对坚果过敏、不要放香菜，请帮我写成礼貌日文…",
+                        onApplyPatches = { patches ->
+                            patches["zhTitle"]?.let { title = it }
+                            patches["jaText"]?.let { ja = it }
+                            patches["furigana"]?.let { furi = it }
+                            patches["zhExplain"]?.let { zh = it }
+                        },
+                    )
+                }
                 YorozuyaLabeledField("场景标题（中文）", title, { title = it }, placeholder = "例如：免税袋不要拆封确认")
                 YorozuyaLabeledField("日文正文（必填）", ja, { ja = it }, placeholder = "例：免税品は出国まで開封しないでくださいか？", singleLine = false, minHeight = 76.dp)
                 YorozuyaLabeledField("假名读音（可选）", furi, { furi = it }, placeholder = "例：めんぜいひん は...")
@@ -475,6 +503,7 @@ internal fun PersonalAddressCardPane(
     card: PersonalAddressCard,
     onSaveCard: (PersonalAddressCard) -> Unit,
     onShowFullScreen: (FullScreenCardPayload) -> Unit,
+    assistRuntime: ToolAssistRuntime? = null,
 ) {
     val context = LocalContext.current
     val extColors = LocalYorozuyaColors.current
@@ -501,6 +530,41 @@ internal fun PersonalAddressCardPane(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (assistRuntime != null) {
+            val addressFields = remember(card) {
+                listOf(
+                    AssistFieldSchema("nameKanji", "姓名（汉字 / 拼音）", card.nameKanji, "例：林 悠真"),
+                    AssistFieldSchema("nameKatakana", "片假名姓名（フリガナ）", card.nameKatakana, "标准全角片假名，例：リン ユウマ"),
+                    AssistFieldSchema("postalCode", "邮编（7位，不带〒）", card.postalCode, "例：155-0031"),
+                    AssistFieldSchema("addressJa", "日文住址", card.addressJa, "都道府县市区町村番地"),
+                    AssistFieldSchema("buildingJa", "建筑 / 房间号", card.buildingJa, "例：下北沢メゾン 302号室"),
+                    AssistFieldSchema("phone", "日本手机号", card.phone, "例：080-0000-0123"),
+                    AssistFieldSchema("emergencyContact", "紧急联系人", card.emergencyContact, "例：緊急連絡先：090-0000-0456（友人）"),
+                    AssistFieldSchema("bloodAndAllergy", "过敏史 / 血型", card.bloodAndAllergy, "例：アレルギー：エビ・カニ / 血液型：O"),
+                )
+            }
+            PocketToolAiAssistCard(
+                toolTitle = "地址 & 片假名卡",
+                fields = addressFields,
+                runtime = assistRuntime,
+                placeholder = "粘贴一段中文/日文住址、姓名、过敏史，或选一张在留卡/租房合同照片…",
+                sensitiveLocalHint = true,
+                onApplyPatches = { patches ->
+                    val next = card.copy(
+                        nameKanji = patches["nameKanji"] ?: card.nameKanji,
+                        nameKatakana = patches["nameKatakana"] ?: card.nameKatakana,
+                        postalCode = (patches["postalCode"] ?: card.postalCode).removePrefix("〒").trim(),
+                        addressJa = patches["addressJa"] ?: card.addressJa,
+                        buildingJa = patches["buildingJa"] ?: card.buildingJa,
+                        phone = patches["phone"] ?: card.phone,
+                        emergencyContact = patches["emergencyContact"] ?: card.emergencyContact,
+                        bloodAndAllergy = patches["bloodAndAllergy"] ?: card.bloodAndAllergy,
+                    )
+                    onSaveCard(next)
+                },
+            )
+        }
+
         // 快捷场景勾选预设（打车只亮住址 / 寄件填表 / 就医全览）
         Row(
             modifier = Modifier
