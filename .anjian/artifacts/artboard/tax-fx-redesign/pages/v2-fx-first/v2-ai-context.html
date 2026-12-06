@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>AI 汇率顾问 & 全 App 统一 Fetch 模型选择弹窗</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: #141210; color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", "Noto Sans CJK SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .shell { height: 100%; display: flex; flex-direction: column; position: relative; }
+
+  .sysbar {
+    height: 32px; padding: 0 18px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 600; color: #9C9387;
+  }
+  .main { flex: 1; display: flex; min-height: 0; border-top: 1px solid rgba(244,239,230,0.08); }
+
+  /* Background: Real Foldable Shell with AI Advisor Tab */
+  .sidebar {
+    width: 238px; background: #141210; border-right: 1px solid rgba(244,239,230,0.08);
+    padding: 14px 12px 10px; display: flex; flex-direction: column; gap: 10px;
+    opacity: 0.45;
+  }
+  .sb-title { font-size: 17px; font-weight: 700; }
+  .sb-sub { font-size: 11px; color: #8A8176; margin-top: 2px; }
+  .lens-card {
+    display: flex; align-items: center; gap: 10px; padding: 10px 11px; border-radius: 13px;
+    background: rgba(136,179,151,0.07); border: 1px solid rgba(136,179,151,0.24);
+  }
+  .lens-ico { width: 32px; height: 32px; border-radius: 9px; background: rgba(136,179,151,0.14); color: #88B397; display: flex; align-items: center; justify-content: center; }
+  .ai-cta { height: 36px; border-radius: 999px; background: #EFE9DE; color: #161412; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 5px; }
+  .titem { display: flex; align-items: center; gap: 10px; padding: 8px 9px; border-radius: 11px; border: 1px solid transparent; }
+  .titem.on { background: rgba(217,167,115,0.09); border-color: rgba(217,167,115,0.30); }
+  .tico { width: 28px; height: 28px; border-radius: 8px; background: #12100E; color: #8E857A; display: flex; align-items: center; justify-content: center; }
+  .titem.on .tico { background: rgba(217,167,115,0.16); color: #D9A773; }
+  .tname { font-size: 12.5px; font-weight: 600; }
+  .tbadge { font-size: 10px; color: #70685E; margin-top: 1px; }
+
+  .work { flex: 1; background: #161411; display: flex; flex-direction: column; min-width: 0; }
+  .w-topbar {
+    height: 54px; padding: 0 18px; border-bottom: 1px solid rgba(244,239,230,0.08);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .w-title { font-size: 15px; font-weight: 700; }
+  .w-sync { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: #9C9387; margin-top: 2px; }
+  .dot-ok { width: 6px; height: 6px; border-radius: 999px; background: #88B397; }
+
+  .w-body { flex: 1; padding: 14px 18px 16px; display: flex; flex-direction: column; gap: 14px; }
+  .seg3 {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px;
+    background: #12100E; border: 1px solid rgba(244,239,230,0.08); padding: 3px; border-radius: 11px;
+  }
+  .seg3 span { height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 600; color: #9C9387; }
+  .seg3 span.on { background: #EFE9DE; color: #161412; font-weight: 700; }
+
+  .ai-meta {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-bottom: 10px; border-bottom: 1px solid rgba(244,239,230,0.08);
+  }
+  .model-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 11px; border-radius: 999px;
+    background: #1C1916; border: 1px solid rgba(217,167,115,0.34);
+    font-size: 11.5px; font-weight: 600; color: #E2B47E;
+  }
+  .ctx-lbl { font-size: 11px; font-weight: 600; color: #88B397; display: inline-flex; align-items: center; gap: 5px; }
+
+  .chat { flex: 1; display: flex; flex-direction: column; gap: 12px; }
+  .msg { max-width: 90%; font-size: 12.5px; line-height: 1.6; }
+  .msg.u { align-self: flex-end; background: #EFE9DE; color: #161412; font-weight: 600; padding: 9px 13px; border-radius: 15px 15px 4px 15px; }
+  .msg.b { align-self: flex-start; background: #1C1916; border: 1px solid rgba(244,239,230,0.08); color: #F4EFE6; padding: 11px 13px; border-radius: 15px 15px 15px 4px; }
+  .lead-w { font-weight: 700; color: #E07A5F; margin-bottom: 4px; }
+  .lead-ok { font-weight: 700; color: #88B397; margin-bottom: 4px; }
+
+  .composer {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 7px 7px 7px 13px; border-radius: 14px;
+    background: #1C1916; border: 1px solid rgba(244,239,230,0.08);
+    font-size: 12px; color: #70685E;
+  }
+  .send { height: 32px; padding: 0 13px; border-radius: 9px; background: #EFE9DE; color: #161412; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; }
+
+  .bnav {
+    height: 58px; padding: 4px 20px 8px;
+    border-top: 1px solid rgba(244,239,230,0.08); background: #141210;
+    display: grid; grid-template-columns: repeat(5, 1fr); align-items: center;
+  }
+  .bn { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; color: #70685E; }
+  .bn.on { color: #E2B47E; font-weight: 600; }
+  .bn.on .bn-pill { background: rgba(217,167,115,0.14); padding: 3px 14px; border-radius: 999px; }
+
+  /* Realistic Centered Modal Overlay: App-Wide Unified Fetch Model Picker */
+  .scrim {
+    position: absolute; inset: 32px 0 58px 0;
+    background: rgba(10, 9, 8, 0.56);
+    display: flex; align-items: center; justify-content: center;
+    padding: 24px;
+  }
+  .modal {
+    width: 396px;
+    background: #1F1C18; border: 1px solid rgba(217,167,115,0.38);
+    border-radius: 20px; padding: 18px;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .m-head { display: flex; align-items: flex-start; justify-content: space-between; }
+  .m-title { font-size: 15.5px; font-weight: 700; color: #F4EFE6; }
+  .m-sub { font-size: 11px; color: #9C9387; margin-top: 3px; }
+  .m-close { width: 28px; height: 28px; border-radius: 8px; background: #141210; border: 1px solid rgba(244,239,230,0.08); display: flex; align-items: center; justify-content: center; color: #9C9387; }
+
+  .sec-row { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #9C9387; font-weight: 600; }
+  .cache-ok { color: #88B397; font-size: 10.5px; }
+
+  .provs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .pr { height: 32px; border-radius: 9px; background: #141210; border: 1px solid rgba(244,239,230,0.08); display: flex; align-items: center; justify-content: center; font-size: 11.5px; font-weight: 600; color: #9C9387; }
+  .pr.on { background: rgba(217,167,115,0.12); border-color: rgba(217,167,115,0.40); color: #E2B47E; }
+
+  .fbar { display: flex; gap: 7px; }
+  .sbox { flex: 1; height: 36px; border-radius: 10px; background: #141210; border: 1px solid rgba(244,239,230,0.08); padding: 0 11px; display: flex; align-items: center; font-size: 11.5px; color: #70685E; }
+  .fbtn {
+    height: 36px; padding: 0 12px; border-radius: 10px;
+    background: rgba(217,167,115,0.12); border: 1px solid rgba(217,167,115,0.36);
+    color: #E2B47E; font-size: 11.5px; font-weight: 700;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+
+  .mlist { border: 1px solid rgba(244,239,230,0.08); border-radius: 12px; overflow: hidden; background: #141210; }
+  .mi {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 12px; border-top: 1px solid rgba(244,239,230,0.05); font-size: 12px;
+  }
+  .mi:first-child { border-top: none; }
+  .mi.on { background: rgba(217,167,115,0.11); color: #E2B47E; }
+  .mtag { font-size: 10px; color: #8A8176; }
+
+  .reuse-note {
+    font-size: 10.5px; color: #9C9387; line-height: 1.5;
+    padding: 8px 10px; border-radius: 10px; background: rgba(244,239,230,0.03);
+  }
+  .reuse-note b { color: #EFE9DE; }
+
+  .m-foot { display: flex; justify-content: flex-end; gap: 8px; }
+  .btn-g { height: 34px; padding: 0 12px; border-radius: 999px; background: #141210; border: 1px solid rgba(244,239,230,0.08); color: #9C9387; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; }
+  .btn-p { height: 34px; padding: 0 16px; border-radius: 999px; background: #EFE9DE; color: #161412; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="sysbar"><span>15:25</span><span>•••</span><span>5G · 46%</span></div>
+
+  <div class="main">
+    <aside class="sidebar">
+      <div><div class="sb-title">工具箱</div><div class="sb-sub">离线工具 · AI 自制</div></div>
+      <div class="lens-card">
+        <div class="lens-ico"><anjian-icon name="scan-text" size="16"></anjian-icon></div>
+        <div><div style="font-size:13px;font-weight:700;">屏幕翻译</div><div style="font-size:10.5px;color:#88B397;">已开启</div></div>
+      </div>
+      <div class="ai-cta">+ AI 自制小工具</div>
+      <div class="titem"><div class="tico"><anjian-icon name="languages" size="14"></anjian-icon></div><div><div class="tname">五十音速查</div><div class="tbadge">离线秒开</div></div></div>
+      <div class="titem"><div class="tico"><anjian-icon name="book-open" size="14"></anjian-icon></div><div><div class="tname">日文出示卡片</div><div class="tbadge">离线 + AI</div></div></div>
+      <div class="titem on"><div class="tico"><anjian-icon name="arrow-left-right" size="14"></anjian-icon></div><div><div class="tname">汇率 & 走势</div><div class="tbadge">自动同步 · AI 顾问</div></div></div>
+      <div class="titem"><div class="tico"><anjian-icon name="credit-card" size="14"></anjian-icon></div><div><div class="tname">地址 & 片假名卡</div><div class="tbadge">仅存本地</div></div></div>
+    </aside>
+
+    <!-- Background Right Workspace: Quiet AI Advisor Chat -->
+    <section class="work">
+      <header class="w-topbar">
+        <div>
+          <div class="w-title">汇率 & 走势</div>
+          <div class="w-sync"><span class="dot-ok"></span><span>2 分钟前自动同步 · ECB / 盘中</span></div>
+        </div>
+      </header>
+
+      <div class="w-body">
+        <div class="seg3"><span>速算</span><span>走势</span><span class="on">AI 顾问</span></div>
+
+        <div class="ai-meta">
+          <span class="model-btn mono">OpenAI · gpt-4.1-mini ▾</span>
+          <span class="ctx-lbl"><span class="dot-ok"></span>已注入实时汇率</span>
+        </div>
+
+        <div class="chat">
+          <div class="msg u">这边牌价 4.38，在这里换 5 万日元 OK 吗？</div>
+          <div class="msg b">
+            <div class="lead-w">偏贵（点差 +5.3%），建议仅换少量应急</div>
+            <div>当前中间价 <b class="mono">100¥ = 4.160 元</b>，按 4.38 换 5 万日元要多付约 <b class="mono">¥110</b>。只换 1 万日元应付交通即可，大额刷免货转卡或 7-11 ATM 银联取现。</div>
+          </div>
+          <div class="msg u">那在银行 App 结汇 10 万日元呢？</div>
+          <div class="msg b">
+            <div class="lead-ok">处于近 1 年第 11% 低位，可分批入手</div>
+            <div>当前低于近 1 年均值 <span class="mono">4.392</span>，银行现汇卖出价约 4.18，近期有需求可先锁 50%–70%。</div>
+          </div>
+        </div>
+
+        <div class="composer">
+          <span>输入问题或现场牌价…</span>
+          <span class="send">发送</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Overlaid Unified App-Wide Provider Fetch Model Picker Dialog -->
+  <div class="scrim">
+    <div class="modal">
+      <div class="m-head">
+        <div>
+          <div class="m-title">选择 AI 接口与模型</div>
+          <div class="m-sub">自动调用 Provider 的 <span class="mono">/models</span> 接口拉取并缓存，告别手填</div>
+        </div>
+        <div class="m-close"><anjian-icon name="x" size="14"></anjian-icon></div>
+      </div>
+
+      <div class="sec-row">
+        <span>已配置的 Provider</span>
+        <span class="cache-ok">已拉取缓存 · 5 分钟前</span>
+      </div>
+      <div class="provs">
+        <span class="pr on">OpenAI 网关</span>
+        <span class="pr">Gemini 原生</span>
+        <span class="pr">DeepSeek</span>
+      </div>
+
+      <div class="fbar">
+        <div class="sbox">搜索模型名称，或直接输入自定义 ID…</div>
+        <div class="fbtn"><anjian-icon name="refresh-cw" size="12"></anjian-icon>拉取</div>
+      </div>
+
+      <div class="mlist mono">
+        <div class="mi on"><span style="font-weight:700;">gpt-4.1-mini</span><span class="mtag">默认 · 快</span></div>
+        <div class="mi"><span>gpt-5-mini</span><span class="mtag">最新</span></div>
+        <div class="mi"><span>gpt-4.1</span><span class="mtag">均衡</span></div>
+        <div class="mi"><span>claude-sonnet-4-5</span><span class="mtag">中转可用</span></div>
+        <div class="mi"><span>o4-mini</span><span class="mtag">推理</span></div>
+      </div>
+
+      <div class="reuse-note">
+        <b>全 App 统一组件</b>：汇率 AI 顾问、屏幕翻译、记录自动重命名、拍照/录音模型覆盖与 AI 自制工具全部共享此拉取与缓存。
+      </div>
+
+      <div class="m-foot">
+        <span class="btn-g">用输入 ID</span>
+        <span class="btn-p">确认使用</span>
+      </div>
+    </div>
+  </div>
+
+  <nav class="bnav">
+    <div class="bn"><anjian-icon name="bookmark" size="17"></anjian-icon><span>记录</span></div>
+    <div class="bn"><anjian-icon name="camera" size="17"></anjian-icon><span>拍照</span></div>
+    <div class="bn"><anjian-icon name="mic" size="17"></anjian-icon><span>录音</span></div>
+    <div class="bn on"><span class="bn-pill"><anjian-icon name="wrench" size="17"></anjian-icon></span><span>工具</span></div>
+    <div class="bn"><anjian-icon name="sliders-horizontal" size="17"></anjian-icon><span>设置</span></div>
+  </nav>
+</div>
+</body>
+</html>

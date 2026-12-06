@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>状态 1 · 走势详图展开态</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: #141210; color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", "Noto Sans CJK SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .shell { height: 100%; display: flex; flex-direction: column; }
+
+  .sysbar {
+    height: 32px; padding: 0 18px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 600; color: #9C9387;
+  }
+  .sys-dots { letter-spacing: 3px; opacity: 0.7; }
+  .main { flex: 1; display: flex; min-height: 0; border-top: 1px solid rgba(244,239,230,0.07); }
+
+  /* Left Sidebar (248px) */
+  .sidebar {
+    width: 248px; background: #141210;
+    border-right: 1px solid rgba(244,239,230,0.07);
+    padding: 14px 12px 10px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .sb-head { display: flex; align-items: center; justify-content: space-between; padding: 0 2px; }
+  .sb-title { font-size: 17px; font-weight: 700; }
+  .sb-sub { font-size: 11px; color: #8A8176; margin-top: 2px; }
+  .icon-btn {
+    width: 30px; height: 30px; border-radius: 9px;
+    background: #1F1C18; border: 1px solid rgba(244,239,230,0.08);
+    display: flex; align-items: center; justify-content: center; color: #9C9387;
+  }
+  .lens-card {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 11px; border-radius: 14px;
+    background: rgba(136,179,151,0.07); border: 1px solid rgba(136,179,151,0.28);
+  }
+  .lens-ico {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: rgba(136,179,151,0.14); color: #88B397;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .lens-t { font-size: 13px; font-weight: 700; }
+  .lens-s { font-size: 10.5px; color: #88B397; margin-top: 1px; }
+  .ai-cta {
+    height: 38px; border-radius: 999px;
+    background: #EFE9DE; color: #161412;
+    font-size: 12.5px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; gap: 5px;
+  }
+  .sb-sec { font-size: 10.5px; font-weight: 600; color: #7C7368; padding: 4px 4px 0; }
+  .tool-list { display: flex; flex-direction: column; gap: 4px; flex: 1; overflow: hidden; }
+  .titem {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 10px; border-radius: 12px; border: 1px solid transparent;
+  }
+  .titem.on { background: rgba(217,167,115,0.10); border-color: rgba(217,167,115,0.34); }
+  .tico {
+    width: 30px; height: 30px; border-radius: 9px;
+    background: #1C1916; color: #8E857A;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .titem.on .tico { background: rgba(217,167,115,0.16); color: #D9A773; }
+  .tname { font-size: 12.5px; font-weight: 600; color: #E5DED2; }
+  .titem.on .tname { color: #F4EFE6; font-weight: 700; }
+  .tbadge { font-size: 10px; color: #7C7368; margin-top: 1px; }
+
+  /* Right Workspace: Expanded Chart Detail */
+  .work { flex: 1; background: #161411; display: flex; flex-direction: column; min-width: 0; }
+  .w-topbar {
+    height: 50px; padding: 0 16px;
+    border-bottom: 1px solid rgba(244,239,230,0.07);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .back-btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 12.5px; font-weight: 700; color: #EFE9DE;
+  }
+  .back-ico {
+    width: 26px; height: 26px; border-radius: 8px;
+    background: #1F1C18; border: 1px solid rgba(244,239,230,0.08);
+    display: flex; align-items: center; justify-content: center; color: #D9A773;
+  }
+  .pill-btn {
+    height: 28px; padding: 0 10px; border-radius: 999px;
+    background: #1F1C18; border: 1px solid rgba(244,239,230,0.09);
+    font-size: 10.5px; font-weight: 600; color: #D9A773;
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+
+  .w-body {
+    flex: 1; padding: 12px 16px 14px;
+    display: flex; flex-direction: column; gap: 11px; overflow: hidden;
+  }
+
+  /* Selected Pair Hero */
+  .detail-card {
+    background: #1D1A17; border: 1px solid rgba(244,239,230,0.08);
+    border-radius: 16px; padding: 14px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .dc-head { display: flex; justify-content: space-between; align-items: flex-start; }
+  .dc-title { font-size: 12px; font-weight: 600; color: #9C9387; }
+  .dc-big { font-size: 30px; font-weight: 700; color: #F4EFE6; line-height: 1.1; margin-top: 3px; }
+  .dc-sub { font-size: 11px; color: #E07A5F; font-weight: 600; margin-top: 4px; display: flex; align-items: center; gap: 4px; }
+
+  .range-pills { display: flex; gap: 3px; background: #13110F; padding: 3px; border-radius: 9px; border: 1px solid rgba(244,239,230,0.06); }
+  .rpill { font-size: 10.5px; font-weight: 600; color: #8A8176; padding: 4px 9px; border-radius: 6px; }
+  .rpill.on { background: #EFE9DE; color: #161412; font-weight: 700; }
+
+  /* Scrubbed Chart with Floating Tooltip */
+  .scrub-box {
+    position: relative;
+    background: #141210; border: 1px solid rgba(244,239,230,0.07);
+    border-radius: 13px; padding: 12px 12px 8px;
+  }
+  .tooltip {
+    position: absolute; top: 10px; left: 162px;
+    background: #28241F; border: 1px solid rgba(217,167,115,0.45);
+    border-radius: 10px; padding: 6px 9px;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.45);
+  }
+  .tt-date { font-size: 9.5px; color: #9C9387; }
+  .tt-val { font-size: 13px; font-weight: 700; color: #EFE9DE; margin-top: 1px; }
+  .tt-diff { font-size: 9.5px; color: #E07A5F; margin-top: 1px; }
+  .axis-row { display: flex; justify-content: space-between; font-size: 9.5px; color: #746C62; margin-top: 5px; }
+
+  .stats4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .st {
+    background: #141210; border: 1px solid rgba(244,239,230,0.06);
+    border-radius: 10px; padding: 7px 8px;
+  }
+  .st-k { font-size: 9.5px; color: #8A8176; }
+  .st-v { font-size: 12.5px; font-weight: 700; margin-top: 2px; color: #F4EFE6; }
+
+  .pct-wrap { display: flex; flex-direction: column; gap: 5px; }
+  .pct-head { display: flex; justify-content: space-between; font-size: 10.5px; color: #9C9387; }
+  .pct-head b { color: #E07A5F; }
+  .pct-track { height: 6px; border-radius: 999px; background: #13110F; position: relative; border: 1px solid rgba(244,239,230,0.06); }
+  .pct-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 90%; border-radius: 999px; background: linear-gradient(90deg, #88B397, #D9A773 55%, #E07A5F); }
+  .pct-dot { position: absolute; left: 90%; top: 50%; transform: translate(-50%,-50%); width: 11px; height: 11px; border-radius: 999px; background: #EFE9DE; border: 2px solid #E07A5F; }
+
+  /* 3-Pair Matrix */
+  .sec-lbl { font-size: 10.5px; font-weight: 700; color: #8A8176; letter-spacing: 0.04em; }
+  .matrix {
+    background: #1D1A17; border: 1px solid rgba(244,239,230,0.07);
+    border-radius: 14px; overflow: hidden;
+  }
+  .mrow {
+    display: grid; grid-template-columns: 1.2fr 0.7fr 0.85fr 0.85fr;
+    align-items: center; padding: 9px 12px;
+    border-top: 1px solid rgba(244,239,230,0.06);
+    font-size: 11.5px;
+  }
+  .mrow.head { background: #171411; font-size: 10px; color: #8A8176; padding: 7px 12px; border-top: none; }
+  .mrow.on { background: rgba(217,167,115,0.09); }
+  .mpair { font-weight: 700; color: #F4EFE6; }
+  .msub { font-size: 9.5px; color: #8A8176; margin-top: 1px; }
+  .right-a { text-align: right; }
+  .dn { color: #88B397; font-weight: 600; }
+  .up { color: #E07A5F; font-weight: 600; }
+
+  /* Authoritative Source Card */
+  .src-card {
+    margin-top: auto;
+    background: #1A1714; border: 1px solid rgba(244,239,230,0.07);
+    border-radius: 14px; padding: 11px 12px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .src-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 700; color: #EFE9DE; }
+  .src-badge {
+    font-size: 9.5px; color: #88B397; background: rgba(136,179,151,0.12);
+    padding: 2px 7px; border-radius: 999px; font-weight: 600;
+  }
+  .src-line { font-size: 10.5px; color: #9C9387; line-height: 1.45; }
+  .src-line b { color: #D9A773; font-weight: 600; }
+
+  .bnav {
+    height: 58px; padding: 4px 20px 8px;
+    border-top: 1px solid rgba(244,239,230,0.07); background: #141210;
+    display: grid; grid-template-columns: repeat(5, 1fr); align-items: center;
+  }
+  .bn { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; color: #7C7368; }
+  .bn.on { color: #D9A773; font-weight: 600; }
+  .bn.on .bn-pill { background: rgba(217,167,115,0.16); padding: 3px 14px; border-radius: 999px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="sysbar"><span>15:25</span><span class="sys-dots">•••</span><span>5G · 46%</span></div>
+  <div class="main">
+    <aside class="sidebar">
+      <div class="sb-head">
+        <div><div class="sb-title">工具箱</div><div class="sb-sub">离线工具 · AI 自制</div></div>
+        <div class="icon-btn"><anjian-icon name="sliders-horizontal" size="15"></anjian-icon></div>
+      </div>
+      <div class="lens-card">
+        <div class="lens-ico"><anjian-icon name="scan-text" size="17"></anjian-icon></div>
+        <div><div class="lens-t">屏幕翻译</div><div class="lens-s">已开启 · 点此设置</div></div>
+      </div>
+      <div class="ai-cta"><anjian-icon name="sparkles" size="14"></anjian-icon><span>+ AI 自制小工具</span></div>
+      <div class="sb-sec">外出离线工具 (7)</div>
+      <div class="tool-list">
+        <div class="titem"><div class="tico"><anjian-icon name="languages" size="15"></anjian-icon></div><div><div class="tname">五十音速查</div><div class="tbadge">离线秒开</div></div></div>
+        <div class="titem"><div class="tico"><anjian-icon name="book-open" size="15"></anjian-icon></div><div><div class="tname">日文出示卡片</div><div class="tbadge">离线 + AI</div></div></div>
+        <div class="titem on"><div class="tico"><anjian-icon name="calculator" size="15"></anjian-icon></div><div><div class="tname">税率 & 汇率观测</div><div class="tbadge">自动同步 · 走势</div></div></div>
+        <div class="titem"><div class="tico"><anjian-icon name="credit-card" size="15"></anjian-icon></div><div><div class="tname">地址 & 片假名卡</div><div class="tbadge">仅存本地</div></div></div>
+        <div class="titem"><div class="tico"><anjian-icon name="calendar" size="15"></anjian-icon></div><div><div class="tname">和历 · 西历换算</div><div class="tbadge">离线秒开</div></div></div>
+        <div class="titem"><div class="tico"><anjian-icon name="ruler" size="15"></anjian-icon></div><div><div class="tname">坪畳与尺码换算</div><div class="tbadge">离线秒开</div></div></div>
+        <div class="titem"><div class="tico"><anjian-icon name="shield-alert" size="15"></anjian-icon></div><div><div class="tname">应急求助卡</div><div class="tbadge">断网救命</div></div></div>
+      </div>
+    </aside>
+
+    <section class="work">
+      <header class="w-topbar">
+        <div class="back-btn">
+          <span class="back-ico"><anjian-icon name="chevron-left" size="15"></anjian-icon></span>
+          <span>返回速算 · 走势详图</span>
+        </div>
+        <div class="pill-btn"><anjian-icon name="database" size="11"></anjian-icon>数据源设置</div>
+      </header>
+
+      <div class="w-body">
+        <!-- USD -> JPY 1Y Detail Card -->
+        <div class="detail-card">
+          <div class="dc-head">
+            <div>
+              <div class="dc-title">美元 → 日元（USD / JPY）</div>
+              <div class="dc-big mono">165.40 <span style="font-size:13px;color:#8A8176;font-weight:500;">JPY</span></div>
+              <div class="dc-sub"><anjian-icon name="trending-up" size="12"></anjian-icon>近 1 年 +9.6%（+14.52 JPY）</div>
+            </div>
+            <div class="range-pills">
+              <span class="rpill">1月</span>
+              <span class="rpill">3月</span>
+              <span class="rpill">6月</span>
+              <span class="rpill on">1年</span>
+            </div>
+          </div>
+
+          <div class="scrub-box">
+            <div class="tooltip">
+              <div class="tt-date mono">2026-08-19 (ECB)</div>
+              <div class="tt-val mono">158.12 JPY</div>
+              <div class="tt-diff mono">距今 +4.60%</div>
+            </div>
+            <svg viewBox="0 0 360 156" width="100%" height="156" style="display:block;">
+              <defs>
+                <linearGradient id="g-usd-jpy" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#D9A773" stop-opacity="0.28"/>
+                  <stop offset="100%" stop-color="#D9A773" stop-opacity="0.0"/>
+                </linearGradient>
+              </defs>
+              <line x1="0" y1="26" x2="360" y2="26" stroke="rgba(244,239,230,0.06)" stroke-width="1"/>
+              <line x1="0" y1="78" x2="360" y2="78" stroke="rgba(244,239,230,0.12)" stroke-dasharray="3 3" stroke-width="1"/>
+              <line x1="0" y1="130" x2="360" y2="130" stroke="rgba(244,239,230,0.06)" stroke-width="1"/>
+              <path d="M0,126 L22,120 L44,132 L66,118 L88,110 L110,116 L132,100 L154,94 L176,104 L198,86 L220,76 L242,82 L264,62 L286,48 L308,36 L330,22 L350,30 L360,28 L360,156 L0,156 Z" fill="url(#g-usd-jpy)"/>
+              <polyline points="0,126 22,120 44,132 66,118 88,110 110,116 132,100 154,94 176,104 198,86 220,76 242,82 264,62 286,48 308,36 330,22 350,30 360,28" fill="none" stroke="#D9A773" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+              <!-- Scrub Crosshair at x=220 -->
+              <line x1="220" y1="6" x2="220" y2="152" stroke="rgba(239,233,222,0.45)" stroke-dasharray="3 2" stroke-width="1.2"/>
+              <circle cx="220" cy="76" r="5" fill="#EFE9DE" stroke="#D9A773" stroke-width="2.5"/>
+              <!-- Low & High markers -->
+              <circle cx="44" cy="132" r="3" fill="#88B397"/>
+              <circle cx="330" cy="22" r="3" fill="#E07A5F"/>
+            </svg>
+            <div class="axis-row mono">
+              <span>2025-12</span><span>2026-03</span><span>2026-06</span><span>2026-09</span><span>2026-12</span>
+            </div>
+          </div>
+
+          <div class="stats4 mono">
+            <div class="st"><div class="st-k">1Y 最高</div><div class="st-v" style="color:#E07A5F;">167.20</div></div>
+            <div class="st"><div class="st-k">1Y 均值</div><div class="st-v">157.85</div></div>
+            <div class="st"><div class="st-k">1Y 最低</div><div class="st-v" style="color:#88B397;">149.40</div></div>
+            <div class="st"><div class="st-k">波动幅度</div><div class="st-v">11.9%</div></div>
+          </div>
+
+          <div class="pct-wrap">
+            <div class="pct-head"><span>美元相对日元处于近 1 年 <b>第 90% 高位</b></span><span class="mono">149.40 — 167.20</span></div>
+            <div class="pct-track"><div class="pct-fill"></div><div class="pct-dot"></div></div>
+          </div>
+        </div>
+
+        <!-- 3-Pair Cross Comparison Table -->
+        <div class="sec-lbl">三币种横向观测（同源 ECB + 盘中三角套算一致）</div>
+        <div class="matrix">
+          <div class="mrow head">
+            <span>观测币对</span>
+            <span class="right-a">现价</span>
+            <span class="right-a">近 3 月</span>
+            <span class="right-a">近 1 年</span>
+          </div>
+          <div class="mrow">
+            <div><div class="mpair">100 JPY → CNY</div><div class="msub">日元兑人民币</div></div>
+            <div class="right-a mono" style="font-weight:700;">4.160</div>
+            <div class="right-a mono dn">-3.4%</div>
+            <div class="right-a mono dn">-8.1%</div>
+          </div>
+          <div class="mrow on">
+            <div><div class="mpair" style="color:#E2B47E;">USD → JPY</div><div class="msub">美元兑日元（当前）</div></div>
+            <div class="right-a mono" style="font-weight:700;color:#E2B47E;">165.40</div>
+            <div class="right-a mono up">+4.2%</div>
+            <div class="right-a mono up">+9.6%</div>
+          </div>
+          <div class="mrow">
+            <div><div class="mpair">USD → CNY</div><div class="msub">美元兑人民币</div></div>
+            <div class="right-a mono" style="font-weight:700;">6.881</div>
+            <div class="right-a mono up">+0.6%</div>
+            <div class="right-a mono up">+0.8%</div>
+          </div>
+        </div>
+
+        <!-- Data Source & Auto-Sync Transparency -->
+        <div class="src-card">
+          <div class="src-head">
+            <span style="display:inline-flex;align-items:center;gap:6px;"><anjian-icon name="info" size="13"></anjian-icon>权威数据来源与自动更新策略</span>
+            <span class="src-badge">免 API Key · 自动校准</span>
+          </div>
+          <div class="src-line">
+            • <b>历史曲线（1M–1Y）</b>：Frankfurter API（欧洲央行 ECB 官方每日参考价，单次拉取三币对并本地持久化）<br/>
+            • <b>盘中现价</b>：打开工具超 15 分钟自动静默同步 Yahoo 盘中即期，失败无缝降级 ECB / open.er-api
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <nav class="bnav">
+    <div class="bn"><anjian-icon name="bookmark" size="17"></anjian-icon><span>记录</span></div>
+    <div class="bn"><anjian-icon name="camera" size="17"></anjian-icon><span>拍照</span></div>
+    <div class="bn"><anjian-icon name="mic" size="17"></anjian-icon><span>录音</span></div>
+    <div class="bn on"><span class="bn-pill"><anjian-icon name="wrench" size="17"></anjian-icon></span><span>工具</span></div>
+    <div class="bn"><anjian-icon name="sliders-horizontal" size="17"></anjian-icon><span>设置</span></div>
+  </nav>
+</div>
+</body>
+</html>

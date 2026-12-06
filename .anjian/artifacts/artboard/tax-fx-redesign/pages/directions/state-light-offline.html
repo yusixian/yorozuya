@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>状态 3 · 浅色和纸主题 & 离线缓存 / 手动锁汇率</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: #F6F2EA; color: #1F1C19;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", "Noto Sans CJK SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .shell { height: 100%; display: flex; flex-direction: column; }
+
+  .sysbar {
+    height: 32px; padding: 0 18px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 600; color: #6B6257;
+  }
+  .sys-dots { letter-spacing: 3px; opacity: 0.65; }
+  .main { flex: 1; display: flex; min-height: 0; border-top: 1px solid #EAE2D5; }
+
+  /* Left Sidebar - Kinari-Washi Light */
+  .sidebar {
+    width: 248px; background: #F6F2EA;
+    border-right: 1px solid #EAE2D5;
+    padding: 14px 12px 10px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .sb-head { display: flex; align-items: center; justify-content: space-between; padding: 0 2px; }
+  .sb-title { font-size: 17px; font-weight: 700; color: #1F1C19; }
+  .sb-sub { font-size: 11px; color: #6B6257; margin-top: 2px; }
+  .icon-btn {
+    width: 30px; height: 30px; border-radius: 9px;
+    background: #FFFFFF; border: 1px solid #EAE2D5;
+    display: flex; align-items: center; justify-content: center; color: #6B6257;
+  }
+  .lens-card {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 11px; border-radius: 14px;
+    background: rgba(74,125,94,0.08); border: 1px solid rgba(74,125,94,0.28);
+  }
+  .lens-ico {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: rgba(74,125,94,0.14); color: #4A7D5E;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .lens-t { font-size: 13px; font-weight: 700; color: #1F1C19; }
+  .lens-s { font-size: 10.5px; color: #4A7D5E; margin-top: 1px; }
+  .ai-cta {
+    height: 38px; border-radius: 999px;
+    background: #1F1C19; color: #FAF7F2;
+    font-size: 12.5px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; gap: 5px;
+  }
+  .sb-sec { font-size: 10.5px; font-weight: 600; color: #8A7F72; padding: 4px 4px 0; }
+  .tool-list { display: flex; flex-direction: column; gap: 4px; flex: 1; overflow: hidden; }
+  .titem {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 10px; border-radius: 12px; border: 1px solid transparent;
+  }
+  .titem.on { background: #FFF6EB; border-color: rgba(184,122,75,0.42); }
+  .tico {
+    width: 30px; height: 30px; border-radius: 9px;
+    background: #EFE9DE; color: #6B6257;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .titem.on .tico { background: rgba(184,122,75,0.16); color: #B87A4B; }
+  .tname { font-size: 12.5px; font-weight: 600; color: #2D2823; }
+  .titem.on .tname { color: #1F1C19; font-weight: 700; }
+  .tbadge { font-size: 10px; color: #8A7F72; margin-top: 1px; }
+
+  /* Right Workspace - Light Theme + Offline Honest Banner */
+  .work { flex: 1; background: #FAF7F2; display: flex; flex-direction: column; min-width: 0; }
+  .w-topbar {
+    height: 50px; padding: 0 16px;
+    border-bottom: 1px solid #EAE2D5;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .w-title-wrap { display: flex; align-items: center; gap: 9px; }
+  .w-ico {
+    width: 28px; height: 28px; border-radius: 8px;
+    background: rgba(184,122,75,0.14); color: #B87A4B;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .w-title { font-size: 14px; font-weight: 700; color: #1F1C19; }
+  .w-sync { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; color: #B88A1E; font-weight: 600; margin-top: 1px; }
+  .dot-warn { width: 6px; height: 6px; border-radius: 999px; background: #B88A1E; }
+  .ghost-pill {
+    height: 28px; padding: 0 10px; border-radius: 999px;
+    background: #FFFFFF; border: 1px solid #E3D9C9;
+    color: #B87A4B; font-size: 10.5px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+
+  .w-body {
+    flex: 1; padding: 11px 16px 12px;
+    display: flex; flex-direction: column; gap: 9px; overflow: hidden;
+  }
+
+  /* Honest Offline / Lock Notice Banner */
+  .offline-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 11px; border-radius: 12px;
+    background: rgba(184,138,30,0.10); border: 1px solid rgba(184,138,30,0.34);
+    font-size: 11px; color: #6E520E;
+  }
+  .ob-l { display: flex; align-items: center; gap: 7px; }
+  .ob-retry {
+    padding: 3px 9px; border-radius: 999px;
+    background: #FFFFFF; border: 1px solid rgba(184,138,30,0.4);
+    color: #7D5D10; font-size: 10.5px; font-weight: 700; flex-shrink: 0;
+  }
+
+  /* FX Card (Light) */
+  .fx-card {
+    background: #FFFFFF; border: 1px solid #EAE2D5;
+    border-radius: 16px; padding: 11px 12px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .pair-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .ptab {
+    background: #FAF7F2; border: 1px solid #EAE2D5;
+    border-radius: 10px; padding: 6px 8px;
+  }
+  .ptab.on { background: #FFF6EB; border-color: rgba(184,122,75,0.45); }
+  .pt-top { display: flex; justify-content: space-between; font-size: 9.5px; color: #6B6257; }
+  .pt-val { font-size: 13.5px; font-weight: 700; color: #1F1C19; margin-top: 2px; }
+  .ptab.on .pt-val { color: #9C5E30; }
+  .dn { color: #4A7D5E; font-weight: 600; }
+  .up { color: #C93B4E; font-weight: 600; }
+
+  .chart-wrap {
+    background: #FAF7F2; border: 1px solid #EAE2D5;
+    border-radius: 12px; padding: 8px 10px 6px;
+  }
+  .chart-meta { display: flex; justify-content: space-between; font-size: 10px; color: #6B6257; margin-bottom: 3px; }
+  .chart-foot { display: flex; justify-content: space-between; font-size: 9.5px; color: #8A7F72; margin-top: 2px; }
+
+  /* Manual Rate Lock Pill Bar */
+  .lock-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 7px 11px; border-radius: 11px;
+    background: #FFFFFF; border: 1px solid rgba(184,122,75,0.34);
+    font-size: 11px;
+  }
+  .lock-l { display: flex; align-items: center; gap: 6px; color: #1F1C19; font-weight: 600; }
+  .lock-tag { font-size: 10px; color: #9C5E30; background: #FFF6EB; padding: 2px 7px; border-radius: 999px; font-weight: 700; }
+
+  /* Calc Card (Light) */
+  .calc-card {
+    background: #FFFFFF; border: 1px solid #EAE2D5;
+    border-radius: 16px; padding: 11px 12px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .calc-head { display: flex; align-items: center; justify-content: space-between; }
+  .dir-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 4px 9px; border-radius: 999px;
+    background: #FAF7F2; border: 1px solid #E3D9C9;
+    font-size: 11px; font-weight: 600; color: #1F1C19;
+  }
+  .amt-inline { font-size: 26px; font-weight: 700; color: #1F1C19; }
+  .seg4 {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+    background: #F4EFE6; border: 1px solid #EAE2D5;
+    padding: 3px; border-radius: 10px;
+  }
+  .seg4 span { text-align: center; font-size: 11px; padding: 5px 2px; border-radius: 7px; color: #6B6257; font-weight: 500; }
+  .seg4 span.on { background: #1F1C19; color: #FAF7F2; font-weight: 700; }
+
+  .res-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .res-box { background: #FAF7F2; border: 1px solid #EAE2D5; border-radius: 11px; padding: 8px 10px; }
+  .res-box.warm { background: #FFF6EB; border-color: rgba(184,122,75,0.42); }
+  .res-k { font-size: 10px; color: #6B6257; }
+  .res-v { font-size: 18px; font-weight: 700; margin-top: 2px; color: #1F1C19; }
+  .res-box.warm .res-v { color: #9C5E30; }
+  .res-s { font-size: 10px; color: #6B6257; margin-top: 1px; }
+
+  .keypad-card {
+    margin-top: auto;
+    background: #FFFFFF; border: 1px solid #EAE2D5;
+    border-radius: 15px; padding: 8px;
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px;
+  }
+  .key {
+    height: 39px; border-radius: 9px;
+    background: #FAF7F2; border: 1px solid #EAE2D5;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14.5px; font-weight: 600; color: #1F1C19;
+  }
+  .key.op { background: #FFF6EB; border-color: rgba(184,122,75,0.34); color: #9C5E30; font-size: 12px; }
+
+  .bnav {
+    height: 58px; padding: 4px 20px 8px;
+    border-top: 1px solid #EAE2D5; background: #F6F2EA;
+    display: grid; grid-template-columns: repeat(5, 1fr); align-items: center;
+  }
+  .bn { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; color: #8A7F72; }
+  .bn.on { color: #9C5E30; font-weight: 600; }
+  .bn.on .bn-pill { background: rgba(184,122,75,0.16); padding: 3px 14px; border-radius: 999px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="sysbar"><span>15:25</span><span class="sys-dots">•••</span><span>离线 · 46%</span></div>
+  <div class="main">
+    <aside class="sidebar">
+      <div class="sb-head">
+        <div><div class="sb-title">工具箱</div><div class="sb-sub">离线工具 · AI 自制</div></div>
+        <div class="icon-btn"><anjian-icon name="sliders-horizontal" size="15"></anjian-icon></div>
+      </div>
+      <div class="lens-card">
+        <div class="lens-ico"><anjian-icon name="scan-text" size="17"></anjian-icon></div>
+        <div><div class="lens-t">屏幕翻译</div><div class="lens-s">已开启 · 点此设置</div></div>
+      </div>
+      <div class="ai-cta"><anjian-icon name="sparkles" size="14"></anjian-icon><span>+ AI 自制小工具</span></div>
+      <div class="sb-sec">外出离线工具 (7)</div>
+      <div class="tool-list">
+        <div class="titem"><div class="tico"><anjian-icon name="languages" size="15"></anjian-icon></div><div><div class="tname">五十音速查</div><div class="tbadge">离线秒开</div></div></div>
+        <div class="titem"><div class="tico"><anjian-icon name="book-open" size="15"></anjian-icon></div><div><div class="tname">日文出示卡片</div><div class="tbadge">离线 + AI</div></div></div>
+        <div class="titem on"><div class="tico"><anjian-icon name="calculator" size="15"></anjian-icon></div><div><div class="tname">税率 & 汇率观测</div><div class="tbadge">离线缓存可用</div></div></div>
+        <div class="titem"><div class="tico"><anjian-icon name="credit-card" size="15"></anjian-icon></div><div><div class="tname">地址 & 片假名卡</div><div class="tbadge">仅存本地</div></div></div>
+        <div class="titem"><div class="tico"><anjian-icon name="calendar" size="15"></anjian-icon></div><div><div class="tname">和历 · 西历换算</div><div class="tbadge">离线秒开</div></div></div>
+        <div class="titem"><div class="tico"><anjian-icon name="ruler" size="15"></anjian-icon></div><div><div class="tname">坪畳与尺码换算</div><div class="tbadge">离线秒开</div></div></div>
+        <div class="titem"><div class="tico"><anjian-icon name="shield-alert" size="15"></anjian-icon></div><div><div class="tname">应急求助卡</div><div class="tbadge">断网救命</div></div></div>
+      </div>
+    </aside>
+
+    <section class="work">
+      <header class="w-topbar">
+        <div class="w-title-wrap">
+          <div class="w-ico"><anjian-icon name="calculator" size="15"></anjian-icon></div>
+          <div>
+            <div class="w-title">税率 & 汇率观测</div>
+            <div class="w-sync"><span class="dot-warn"></span><span>离线缓存 · 3 小时前同步（ECB 12-05）</span></div>
+          </div>
+        </div>
+        <div class="ghost-pill"><anjian-icon name="pin" size="11"></anjian-icon>已置顶</div>
+      </header>
+
+      <div class="w-body">
+        <div class="offline-banner">
+          <div class="ob-l">
+            <anjian-icon name="wifi-off" size="14"></anjian-icon>
+            <span>当前离线：正沿用上次真实缓存与近 1 年曲线，恢复网络自动校准</span>
+          </div>
+          <span class="ob-retry">重试</span>
+        </div>
+
+        <div class="fx-card">
+          <div class="pair-tabs">
+            <div class="ptab on">
+              <div class="pt-top"><span>100 JPY→CNY</span><span class="dn">-3.4%</span></div>
+              <div class="pt-val mono">4.160</div>
+            </div>
+            <div class="ptab">
+              <div class="pt-top"><span>USD→JPY</span><span class="up">+4.2%</span></div>
+              <div class="pt-val mono">165.40</div>
+            </div>
+            <div class="ptab">
+              <div class="pt-top"><span>USD→CNY</span><span class="up">+0.6%</span></div>
+              <div class="pt-val mono">6.881</div>
+            </div>
+          </div>
+
+          <div class="chart-wrap">
+            <div class="chart-meta">
+              <span class="mono">高 4.412 · 均 4.274 · 低 4.118（本地缓存曲线）</span>
+              <span style="color:#4A7D5E;font-weight:700;">近 3 月偏低位</span>
+            </div>
+            <svg viewBox="0 0 360 66" width="100%" height="66" style="display:block;">
+              <defs>
+                <linearGradient id="g-light" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#B87A4B" stop-opacity="0.22"/>
+                  <stop offset="100%" stop-color="#B87A4B" stop-opacity="0.0"/>
+                </linearGradient>
+              </defs>
+              <line x1="0" y1="33" x2="360" y2="33" stroke="rgba(31,28,25,0.12)" stroke-dasharray="3 3" stroke-width="1"/>
+              <path d="M0,15 L24,12 L48,20 L72,17 L96,24 L120,22 L144,30 L168,35 L192,28 L216,40 L240,44 L264,49 L288,45 L312,54 L336,51 L360,49 L360,66 L0,66 Z" fill="url(#g-light)"/>
+              <polyline points="0,15 24,12 48,20 72,17 96,24 120,22 144,30 168,35 192,28 216,40 240,44 264,49 288,45 312,54 336,51 360,49" fill="none" stroke="#B87A4B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="360" cy="49" r="3.8" fill="#1F1C19" stroke="#B87A4B" stroke-width="2"/>
+            </svg>
+            <div class="chart-foot mono">
+              <span>2026-09-06</span><span>ECB 官方历史已离线保存</span><span>12-05</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="lock-bar">
+          <div class="lock-l">
+            <anjian-icon name="lock" size="13" style="color:#B87A4B;"></anjian-icon>
+            <span>手动锁定记账汇率：<b class="mono" style="color:#9C5E30;">100¥ = 4.200 元</b></span>
+          </div>
+          <span class="lock-tag">恢复自动同步</span>
+        </div>
+
+        <div class="calc-card">
+          <div class="calc-head">
+            <div class="dir-pill"><anjian-icon name="arrow-left-right" size="12"></anjian-icon><span>日元标价 (JPY)</span></div>
+            <div class="amt-inline mono">¥ 5,800</div>
+          </div>
+          <div class="seg4">
+            <span>8% 外带</span><span>10% 堂食</span><span class="on">免税价</span><span>反算 8%</span>
+          </div>
+          <div class="res-grid">
+            <div class="res-box warm">
+              <div class="res-k">免税实付 (Tax-Free)</div>
+              <div class="res-v mono">¥ 5,273</div>
+              <div class="res-s">立省税额 -¥527</div>
+            </div>
+            <div class="res-box">
+              <div class="res-k">约合人民币 (CNY)</div>
+              <div class="res-v mono">≈ ¥ 221.5</div>
+              <div class="res-s mono">已按手动锁定 4.200 换算</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="keypad-card mono">
+          <div class="key">7</div><div class="key">8</div><div class="key">9</div><div class="key op">C</div>
+          <div class="key">4</div><div class="key">5</div><div class="key">6</div><div class="key op">00</div>
+          <div class="key">1</div><div class="key">2</div><div class="key">3</div><div class="key op">⌫</div>
+          <div class="key">0</div><div class="key op">000</div><div class="key op">复制</div><div class="key op">免税门槛</div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <nav class="bnav">
+    <div class="bn"><anjian-icon name="bookmark" size="17"></anjian-icon><span>记录</span></div>
+    <div class="bn"><anjian-icon name="camera" size="17"></anjian-icon><span>拍照</span></div>
+    <div class="bn"><anjian-icon name="mic" size="17"></anjian-icon><span>录音</span></div>
+    <div class="bn on"><span class="bn-pill"><anjian-icon name="wrench" size="17"></anjian-icon></span><span>工具</span></div>
+    <div class="bn"><anjian-icon name="sliders-horizontal" size="17"></anjian-icon><span>设置</span></div>
+  </nav>
+</div>
+</body>
+</html>

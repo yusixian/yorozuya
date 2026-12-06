@@ -91,6 +91,7 @@ import com.google.mlkit.nl.translate.TranslateLanguage
 import dev.yorozuya.app.BuildConfig
 import dev.yorozuya.app.core.ai.AiClient
 import dev.yorozuya.app.core.ai.AiConnectionTestResult
+import dev.yorozuya.app.core.ai.ProviderModelCatalog
 import dev.yorozuya.app.core.data.db.RequestLogEntity
 import dev.yorozuya.app.core.data.prefs.LiveTranslateMode
 import dev.yorozuya.app.core.data.prefs.UiDensity
@@ -123,6 +124,7 @@ import dev.yorozuya.app.core.util.TimeUtil
 import dev.yorozuya.app.core.util.UuidV7
 import dev.yorozuya.app.tools.audio.RecordingKeepAliveDialog
 import dev.yorozuya.app.tools.audio.RecordingKeepAliveHelper
+import dev.yorozuya.app.ui.components.ProviderModelPickerDialog
 import dev.yorozuya.app.ui.components.YorozuyaChoiceChip
 import dev.yorozuya.app.ui.components.YorozuyaDialog
 import dev.yorozuya.app.ui.components.YorozuyaDropdownMenu
@@ -161,6 +163,7 @@ fun SettingsScreen(
     trashRecords: List<CaptureRecord> = emptyList(),
     requestLogs: List<RequestLogEntity> = emptyList(),
     aiClient: AiClient,
+    modelCatalog: ProviderModelCatalog? = null,
     appUpdateManager: AppUpdateManager? = null,
     speechModelManager: SpeechModelManager? = null,
     localTranslateEngine: LocalTranslateEngine? = null,
@@ -208,11 +211,9 @@ fun SettingsScreen(
     var testResultMap by remember { mutableStateOf<Map<String, AiConnectionTestResult>>(emptyMap()) }
     var testingProviderId by remember { mutableStateOf<String?>(null) }
 
-    var showUpdateConfigDialog by remember { mutableStateOf(false) }
     var showRenameConfigDialog by remember { mutableStateOf(false) }
     var showBugReportDialog by remember { mutableStateOf(false) }
     var showKeepAliveDialog by remember { mutableStateOf(false) }
-    var localHasToken by remember(hasGithubToken) { mutableStateOf(hasGithubToken) }
     val effectiveRepoSlug = preferences.updateRepoSlug.ifBlank { BuildConfig.REPO_SLUG }
     val cloudState by (cloudSessionManager?.state?.collectAsState() ?: remember {
         mutableStateOf(dev.yorozuya.app.core.cloud.CloudSessionUiState())
@@ -262,7 +263,7 @@ fun SettingsScreen(
             return
         }
         if (effectiveRepoSlug.isBlank()) {
-            showUpdateConfigDialog = true
+            Toast.makeText(context, "当前构建未配置更新地址", Toast.LENGTH_SHORT).show()
             return
         }
         manager.checkForUpdate(
@@ -372,38 +373,18 @@ fun SettingsScreen(
         if (category == SettingsCategory.ABOUT && appUpdateManager != null) {
             item {
                 SettingsCard(title = "应用更新") {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = effectiveRepoSlug.ifBlank { "未配置仓库" },
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                )
-                                YorozuyaStatusPill(
-                                    text = if (localHasToken) "已授权" else "未配 Token",
-                                    color = if (localHasToken) extColors.success else extColors.warning,
-                                )
-                            }
-                            Text(
-                                text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${BuildConfig.GIT_SHA}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        YorozuyaGhostButton(
-                            text = "配置",
-                            height = 30.dp,
-                            onClick = { showUpdateConfigDialog = true },
+                        Text(
+                            text = "万事屋 Yorozuya",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${BuildConfig.GIT_SHA}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
 
@@ -1696,38 +1677,34 @@ fun SettingsScreen(
                     HorizontalDivider(color = extColors.hairline)
                 }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .yorozuyaClickable(pressedScale = 0.985f) {
-                            if (effectiveRepoSlug.isNotBlank()) {
+                if (effectiveRepoSlug.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .yorozuyaClickable(pressedScale = 0.985f) {
                                 openExternalUrl("https://github.com/$effectiveRepoSlug")
-                            } else {
-                                showUpdateConfigDialog = true
                             }
+                            .padding(horizontal = 4.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("GitHub 仓库", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = effectiveRepoSlug,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                        .padding(horizontal = 4.dp, vertical = 5.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("GitHub 仓库", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            text = effectiveRepoSlug.ifBlank { "未配置，点击设置" },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                            contentDescription = "打开 GitHub 仓库",
+                            tint = extColors.brandWarm,
+                            modifier = Modifier.size(16.dp),
                         )
                     }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                        contentDescription = "打开 GitHub 仓库",
-                        tint = extColors.brandWarm,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
 
-                if (effectiveRepoSlug.isNotBlank()) {
                     HorizontalDivider(color = extColors.hairline)
                     Row(
                         modifier = Modifier
@@ -1752,34 +1729,6 @@ fun SettingsScreen(
                             modifier = Modifier.size(16.dp),
                         )
                     }
-                }
-
-                HorizontalDivider(color = extColors.hairline)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .yorozuyaClickable(pressedScale = 0.985f) {
-                            openExternalUrl("https://github.com/settings/personal-access-tokens/new")
-                        }
-                        .padding(horizontal = 4.dp, vertical = 5.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("创建更新 Token", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            text = "仅需 Contents: Read 权限",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                        contentDescription = "创建 GitHub Token",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
-                    )
                 }
             }
         }
@@ -1911,7 +1860,7 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
                         )
                         Text(
-                            text = "v${BuildConfig.VERSION_NAME} · GitHub 自动更新",
+                            text = "v${BuildConfig.VERSION_NAME}",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                         )
@@ -2240,52 +2189,25 @@ fun SettingsScreen(
     }
 
     if (showRenameConfigDialog) {
-        var selectedPid by remember(preferences.renameProviderId) { mutableStateOf(preferences.renameProviderId) }
-        var modelInput by remember(preferences.renameModelOverride) { mutableStateOf(preferences.renameModelOverride) }
-        YorozuyaDialog(
-            title = "重命名模型",
-            onDismissRequest = { showRenameConfigDialog = false },
-            actions = {
-                YorozuyaGhostButton(
-                    text = "取消",
-                    height = 34.dp,
-                    onClick = { showRenameConfigDialog = false },
-                )
-                YorozuyaIvoryButton(
-                    text = "保存",
-                    height = 34.dp,
-                    onClick = {
-                        onSaveRenameModelConfig(selectedPid, modelInput)
-                        showRenameConfigDialog = false
-                    },
-                )
-            },
-        ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                YorozuyaChoiceChip(
-                    label = "跟随默认接口",
-                    selected = selectedPid.isBlank(),
-                    onClick = { selectedPid = "" },
-                )
-                providers.forEach { p ->
-                    YorozuyaChoiceChip(
-                        label = p.name,
-                        selected = selectedPid == p.id,
-                        onClick = { selectedPid = p.id },
-                    )
-                }
-            }
-            YorozuyaLabeledField(
-                label = "模型名（留空沿用默认）",
-                value = modelInput,
-                onValueChange = { modelInput = it },
-                placeholder = "gpt-4o-mini / gemini-2.5-flash-lite",
-                singleLine = true,
+        val effectiveCatalog = remember(modelCatalog, aiClient) {
+            modelCatalog ?: ProviderModelCatalog(
+                aiClient = aiClient,
+                getApiKey = { profile -> getSecret(profile) },
             )
         }
+        ProviderModelPickerDialog(
+            title = "重命名模型",
+            providers = providers,
+            modelCatalog = effectiveCatalog,
+            initialProviderId = preferences.renameProviderId,
+            initialModelOverride = preferences.renameModelOverride,
+            allowFollowDefaultProvider = true,
+            onDismiss = { showRenameConfigDialog = false },
+            onConfirm = { selectedPid, modelInput ->
+                onSaveRenameModelConfig(selectedPid, modelInput)
+                showRenameConfigDialog = false
+            },
+        )
     }
 
     if (showKeepAliveDialog) {
@@ -2301,19 +2223,6 @@ fun SettingsScreen(
         BugReportDialog(
             cloudSessionManager = cloudSessionManager,
             onDismiss = { showBugReportDialog = false },
-        )
-    }
-
-    if (showUpdateConfigDialog) {
-        UpdateConfigDialog(
-            initialRepo = effectiveRepoSlug,
-            hasExistingToken = localHasToken,
-            onDismiss = { showUpdateConfigDialog = false },
-            onSave = { repo, token ->
-                onSaveUpdateConfig(repo, token)
-                if (!token.isNullOrBlank()) localHasToken = true
-                showUpdateConfigDialog = false
-            },
         )
     }
 
@@ -2342,53 +2251,6 @@ fun SettingsScreen(
                 onSaveCustomPreset(saved)
                 editingPreset = null
             },
-        )
-    }
-}
-
-@Composable
-private fun UpdateConfigDialog(
-    initialRepo: String,
-    hasExistingToken: Boolean,
-    onDismiss: () -> Unit,
-    onSave: (String, String?) -> Unit,
-) {
-    var repoSlug by remember { mutableStateOf(initialRepo) }
-    var token by remember { mutableStateOf("") }
-
-    YorozuyaDialog(
-        title = "更新配置",
-        subtitle = "私有仓库需配置 Contents: Read 只读 Token",
-        onDismissRequest = onDismiss,
-        actions = {
-            YorozuyaGhostButton(
-                text = "取消",
-                height = 34.dp,
-                onClick = onDismiss,
-            )
-            YorozuyaIvoryButton(
-                text = "保存",
-                height = 34.dp,
-                onClick = {
-                    onSave(repoSlug.trim(), token.trim().takeIf { it.isNotBlank() })
-                },
-            )
-        },
-    ) {
-        YorozuyaLabeledField(
-            label = "GitHub 仓库",
-            value = repoSlug,
-            onValueChange = { repoSlug = it },
-            placeholder = "owner/repo",
-            singleLine = true,
-        )
-        YorozuyaLabeledField(
-            label = if (hasExistingToken) "只读 Token（留空不变）" else "只读 Token",
-            value = token,
-            onValueChange = { token = it },
-            placeholder = "github_pat_...",
-            singleLine = true,
-            isPassword = true,
         )
     }
 }

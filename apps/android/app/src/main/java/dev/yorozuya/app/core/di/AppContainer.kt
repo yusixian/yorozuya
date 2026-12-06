@@ -7,6 +7,7 @@ import dev.yorozuya.app.core.ai.AnalysisOrchestrator
 import dev.yorozuya.app.core.ai.GeminiNativeClient
 import dev.yorozuya.app.core.ai.LoggingAiClient
 import dev.yorozuya.app.core.ai.OpenAiCompatibleClient
+import dev.yorozuya.app.core.ai.ProviderModelCatalog
 import dev.yorozuya.app.core.cloud.CloudApiClient
 import dev.yorozuya.app.core.cloud.CloudSessionManager
 import dev.yorozuya.app.core.data.db.YorozuyaDatabase
@@ -23,6 +24,7 @@ import dev.yorozuya.app.core.update.AppUpdater
 import dev.yorozuya.app.tools.lens.LocalOcrEngine
 import dev.yorozuya.app.tools.lens.ScreenLensPreferencesRepository
 import dev.yorozuya.app.tools.lens.ScreenTranslationEngine
+import dev.yorozuya.app.tools.pocket.FxRateRepository
 import dev.yorozuya.app.tools.pocket.PocketToolConfigStore
 import dev.yorozuya.app.tools.vision.ImagePreprocessor
 import java.io.File
@@ -120,6 +122,20 @@ class AppContainer(context: Context) {
 
     val pocketToolConfigStore: PocketToolConfigStore by lazy {
         PocketToolConfigStore(appContext)
+    }
+
+    val fxRateRepository: FxRateRepository by lazy {
+        FxRateRepository(
+            context = appContext,
+            pocketToolConfigStore = pocketToolConfigStore,
+        )
+    }
+
+    val providerModelCatalog: ProviderModelCatalog by lazy {
+        ProviderModelCatalog(
+            aiClient = aiClient,
+            getApiKey = { profile -> repository.getProviderApiKey(profile) },
+        )
     }
 
     val cloudApiClient: CloudApiClient by lazy { CloudApiClient() }

@@ -416,6 +416,7 @@ fun YorozuyaApp(
                         trashRecords = trashRecords,
                         requestLogs = requestLogs,
                         aiClient = container.aiClient,
+                        modelCatalog = container.providerModelCatalog,
                         appUpdateManager = container.appUpdateManager,
                         speechModelManager = container.speechModelManager,
                         localTranslateEngine = container.localTranslateEngine,
@@ -633,6 +634,57 @@ fun YorozuyaApp(
                 val askPocketAiSimple: suspend (String, String, List<AiMediaAttachment>) -> Result<String> =
                     { sys, user, atts -> streamPocketAi(sys, user, atts) {} }
 
+                val streamFxAdvisorAi: suspend (
+                    String,
+                    String,
+                    String,
+                    String,
+                    List<dev.yorozuya.app.core.model.FollowUpMessage>,
+                    (String) -> Unit,
+                ) -> Result<String> = { providerIdOverride, modelOverride, sysPrompt, userPrompt, history, onDelta ->
+                    val profile = providers.firstOrNull { it.id == providerIdOverride && providerIdOverride.isNotBlank() }
+                        ?: providers.firstOrNull { it.isDefault }
+                        ?: providers.firstOrNull()
+                    if (profile == null) {
+                        Result.failure(IllegalStateException("请先在「设置 → 接口与重命名」配置一个 AI 接口"))
+                    } else {
+                        val apiKey = container.repository.getProviderApiKey(profile).orEmpty()
+                        if (apiKey.isBlank()) {
+                            Result.failure(IllegalStateException("接口「${profile.name}」未配置 API Key"))
+                        } else {
+                            val sb = StringBuilder()
+                            var errText: String? = null
+                            runCatching {
+                                container.aiClient.streamAnalyze(
+                                    request = AiRequest(
+                                        profile = profile,
+                                        systemPrompt = sysPrompt,
+                                        userPrompt = userPrompt,
+                                        history = history,
+                                        modelOverride = modelOverride.trim().takeIf { it.isNotEmpty() },
+                                    ),
+                                    apiKey = apiKey,
+                                ).collect { ev ->
+                                    when (ev) {
+                                        is AiStreamEvent.Delta -> {
+                                            sb.append(ev.text)
+                                            onDelta(sb.toString())
+                                        }
+                                        is AiStreamEvent.Error -> errText = ev.message
+                                        is AiStreamEvent.Completed -> Unit
+                                    }
+                                }
+                            }.onFailure { errText = it.message ?: "AI 请求异常" }
+                            val text = sb.toString().trim()
+                            if (text.isBlank()) {
+                                Result.failure(IllegalStateException(errText ?: "AI 未返回内容"))
+                            } else {
+                                Result.success(text)
+                            }
+                        }
+                    }
+                }
+
                 val savePocketRecord: suspend (String, String) -> Result<String> = { title, markdown ->
                     runCatching {
                         val now = TimeUtil.nowIsoUtc()
@@ -669,6 +721,9 @@ fun YorozuyaApp(
                     PocketToolsHubScreen(
                         config = pocketConfig,
                         configStore = container.pocketToolConfigStore,
+                        fxRateRepository = container.fxRateRepository,
+                        providers = providers,
+                        modelCatalog = container.providerModelCatalog,
                         imagePreprocessor = container.imagePreprocessor,
                         hasAiProvider = providers.isNotEmpty(),
                         screenLensActive = lensRuntime.floatingVisible,
@@ -679,6 +734,7 @@ fun YorozuyaApp(
                         onQuickJumpAudio = quickJumpAudio,
                         onQuickJumpVision = quickJumpVisionPreset,
                         onStreamAi = streamPocketAi,
+                        onStreamFxAdvisor = streamFxAdvisorAi,
                         onAskAiSimple = askPocketAiSimple,
                         onSaveToRecords = savePocketRecord,
                         modifier = Modifier.fillMaxSize(),
