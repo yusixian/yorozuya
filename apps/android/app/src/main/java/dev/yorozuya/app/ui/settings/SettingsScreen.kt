@@ -122,6 +122,8 @@ import dev.yorozuya.app.core.theme.LocalYorozuyaSpacing
 import dev.yorozuya.app.core.util.CrashDiagnostics
 import dev.yorozuya.app.core.util.TimeUtil
 import dev.yorozuya.app.core.util.UuidV7
+import dev.yorozuya.app.tools.audio.EffectiveRecordingDisplay
+import dev.yorozuya.app.tools.audio.RecordingBackgroundDisplayMode
 import dev.yorozuya.app.tools.audio.RecordingKeepAliveDialog
 import dev.yorozuya.app.tools.audio.RecordingKeepAliveHelper
 import dev.yorozuya.app.ui.components.ProviderModelPickerDialog
@@ -655,38 +657,64 @@ fun SettingsScreen(
         // 0.5 离线语音与实时字幕 + 后台录音防中断
         if (category == SettingsCategory.SPEECH) {
             item {
-                val islandEnabled by RecordingKeepAliveHelper.floatingIslandEnabled.collectAsState()
+                val displayMode by RecordingKeepAliveHelper.displayMode.collectAsState()
                 val autoStartDone by RecordingKeepAliveHelper.autoStartConfirmed.collectAsState()
-                val keepAliveStatus = remember(islandEnabled, autoStartDone, showKeepAliveDialog) {
+                val keepAliveStatus = remember(displayMode, autoStartDone, showKeepAliveDialog) {
                     RecordingKeepAliveHelper.inspectStatus(context)
                 }
+                val displayModes = RecordingBackgroundDisplayMode.entries
                 SettingsCard(title = "后台录音与防中断") {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = "后台灵动录音胶囊",
+                                text = "后台状态显示",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                             )
-                            Text(
-                                text = "录音切到后台时在屏幕顶部显示计时，点按可记重点或暂停",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            val activeBadge = when (keepAliveStatus.effectiveDisplay) {
+                                EffectiveRecordingDisplay.SYSTEM_LIVE -> "系统实况"
+                                EffectiveRecordingDisplay.FLOATING_CAPSULE -> "悬浮胶囊"
+                            }
+                            if (displayMode == RecordingBackgroundDisplayMode.AUTO) {
+                                YorozuyaStatusPill(
+                                    text = "当前：$activeBadge",
+                                    color = extColors.brandWarm,
+                                )
+                            }
                         }
-                        Spacer(Modifier.width(12.dp))
-                        YorozuyaSwitch(
-                            checked = islandEnabled,
-                            onCheckedChange = { enabled ->
-                                RecordingKeepAliveHelper.setFloatingIslandEnabled(context, enabled)
+                        YorozuyaSegmentedBar(
+                            options = displayModes.map { it.label },
+                            selectedIndex = displayModes.indexOf(displayMode).coerceAtLeast(0),
+                            onSelect = { idx ->
+                                RecordingKeepAliveHelper.setDisplayMode(context, displayModes[idx])
                             },
                         )
+                        Text(
+                            text = RecordingKeepAliveHelper.describeEffectiveDisplay(keepAliveStatus),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (
+                            keepAliveStatus.effectiveDisplay == EffectiveRecordingDisplay.FLOATING_CAPSULE &&
+                            !keepAliveStatus.overlayAvailable
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                YorozuyaGhostButton(
+                                    text = "开启悬浮窗权限",
+                                    height = 28.dp,
+                                    onClick = { RecordingKeepAliveHelper.openOverlayPermissionSettings(context) },
+                                )
+                            }
+                        }
                     }
 
                     HorizontalDivider(color = extColors.hairline)
