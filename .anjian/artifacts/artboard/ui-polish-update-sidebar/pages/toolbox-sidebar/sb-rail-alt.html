@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="anjian-icons" content="1" />
+<title>收起方案 B · 56dp 超窄图标 Rail</title>
+<style>
+  :root {
+    --canvas: #141210;
+    --detail: #161411;
+    --surface: #1C1916;
+    --recessed: #12100E;
+    --text: #F4EFE6;
+    --muted: #9C9387;
+    --dim: #70685E;
+    --hairline: rgba(244, 239, 230, 0.08);
+    --hairline-soft: rgba(244, 239, 230, 0.05);
+    --brand: #D9A773;
+    --brand-text: #E2B47E;
+    --brand-soft: rgba(217, 167, 115, 0.11);
+    --brand-border: rgba(217, 167, 115, 0.34);
+    --primary-bg: #EFE9DE;
+    --primary-fg: #161412;
+    --success: #88B397;
+    --error: #E07A5F;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: var(--canvas); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", "Noto Sans CJK SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .shell { height: 100%; display: flex; flex-direction: column; position: relative; }
+
+  .sysbar {
+    height: 32px; padding: 0 18px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 600; color: var(--muted); flex-shrink: 0;
+  }
+
+  .main {
+    flex: 1; display: flex; min-height: 0; position: relative;
+    border-top: 1px solid var(--hairline);
+  }
+
+  /* 56px Icon Rail */
+  .rail {
+    width: 56px; flex-shrink: 0;
+    background: var(--canvas);
+    border-right: 1px solid var(--hairline);
+    padding: 12px 0;
+    display: flex; flex-direction: column; align-items: center; gap: 7px;
+    position: relative;
+  }
+  .rail-expand {
+    width: 34px; height: 34px; border-radius: 9px;
+    background: var(--brand-soft); border: 1px solid var(--brand-border);
+    color: var(--brand-text);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .rail-sep { width: 24px; height: 1px; background: var(--hairline); margin: 4px 0; }
+  .rail-btn {
+    width: 38px; height: 38px; border-radius: 10px;
+    color: var(--muted);
+    display: flex; align-items: center; justify-content: center;
+    position: relative;
+  }
+  .rail-btn.lens {
+    background: var(--surface); border: 1px solid var(--hairline);
+    color: var(--brand-text);
+  }
+  .rail-btn.on {
+    background: var(--brand-soft); color: var(--brand-text);
+    border: 1px solid var(--brand-border);
+  }
+  .rail-btn.on::before {
+    content: ""; position: absolute; left: -9px; top: 8px; bottom: 8px;
+    width: 2.5px; border-radius: 2px; background: var(--brand);
+  }
+  .seam-pill {
+    position: absolute; right: -2px; top: 50%; transform: translateY(-50%);
+    width: 3px; height: 38px; border-radius: 99px;
+    background: rgba(244, 239, 230, 0.24);
+  }
+
+  .workspace { flex: 1; background: var(--detail); display: flex; flex-direction: column; min-width: 0; }
+  .ws-top {
+    height: 54px; padding: 0 22px;
+    border-bottom: 1px solid var(--hairline-soft);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .ws-left { display: flex; align-items: center; gap: 10px; }
+  .ws-tool-ic {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: var(--brand-soft); color: var(--brand-text);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .ws-title { font-size: 16px; font-weight: 700; }
+  .pin-btn {
+    height: 30px; padding: 0 12px; border-radius: 999px;
+    border: 1px solid var(--brand-border); background: var(--brand-soft);
+    color: var(--brand-text); font-size: 11.5px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+
+  .ws-body {
+    flex: 1; padding: 18px 24px 20px;
+    display: flex; flex-direction: column; gap: 16px;
+  }
+
+  .sync-row { display: flex; align-items: center; justify-content: space-between; }
+  .sync-l { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .sync-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+  .sync-r { display: flex; align-items: center; gap: 8px; }
+  .mini-btn {
+    width: 30px; height: 30px; border-radius: 9px;
+    background: var(--surface); border: 1px solid var(--hairline);
+    color: var(--muted); display: flex; align-items: center; justify-content: center;
+  }
+
+  .seg {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+    padding: 3px; border-radius: 12px;
+    background: var(--recessed); border: 1px solid var(--hairline-soft);
+  }
+  .seg-b { height: 34px; border-radius: 9px; font-size: 13px; font-weight: 600; color: var(--muted); display: flex; align-items: center; justify-content: center; }
+  .seg-b.on { background: var(--primary-bg); color: var(--primary-fg); font-weight: 700; }
+
+  .pair-tabs { display: flex; align-items: center; gap: 24px; border-bottom: 1px solid var(--hairline); }
+  .pair-tab { padding: 6px 2px 10px; font-size: 12.5px; font-weight: 600; color: var(--dim); position: relative; }
+  .pair-tab.on { color: var(--brand-text); font-weight: 700; }
+  .pair-tab.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; border-radius: 2px; background: var(--brand); }
+
+  .hero-row { display: flex; align-items: flex-end; justify-content: space-between; }
+  .hero-lbl { font-size: 12px; color: var(--muted); }
+  .hero-val { font-size: 35px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.08; margin-top: 4px; }
+  .hero-unit { font-size: 14px; font-weight: 600; color: var(--muted); margin-left: 6px; }
+  .hero-right { text-align: right; }
+  .hero-delta { font-size: 15.5px; font-weight: 700; color: var(--success); }
+  .hero-note { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+
+  .chart-card {
+    background: var(--surface); border: 1px solid var(--hairline);
+    border-radius: 16px; padding: 18px 16px 14px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .chart-svg { width: 100%; height: 240px; display: block; }
+  .chart-axis { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--dim); }
+  .period-row {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+    padding-top: 8px; border-top: 1px solid var(--hairline-soft);
+  }
+  .p-btn { height: 32px; border-radius: 9px; font-size: 12.5px; font-weight: 600; color: var(--muted); display: flex; align-items: center; justify-content: center; }
+  .p-btn.on { background: var(--primary-bg); color: var(--primary-fg); font-weight: 700; }
+
+  .stats-row {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    padding: 14px 8px;
+    border-top: 1px solid var(--hairline);
+    border-bottom: 1px solid var(--hairline);
+    text-align: center;
+  }
+  .st-l { font-size: 11.5px; color: var(--muted); }
+  .st-v { font-size: 17px; font-weight: 700; margin-top: 5px; }
+  .st-v.hi { color: var(--error); }
+  .st-v.lo { color: var(--success); }
+
+  .pct-block { display: flex; flex-direction: column; gap: 8px; }
+  .pct-top { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted); }
+  .pct-bar {
+    height: 6px; border-radius: 99px; position: relative;
+    background: linear-gradient(90deg, var(--success), var(--brand), var(--error));
+    opacity: 0.8;
+  }
+  .pct-dot {
+    position: absolute; left: 4%; top: 50%; transform: translate(-50%, -50%);
+    width: 12px; height: 12px; border-radius: 50%;
+    background: var(--primary-bg); border: 2px solid var(--detail);
+  }
+
+  .ws-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    font-size: 11px; color: var(--dim);
+  }
+  .wf-cnt { white-space: nowrap; flex-shrink: 0; }
+
+  .callout {
+    margin-top: auto;
+    padding: 10px 14px; border-radius: 11px;
+    background: var(--surface); border: 1px solid var(--hairline);
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; color: var(--muted);
+  }
+  .callout-tag { font-weight: 700; color: var(--text); }
+
+  .botbar {
+    height: 54px; background: var(--canvas);
+    border-top: 1px solid var(--hairline);
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    padding: 4px 10px; flex-shrink: 0;
+  }
+  .bt { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; color: var(--dim); }
+  .bt.on { color: var(--brand-text); font-weight: 700; }
+  .bt-pill { padding: 3px 14px; border-radius: 999px; display: flex; align-items: center; justify-content: center; }
+  .bt.on .bt-pill { background: var(--brand-soft); }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="sysbar">
+    <span class="mono">16:41</span>
+    <span class="mono">5G · 49%</span>
+  </div>
+
+  <div class="main">
+    <aside class="rail">
+      <div class="rail-expand" title="展开工具箱"><anjian-icon name="panel-left-open" size="16"></anjian-icon></div>
+      <div class="rail-sep"></div>
+      <div class="rail-btn lens" title="屏幕翻译"><anjian-icon name="scan-text" size="18"></anjian-icon></div>
+      <div class="rail-btn" title="五十音速查"><anjian-icon name="languages" size="18"></anjian-icon></div>
+      <div class="rail-btn" title="日文出示卡片"><anjian-icon name="book-open" size="18"></anjian-icon></div>
+      <div class="rail-btn on" title="汇率 &amp; 走势"><anjian-icon name="arrow-left-right" size="18"></anjian-icon></div>
+      <div class="rail-btn" title="地址 &amp; 片假名卡"><anjian-icon name="credit-card" size="18"></anjian-icon></div>
+      <div class="rail-btn" title="和历 · 西历换算"><anjian-icon name="calendar" size="18"></anjian-icon></div>
+      <div class="rail-btn" title="坪畳与尺码换算"><anjian-icon name="ruler" size="18"></anjian-icon></div>
+      <div class="rail-btn" title="应急求救卡"><anjian-icon name="shield-alert" size="18"></anjian-icon></div>
+      <div class="rail-sep"></div>
+      <div class="rail-btn" title="垃圾分类 AI 速查"><anjian-icon name="trash-2" size="17"></anjian-icon></div>
+      <div class="rail-btn" title="租房初期费用估算"><anjian-icon name="sparkles" size="17"></anjian-icon></div>
+      <div class="seam-pill"></div>
+    </aside>
+
+    <section class="workspace">
+      <header class="ws-top">
+        <div class="ws-left">
+          <div class="ws-tool-ic"><anjian-icon name="arrow-left-right" size="16"></anjian-icon></div>
+          <div class="ws-title">汇率 &amp; 走势</div>
+        </div>
+        <div class="pin-btn"><anjian-icon name="pin" size="12"></anjian-icon>已置顶</div>
+      </header>
+
+      <div class="ws-body">
+        <div class="sync-row">
+          <div class="sync-l">
+            <span class="sync-dot"></span>
+            <span>刚刚自动同步 · 盘中即期 + ECB</span>
+          </div>
+          <div class="sync-r">
+            <div class="mini-btn"><anjian-icon name="refresh-cw" size="14"></anjian-icon></div>
+            <div class="mini-btn"><anjian-icon name="sliders-horizontal" size="14"></anjian-icon></div>
+          </div>
+        </div>
+
+        <div class="seg">
+          <div class="seg-b">速算</div>
+          <div class="seg-b on">走势</div>
+          <div class="seg-b">AI 顾问</div>
+        </div>
+
+        <div class="pair-tabs">
+          <div class="pair-tab on">JPY / CNY</div>
+          <div class="pair-tab">USD / JPY</div>
+          <div class="pair-tab">USD / CNY</div>
+        </div>
+
+        <div class="hero-row">
+          <div>
+            <div class="hero-lbl">100 日元 → 人民币</div>
+            <div class="hero-val mono">4.150<span class="hero-unit">CNY</span></div>
+          </div>
+          <div class="hero-right">
+            <div class="hero-delta mono">-8.2% (近 1 年)</div>
+            <div class="hero-note">处于全年极低分位 · 适合分批锁汇</div>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <svg class="chart-svg" viewBox="0 0 540 240" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="areaRail" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#D9A773" stop-opacity="0.28"/>
+                <stop offset="100%" stop-color="#D9A773" stop-opacity="0.0"/>
+              </linearGradient>
+            </defs>
+            <line x1="14" y1="126" x2="526" y2="126" stroke="rgba(244,239,230,0.12)" stroke-dasharray="5 5" stroke-width="1"/>
+            <path fill="url(#areaRail)" d="M14,76 L48,54 L84,30 L120,68 L156,46 L194,20 L230,72 L268,90 L304,80 L342,120 L380,142 L416,162 L454,188 L492,214 L526,202 L526,232 L14,232 Z"/>
+            <path fill="none" stroke="#D9A773" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M14,76 L48,54 L84,30 L120,68 L156,46 L194,20 L230,72 L268,90 L304,80 L342,120 L380,142 L416,162 L454,188 L492,214 L526,202"/>
+            <circle cx="194" cy="20" r="4" fill="#E07A5F"/>
+            <circle cx="492" cy="214" r="4" fill="#88B397"/>
+            <circle cx="526" cy="202" r="5" fill="#EFE9DE" stroke="#D9A773" stroke-width="1.8"/>
+          </svg>
+          <div class="chart-axis mono">
+            <span>2025-12-05</span>
+            <span>滑动曲线查看任意日期</span>
+            <span>2026-12-04</span>
+          </div>
+          <div class="period-row">
+            <div class="p-btn">1月</div>
+            <div class="p-btn">3月</div>
+            <div class="p-btn">6月</div>
+            <div class="p-btn on">1年</div>
+          </div>
+        </div>
+
+        <div class="stats-row">
+          <div>
+            <div class="st-l">1年最高</div>
+            <div class="st-v hi mono">4.618</div>
+          </div>
+          <div>
+            <div class="st-l">1年均值</div>
+            <div class="st-v mono">4.352</div>
+          </div>
+          <div>
+            <div class="st-l">1年最低</div>
+            <div class="st-v lo mono">4.128</div>
+          </div>
+        </div>
+
+        <div class="pct-block">
+          <div class="pct-top">
+            <span>当前处于近 1 年区间的第 4% 分位</span>
+            <span class="mono">4.128 – 4.618</span>
+          </div>
+          <div class="pct-bar"><div class="pct-dot"></div></div>
+        </div>
+
+        <div class="ws-foot">
+          <span>历史曲线：欧洲央行 ECB 每日基准 (Frankfurter)</span>
+          <span class="wf-cnt mono">259 交易日</span>
+        </div>
+
+        <div class="callout">
+          <span class="callout-tag">方案 B · 56dp 图标 Rail</span>
+          <span>保留单手盲切工具能力 · 右侧工作台 624dp</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <nav class="botbar">
+    <div class="bt"><div class="bt-pill"><anjian-icon name="bookmark" size="18"></anjian-icon></div><span>记录</span></div>
+    <div class="bt"><div class="bt-pill"><anjian-icon name="camera" size="18"></anjian-icon></div><span>拍照</span></div>
+    <div class="bt"><div class="bt-pill"><anjian-icon name="mic" size="18"></anjian-icon></div><span>录音</span></div>
+    <div class="bt on"><div class="bt-pill"><anjian-icon name="wrench" size="18"></anjian-icon></div><span>工具</span></div>
+    <div class="bt"><div class="bt-pill"><anjian-icon name="sliders-horizontal" size="18"></anjian-icon></div><span>设置</span></div>
+  </nav>
+</div>
+</body>
+</html>

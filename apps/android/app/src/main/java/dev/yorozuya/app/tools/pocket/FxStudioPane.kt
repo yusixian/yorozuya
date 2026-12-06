@@ -819,10 +819,9 @@ private fun FxTrendTab(
     }
 
     Column(
-        modifier = modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = modifier,
     ) {
-        // 无框下划线三币对切换条
+        // 固定顶置无框下划线三币对切换条，避免滚动时被裁切半行
         Row(
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -846,6 +845,7 @@ private fun FxTrendTab(
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         ),
                         color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
@@ -855,8 +855,9 @@ private fun FxTrendTab(
                             fontWeight = FontWeight.Bold,
                         ),
                         color = if (selected) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        maxLines = 1,
                     )
-                    Spacer(Modifier.height(7.dp))
+                    Spacer(Modifier.height(6.dp))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -868,6 +869,14 @@ private fun FxTrendTab(
             }
         }
         HorizontalDivider(color = extColors.hairline)
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(top = 12.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
 
         // 主汇价大字 + 涨跌幅 / 手势查点实时读数
         val activePoint = scrubbedIndex?.let { idx -> summary?.points?.getOrNull(idx) }
@@ -1110,18 +1119,31 @@ private fun FxTrendTab(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "历史曲线：欧洲央行 ECB 官方每日基准 (Frankfurter)",
+                text = "历史曲线：欧洲央行 ECB 每日基准 (Frankfurter)",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
             Text(
-                text = if (snapshot.history.isNotEmpty()) "${snapshot.history.size} 交易日" else "待拉取",
+                text = if (summary != null && summary.points.isNotEmpty()) {
+                    "${summary.points.size} 交易日"
+                } else if (snapshot.history.isNotEmpty()) {
+                    "${snapshot.history.size} 交易日"
+                } else {
+                    "待拉取"
+                },
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+                maxLines = 1,
+                softWrap = false,
             )
+        }
         }
     }
 }

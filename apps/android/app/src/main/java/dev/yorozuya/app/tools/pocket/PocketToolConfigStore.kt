@@ -73,6 +73,13 @@ class PocketToolConfigStore(private val context: Context) {
         )
     }
 
+    suspend fun setSidebarLayout(widthDp: Int, collapsedRail: Boolean) = update { cfg ->
+        cfg.copy(
+            sidebarWidthDp = widthDp.coerceIn(188, 320),
+            sidebarCollapsedRail = collapsedRail,
+        )
+    }
+
     suspend fun setSavedBirthYear(year: Int) = update {
         it.copy(savedBirthYear = year.coerceIn(1920, 2026))
     }

@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "title": "关于与更新去重框 × 工具箱可拖拽收起侧栏（交互优化）",
+  "activePage": "about-update",
+  "pages": [
+    {
+      "id": "about-update",
+      "name": "1. 关于与更新 · 去掉框套框重塑"
+    },
+    {
+      "id": "toolbox-sidebar",
+      "name": "2. 工具箱 · 拖拽调宽 & 收起侧栏交互"
+    }
+  ],
+  "boards": {
+    "upd-new-version": {
+      "file": "pages/about-update/upd-new-version.html",
+      "page": "about-update",
+      "x": 0,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "1 · 有新版本态（点 PLAY 可展开说明 + 试玩下载/安装流程）",
+      "interactive": true
+    },
+    "upd-downloading": {
+      "file": "pages/about-update/upd-downloading.html",
+      "page": "about-update",
+      "x": 760,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "2 · 下载中 & 完整展开态（单层呼吸感排版）"
+    },
+    "upd-latest-light": {
+      "file": "pages/about-update/upd-latest-light.html",
+      "page": "about-update",
+      "x": 1520,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "3 · 浅色和纸主题 · 已是最新版本态"
+    },
+    "sb-drag-proto": {
+      "file": "pages/toolbox-sidebar/sb-drag-proto.html",
+      "page": "toolbox-sidebar",
+      "x": 0,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "可交互原型（点 PLAY 亲手拖中缝调宽 · 左拖自动收起 · 一键展开）",
+      "interactive": true
+    },
+    "sb-full-collapse": {
+      "file": "pages/toolbox-sidebar/sb-full-collapse.html",
+      "page": "toolbox-sidebar",
+      "x": 0,
+      "y": 1260,
+      "w": 680,
+      "h": 960,
+      "title": "收起方案 A（推荐）· 完全收起（680dp 全宽沉浸工作台）"
+    },
+    "sb-rail-alt": {
+      "file": "pages/toolbox-sidebar/sb-rail-alt.html",
+      "page": "toolbox-sidebar",
+      "x": 760,
+      "y": 1260,
+      "w": 680,
+      "h": 960,
+      "title": "收起方案 B · 56dp 超窄图标 Rail（随时盲切工具，再点全隐）"
+    }
+  },
+  "groups": {
+    "upd-g1": {
+      "title": "「关于与更新」去重框重塑：去掉内嵌方框、消除双主按钮打架与版本号复读",
+      "boards": [
+        "upd-new-version",
+        "upd-downloading",
+        "upd-latest-light"
+      ]
+    },
+    "sb-proto-g1": {
+      "title": "工具箱可拖拽调宽 & 磁吸收起原型（点 PLAY 用鼠标拖中缝体验手感）",
+      "boards": [
+        "sb-drag-proto"
+      ]
+    },
+    "sb-choose": {
+      "title": "向左收起后的最终形态选择（2 选 1）",
+      "boards": [
+        "sb-full-collapse",
+        "sb-rail-alt"
+      ],
+      "choose": true,
+      "recommend": "sb-full-collapse"
+    }
+  },
+  "notes": {
+    "upd-title": {
+      "page": "about-update",
+      "kind": "title",
+      "x": 0,
+      "y": -320,
+      "size": 64,
+      "text": "关于与更新 — 告别框套框的出版物级排版"
+    },
+    "upd-sticky": {
+      "page": "about-update",
+      "kind": "sticky",
+      "x": 2340,
+      "y": 0,
+      "w": 370,
+      "color": "#f6e5d0",
+      "text": "本次「关于与更新」4 刀精准减法：\n1. 砍掉内嵌方框：更新说明不再被第二个带边框的暗盒包住，直接平铺在单层「应用更新」卡片内，左侧仅用 2px 暖琥珀竖线锚定阅读区。\n2. 解决双主按钮打架：顶栏「检查更新」降级为安静幽灵按钮，暖象牙实心主色只留给唯一主动作「下载 v0.1.41」。\n3. 消除版本号复读：把 4 次重复的 v0.1.41 收敛为顶行一句「v0.1.40 → v0.1.41 · 133.8 MB」，去掉多余的「更新说明 · v0.1.41」横栏。\n4. 折叠体验更自然：默认平滑渐隐至 5 行，底部一行居中「展开全部 ▾」无框文字按钮。"
+    },
+    "sb-title": {
+      "page": "toolbox-sidebar",
+      "kind": "title",
+      "x": 0,
+      "y": -320,
+      "size": 64,
+      "text": "工具箱侧栏 — 拖拽调宽 & 磁吸收起交互设计"
+    },
+    "sb-proto-sticky": {
+      "page": "toolbox-sidebar",
+      "kind": "sticky",
+      "x": 830,
+      "y": 0,
+      "w": 380,
+      "color": "#cce8df",
+      "text": "工具箱侧栏交互 4 个手感细节：\n1. 宽热区隐形抓手：分割线视觉仅 1dp + 中央 3×32dp 竖药丸，但触控热区给足 22dp；按下时亮起暖琥珀并触发轻震动。\n2. 自由调宽记忆：支持 188dp–320dp 无级拖拽，松手持久化保存用户偏好宽度。\n3. 磁吸收起阈值：往左拖到 < 140dp 时，侧栏半透明渐隐并提示「松手收起工具箱」，松手丝滑收起。\n4. 双重唤出路径：收起后右侧顶栏左上角出现「展开工具箱」按钮，同时从屏幕左缘向右轻滑也能直接拉回侧栏。"
+    },
+    "sb-choose-sticky": {
+      "page": "toolbox-sidebar",
+      "kind": "sticky",
+      "x": 1580,
+      "y": 1260,
+      "w": 370,
+      "color": "#f6e5d0",
+      "text": "两种收起形态对比：\n• 方案 A（推荐 · 完全收起）：与「记录」页侧栏收起习惯 100% 一致，右侧工作台拿满 680dp 完整宽度，看 1 年走势图、读长 AI 对话最舒展。\n• 方案 B（56dp 图标 Rail）：往左拖先吸附成 56dp 纯图标窄栏，不用展开也能一键切五十音/出示卡/汇率；适合高频多工具切换，但会多占 56dp 宽度。"
+    }
+  },
+  "focus": {
+    "target": "upd-g1",
+    "at": "2026-12-06T08:45:00Z"
+  }
+}

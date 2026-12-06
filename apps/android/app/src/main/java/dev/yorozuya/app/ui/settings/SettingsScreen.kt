@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -74,6 +75,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -82,6 +87,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -343,11 +349,14 @@ fun SettingsScreen(
                     }
                     SettingsCategory.ABOUT -> {
                         if (appUpdateManager != null) {
-                            YorozuyaIvoryButton(
+                            YorozuyaGhostButton(
                                 text = if (checkingUpdate) "检查中..." else "检查更新",
                                 icon = Icons.Outlined.Refresh,
                                 enabled = !checkingUpdate && !updateState.isDownloadingOrRetrying,
                                 height = 32.dp,
+                                cornerRadius = 999.dp,
+                                textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                containerColor = extColors.cardSurface,
                                 onClick = { triggerUpdateCheck() },
                             )
                         }
@@ -374,47 +383,129 @@ fun SettingsScreen(
 
         if (category == SettingsCategory.ABOUT && appUpdateManager != null) {
             item {
+                val info = updateInfo
+                val ds = downloadState
                 SettingsCard(title = "应用更新") {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = "万事屋 Yorozuya",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        )
-                        Text(
-                            text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${BuildConfig.GIT_SHA}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    // 单层卡片头：左侧版本与状态过渡，右侧唯一状态胶囊，消除版本号复读
+                    val headerSubtitle = when {
+                        info != null && info.isNewer && ds is ApkDownloadState.Downloading ->
+                            "v${BuildConfig.VERSION_NAME} → ${info.tagName} · 正在后台下载"
+                        info != null && info.isNewer && ds is ApkDownloadState.Reconnecting ->
+                            "v${BuildConfig.VERSION_NAME} → ${info.tagName} · 网络重连中"
+                        info != null && info.isNewer && ds is ApkDownloadState.Paused ->
+                            "v${BuildConfig.VERSION_NAME} → ${info.tagName} · 下载已暂停"
+                        info != null && info.isNewer && ds is ApkDownloadState.Ready ->
+                            "v${BuildConfig.VERSION_NAME} → ${info.tagName} · 安装包已就绪"
+                        info != null && info.isNewer ->
+                            "当前 v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · 发现新版本"
+                        else ->
+                            "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${BuildConfig.GIT_SHA}"
                     }
 
-                    updateStatusMsg?.let { msg ->
-                        HorizontalDivider(color = extColors.hairline)
+                    val pillPair: Pair<String, Color>? = when {
+                        info != null && info.isNewer && ds is ApkDownloadState.Downloading ->
+                            "${(ds.fraction * 100).roundToInt()}%" to extColors.brandWarm
+                        info != null && info.isNewer && ds is ApkDownloadState.Reconnecting ->
+                            "重连中" to extColors.warning
+                        info != null && info.isNewer && ds is ApkDownloadState.Ready ->
+                            "可安装" to extColors.success
+                        info != null && info.isNewer -> {
+                            val sizeSuffix = if (info.assetSizeBytes > 0L) {
+                                " · ${AppUpdater.formatBytes(info.assetSizeBytes)}"
+                            } else {
+                                ""
+                            }
+                            "${info.tagName}$sizeSuffix" to extColors.brandWarm
+                        }
+                        updateState.statusKind == UpdateStatusKind.UP_TO_DATE ->
+                            "已是最新版本" to extColors.success
+                        updateState.statusKind == UpdateStatusKind.ERROR ->
+                            "检查失败" to MaterialTheme.colorScheme.error
+                        else -> null
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = "万事屋 Yorozuya",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            )
+                            Text(
+                                text = headerSubtitle,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        pillPair?.let { (pillText, pillColor) ->
+                            Spacer(Modifier.width(10.dp))
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(pillColor.copy(alpha = 0.12f))
+                                    .border(1.dp, pillColor.copy(alpha = 0.30f), RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(pillColor),
+                                )
+                                Text(
+                                    text = pillText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = pillColor,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+
+                    // 仅在出错或有特殊提示（如授权安装未知应用）时显示单行提示，避免和顶行重复
+                    val showExtraNotice = updateStatusMsg != null && (
+                        updateState.statusKind == UpdateStatusKind.ERROR ||
+                            updateState.statusKind == UpdateStatusKind.NEUTRAL ||
+                            (updateState.statusKind == UpdateStatusKind.NEW_VERSION && updateStatusMsg.contains("安装未知应用"))
+                        )
+                    if (showExtraNotice) {
                         Text(
-                            text = msg,
-                            style = MaterialTheme.typography.labelMedium,
+                            text = updateStatusMsg.orEmpty(),
+                            style = MaterialTheme.typography.labelSmall,
                             color = when (updateState.statusKind) {
-                                UpdateStatusKind.NEW_VERSION -> extColors.brandWarm
-                                UpdateStatusKind.UP_TO_DATE -> extColors.success
                                 UpdateStatusKind.ERROR -> MaterialTheme.colorScheme.error
-                                UpdateStatusKind.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
+                                UpdateStatusKind.NEW_VERSION -> extColors.brandWarm
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
                             },
                         )
                     }
 
-                    val info = updateInfo
                     AnimatedVisibility(
                         visible = info != null && info.notes.isNotBlank(),
                         enter = YorozuyaMotion.drawerEnter,
                         exit = YorozuyaMotion.drawerExit,
                     ) {
                         if (info != null && info.notes.isNotBlank()) {
-                            ReleaseNotesMarkdownBox(
-                                tagName = info.tagName,
-                                markdown = info.notes.trim(),
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                HorizontalDivider(color = extColors.hairline)
+                                ReleaseNotesEditorialSection(
+                                    tagName = info.tagName,
+                                    markdown = info.notes.trim(),
+                                )
+                            }
                         }
                     }
                     AnimatedVisibility(
@@ -424,13 +515,17 @@ fun SettingsScreen(
                     ) {
                         if (info != null && info.isNewer) {
                             val sizeLabel = if (info.assetSizeBytes > 0L) {
-                                " (${AppUpdater.formatBytes(info.assetSizeBytes)})"
+                                " · ${AppUpdater.formatBytes(info.assetSizeBytes)}"
                             } else {
                                 ""
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                when (val ds = downloadState) {
+                                if (info.notes.isBlank()) {
+                                    HorizontalDivider(color = extColors.hairline)
+                                }
+                                when (ds) {
                                     is ApkDownloadState.Downloading -> {
+                                        HorizontalDivider(color = extColors.hairline)
                                         YorozuyaProgressBar(
                                             progress = ds.fraction,
                                             modifier = Modifier.fillMaxWidth(),
@@ -443,18 +538,19 @@ fun SettingsScreen(
                                             Column(modifier = Modifier.weight(1f)) {
                                                 val speedText = AppUpdater.formatSpeed(ds.speedBytesPerSec)
                                                 val detail = buildString {
-                                                    append("下载中 ${(ds.fraction * 100).roundToInt()}%")
                                                     if (ds.totalBytes > 0L) {
-                                                        append(" · ${AppUpdater.formatBytes(ds.downloadedBytes)} / ${AppUpdater.formatBytes(ds.totalBytes)}")
+                                                        append("${AppUpdater.formatBytes(ds.downloadedBytes)} / ${AppUpdater.formatBytes(ds.totalBytes)}")
                                                     } else if (ds.downloadedBytes > 0L) {
-                                                        append(" · ${AppUpdater.formatBytes(ds.downloadedBytes)}")
+                                                        append(AppUpdater.formatBytes(ds.downloadedBytes))
+                                                    } else {
+                                                        append("下载中 ${(ds.fraction * 100).roundToInt()}%")
                                                     }
                                                     if (speedText.isNotEmpty()) append(" · $speedText")
                                                 }
                                                 Text(
                                                     text = detail,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = extColors.brandWarm,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
                                             }
                                             Spacer(Modifier.width(8.dp))
@@ -467,6 +563,7 @@ fun SettingsScreen(
                                     }
 
                                     is ApkDownloadState.Reconnecting -> {
+                                        HorizontalDivider(color = extColors.hairline)
                                         YorozuyaProgressBar(
                                             progress = ds.fraction,
                                             modifier = Modifier.fillMaxWidth(),
@@ -485,7 +582,10 @@ fun SettingsScreen(
                                                 if (ds.downloadedBytes > 0L) {
                                                     Text(
                                                         text = "已下 ${AppUpdater.formatBytes(ds.downloadedBytes)} / ${AppUpdater.formatBytes(ds.totalBytes)}",
-                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontSize = 10.5.sp,
+                                                            fontFamily = FontFamily.Monospace,
+                                                        ),
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     )
                                                 }
@@ -500,13 +600,14 @@ fun SettingsScreen(
                                     }
 
                                     is ApkDownloadState.Paused -> {
+                                        HorizontalDivider(color = extColors.hairline)
                                         YorozuyaProgressBar(
                                             progress = ds.fraction,
                                             modifier = Modifier.fillMaxWidth(),
                                         )
                                         Text(
                                             text = "已暂停 · ${AppUpdater.formatBytes(ds.downloadedBytes)} / ${AppUpdater.formatBytes(ds.totalBytes)}（${(ds.fraction * 100).roundToInt()}%）",
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                         Row(
@@ -595,7 +696,7 @@ fun SettingsScreen(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
                                             YorozuyaIvoryButton(
-                                                text = "安装 ${info.tagName} (${AppUpdater.formatBytes(ds.sizeBytes)})",
+                                                text = "安装 ${info.tagName} · ${AppUpdater.formatBytes(ds.sizeBytes)}",
                                                 pill = false,
                                                 height = 42.dp,
                                                 onClick = {
@@ -2624,94 +2725,87 @@ private fun remainingTrashDays(deletedAtIso: String?, retentionDays: Long = 30L)
 }
 
 /**
- * GitHub Release 更新说明 Markdown 凹槽卡片：
- * 完整支持多级缩进列表、粗体与行内代码胶囊渲染；超长说明默认收起至 220dp 并提供一键展开/收起。
+ * 版本更新说明出版物级单层排版：
+ * 去掉冗余内嵌暗盒与版本号横栏，仅以左侧 2dp 暖琥珀竖线锚定阅读区；
+ * 超长说明默认平滑渐隐至 184dp，底部无框文字按钮一键展开/收起。
  */
 @Composable
-private fun ReleaseNotesMarkdownBox(
+private fun ReleaseNotesEditorialSection(
     tagName: String,
     markdown: String,
 ) {
     val extColors = LocalYorozuyaColors.current
     val isLong = remember(markdown) {
-        markdown.lines().count { it.isNotBlank() } > 7 || markdown.length > 260
+        markdown.lines().count { it.isNotBlank() } > 6 || markdown.length > 220
     }
     var expanded by remember(tagName, markdown) { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
+    val accentColor = extColors.brandWarm.copy(alpha = 0.58f)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(extColors.recessedSurface)
-            .border(1.dp, extColors.hairline, shape)
             .animateContentSize(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = if (tagName.isNotBlank()) "更新说明 · $tagName" else "更新说明",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.4.sp,
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (isLong) {
-                Text(
-                    text = if (expanded) "收起" else "展开全部",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                    color = extColors.brandWarm,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .yorozuyaClickable(pressedScale = 0.94f, haptic = true) { expanded = !expanded }
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
-        }
-        HorizontalDivider(color = extColors.hairline)
-
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .drawBehind {
+                    val strokeW = 2.dp.toPx()
+                    drawRoundRect(
+                        color = accentColor,
+                        topLeft = Offset(0f, 3.dp.toPx()),
+                        size = Size(strokeW, (size.height - 6.dp.toPx()).coerceAtLeast(0f)),
+                        cornerRadius = CornerRadius(strokeW, strokeW),
+                    )
+                }
+                .padding(start = 12.dp)
                 .then(
                     if (isLong && !expanded) {
-                        Modifier.heightIn(max = 220.dp)
+                        Modifier.heightIn(max = 184.dp)
                     } else {
                         Modifier
                     },
                 )
-                .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)),
+                .clip(RoundedCornerShape(4.dp)),
         ) {
             YorozuyaMarkdown(
                 markdown = markdown,
                 compact = true,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(vertical = 2.dp),
             )
             if (isLong && !expanded) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .height(48.dp)
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    extColors.recessedSurface.copy(alpha = 0.96f),
+                                    extColors.cardSurface.copy(alpha = 0.96f),
                                 ),
                             ),
                         )
                         .yorozuyaClickable(pressedScale = 1f, haptic = true) { expanded = true },
                 )
             }
+        }
+
+        if (isLong) {
+            Text(
+                text = if (expanded) "收起说明 ▴" else "展开全部说明 ▾",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = extColors.brandWarm,
+                modifier = Modifier
+                    .padding(start = 8.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .yorozuyaClickable(pressedScale = 0.95f, haptic = true) { expanded = !expanded }
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+            )
         }
     }
 }

@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="anjian-icons" content="1" />
+<title>关于与更新 · 有新版本态（去重框可交互原型）</title>
+<script type="application/json" data-anjian-tweaks>
+{
+  "version": 1,
+  "controls": {
+    "theme": {
+      "type": "enum",
+      "label": "界面主题",
+      "default": "dark",
+      "options": [
+        { "value": "dark", "label": "深夜咖啡馆（深色）" },
+        { "value": "light", "label": "生成色和纸（浅色）" }
+      ],
+      "section": "外观"
+    }
+  }
+}
+</script>
+<style>
+  :root {
+    --canvas: #141210;
+    --detail: #161411;
+    --surface: #1C1916;
+    --recessed: #12100E;
+    --text: #F4EFE6;
+    --muted: #9C9387;
+    --dim: #70685E;
+    --hairline: rgba(244, 239, 230, 0.08);
+    --hairline-soft: rgba(244, 239, 230, 0.05);
+    --brand: #D9A773;
+    --brand-text: #E2B47E;
+    --brand-soft: rgba(217, 167, 115, 0.10);
+    --brand-border: rgba(217, 167, 115, 0.30);
+    --primary-bg: #EFE9DE;
+    --primary-fg: #161412;
+    --success: #88B397;
+    --fade-bg: #1C1916;
+  }
+
+  html[data-tweak-theme="light"] {
+    --canvas: #F6F2EA;
+    --detail: #FAF7F2;
+    --surface: #FFFFFF;
+    --recessed: #EFE9DE;
+    --text: #1F1C19;
+    --muted: #6B6257;
+    --dim: #8A7F72;
+    --hairline: #EAE2D5;
+    --hairline-soft: #F1EADF;
+    --brand: #B87A4B;
+    --brand-text: #9C5E30;
+    --brand-soft: #FFF6EB;
+    --brand-border: rgba(184, 122, 75, 0.36);
+    --primary-bg: #1F1C19;
+    --primary-fg: #FAF7F2;
+    --success: #4A7D5E;
+    --fade-bg: #FFFFFF;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: var(--canvas); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", "Noto Sans CJK SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font-family: inherit; color: inherit; cursor: pointer; border: none; background: transparent; padding: 0; }
+  .mono { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .shell { height: 100%; display: flex; flex-direction: column; position: relative; }
+
+  .sysbar {
+    height: 32px; padding: 0 18px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 600; color: var(--muted);
+  }
+  .main { flex: 1; display: flex; min-height: 0; border-top: 1px solid var(--hairline); }
+
+  /* Left Settings Sidebar (216px) */
+  .sidebar {
+    width: 216px; background: var(--canvas);
+    border-right: 1px solid var(--hairline);
+    padding: 16px 12px 14px;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .sb-h { font-size: 18px; font-weight: 700; padding: 0 8px 10px; }
+  .nav-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 9px 10px; border-radius: 10px; font-size: 13px; font-weight: 500; color: var(--muted);
+  }
+  .nav-item.on { background: var(--brand-soft); color: var(--text); font-weight: 700; }
+  .ni-l { display: flex; align-items: center; gap: 9px; }
+  .nav-item.on .ni-l { color: var(--brand-text); }
+  .ni-badge {
+    font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+    background: var(--recessed); color: var(--muted);
+  }
+  .ni-badge.warm { background: var(--brand-soft); color: var(--brand-text); }
+  .sb-foot { margin-top: auto; padding: 12px 8px 0; border-top: 1px solid var(--hairline-soft); }
+  .sf-t { font-size: 12px; font-weight: 600; color: var(--text); opacity: 0.85; }
+  .sf-s { font-size: 10.5px; color: var(--dim); margin-top: 2px; }
+
+  /* Right Detail Area (464px) */
+  .detail {
+    flex: 1; background: var(--detail);
+    padding: 16px 22px 18px;
+    display: flex; flex-direction: column; gap: 16px;
+    overflow-y: auto; scrollbar-width: none;
+  }
+  .detail::-webkit-scrollbar { display: none; }
+
+  .d-head { display: flex; align-items: center; justify-content: space-between; }
+  .d-title { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
+  /* Demoted to quiet ghost pill so Download CTA is the ONLY primary ivory button */
+  .check-btn {
+    height: 30px; padding: 0 11px; border-radius: 999px;
+    background: var(--surface); border: 1px solid var(--hairline);
+    color: var(--muted); font-size: 11.5px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .check-btn:hover { border-color: var(--brand-border); color: var(--brand-text); }
+  .spin { animation: spin 0.65s linear infinite; }
+  @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+  .sec-lbl { font-size: 11px; font-weight: 600; color: var(--dim); letter-spacing: 0.03em; margin-bottom: -8px; }
+
+  /* Single-Layer Clean Update Card (ZERO inner boxed container!) */
+  .upd-card {
+    background: var(--surface); border: 1px solid var(--hairline);
+    border-radius: 16px; padding: 18px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .upd-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .upd-brand { font-size: 15px; font-weight: 700; color: var(--text); }
+  .upd-ver { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+  .new-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 4px 10px; border-radius: 999px;
+    background: var(--brand-soft); border: 1px solid var(--brand-border);
+    color: var(--brand-text); font-size: 11px; font-weight: 700; flex-shrink: 0;
+  }
+  .new-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--brand); }
+
+  .hairline { height: 1px; background: var(--hairline-soft); }
+
+  /* Frameless Editorial Changelog (anchored only by a delicate 2px left amber line) */
+  .notes-wrap {
+    position: relative;
+    padding-left: 13px;
+    border-left: 2px solid var(--brand-border);
+  }
+  .notes-body {
+    font-size: 12.5px; line-height: 1.65; color: var(--muted);
+    max-height: 154px; overflow: hidden;
+    transition: max-height 0.24s ease;
+  }
+  .notes-body.expanded { max-height: 460px; }
+  .notes-body ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+  .notes-body li { position: relative; padding-left: 12px; }
+  .notes-body li::before {
+    content: ""; position: absolute; left: 0; top: 8px;
+    width: 4px; height: 4px; border-radius: 999px; background: var(--brand); opacity: 0.75;
+  }
+  .notes-body b { color: var(--text); font-weight: 600; }
+  .notes-body code {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px;
+    color: var(--brand-text); background: transparent; padding: 0 2px;
+  }
+  .notes-fade {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 42px;
+    background: linear-gradient(to bottom, transparent, var(--fade-bg) 92%);
+    pointer-events: none;
+  }
+  .notes-body.expanded + .notes-fade { display: none; }
+
+  .expand-link {
+    align-self: flex-start; margin-top: 2px;
+    font-size: 11.5px; font-weight: 600; color: var(--brand-text);
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+
+  /* Primary Action / Live Download Area */
+  .cta-btn {
+    height: 44px; border-radius: 12px; width: 100%;
+    background: var(--primary-bg); color: var(--primary-fg);
+    font-size: 13.5px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .dl-box { display: flex; flex-direction: column; gap: 9px; }
+  .dl-box[hidden], .cta-btn[hidden] { display: none; }
+  .prog-track { height: 5px; border-radius: 999px; background: var(--recessed); overflow: hidden; }
+  .prog-fill { height: 100%; width: 0%; border-radius: 999px; background: var(--brand); transition: width 0.18s linear; }
+  .dl-meta { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--muted); }
+  .dl-btn {
+    height: 28px; padding: 0 11px; border-radius: 999px;
+    background: var(--recessed); border: 1px solid var(--hairline);
+    color: var(--text); font-size: 11px; font-weight: 600;
+  }
+
+  /* Clean Links List Card */
+  .list-card {
+    background: var(--surface); border: 1px solid var(--hairline);
+    border-radius: 16px; overflow: hidden;
+  }
+  .lrow {
+    display: flex; align-items: center; justify-content: space-between; width: 100%;
+    padding: 13px 16px; text-align: left;
+    border-top: 1px solid var(--hairline-soft);
+  }
+  .lrow:first-child { border-top: none; }
+  .lr-t { font-size: 13px; font-weight: 600; color: var(--text); }
+  .lr-s { font-size: 11px; color: var(--dim); margin-top: 2px; }
+  .lr-r { font-size: 11.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+
+  .bnav {
+    height: 58px; padding: 4px 20px 8px;
+    border-top: 1px solid var(--hairline); background: var(--canvas);
+    display: grid; grid-template-columns: repeat(5, 1fr); align-items: center;
+  }
+  .bn { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; color: var(--dim); }
+  .bn.on { color: var(--brand-text); font-weight: 600; }
+  .bn.on .bn-pill { background: var(--brand-soft); padding: 3px 14px; border-radius: 999px; }
+
+  .toast {
+    position: absolute; bottom: 72px; left: 50%; transform: translateX(-50%);
+    background: var(--primary-bg); color: var(--primary-fg);
+    padding: 7px 14px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+    opacity: 0; pointer-events: none; transition: opacity 0.18s ease;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="sysbar"><span>16:39</span><span>•••</span><span>5G · 50%</span></div>
+
+  <div class="main">
+    <aside class="sidebar">
+      <div class="sb-h">设置</div>
+      <div class="nav-item"><span class="ni-l"><anjian-icon name="cloud" size="15"></anjian-icon>云端与反馈</span></div>
+      <div class="nav-item"><span class="ni-l"><anjian-icon name="sliders-horizontal" size="15"></anjian-icon>外观与显示</span></div>
+      <div class="nav-item"><span class="ni-l"><anjian-icon name="key-round" size="15"></anjian-icon>接口与重命名</span><span class="ni-badge mono">1</span></div>
+      <div class="nav-item"><span class="ni-l"><anjian-icon name="audio-lines" size="15"></anjian-icon>离线语音字幕</span></div>
+      <div class="nav-item"><span class="ni-l"><anjian-icon name="sparkles" size="15"></anjian-icon>场景预设</span><span class="ni-badge mono">6</span></div>
+      <div class="nav-item"><span class="ni-l"><anjian-icon name="trash-2" size="15"></anjian-icon>回收站</span><span class="ni-badge mono">2</span></div>
+      <div class="nav-item on"><span class="ni-l"><anjian-icon name="info" size="15"></anjian-icon>关于与更新</span><span class="ni-badge warm" id="sideBadge">新</span></div>
+
+      <div class="sb-foot">
+        <div class="sf-t">万事屋 Yorozuya</div>
+        <div class="sf-s mono">v0.1.40</div>
+      </div>
+    </aside>
+
+    <section class="detail">
+      <div class="d-head">
+        <div class="d-title">关于与更新</div>
+        <button type="button" class="check-btn" id="btnCheck">
+          <span id="chkIco" style="display:inline-flex;"><anjian-icon name="refresh-cw" size="12"></anjian-icon></span>
+          <span>检查更新</span>
+        </button>
+      </div>
+
+      <div class="sec-lbl">应用更新</div>
+      <div class="upd-card">
+        <div class="upd-top">
+          <div>
+            <div class="upd-brand">万事屋 Yorozuya</div>
+            <div class="upd-ver mono">当前 v0.1.40 (41) · 发现新版本</div>
+          </div>
+          <span class="new-pill mono"><span class="new-dot"></span>v0.1.41 · 133.8 MB</span>
+        </div>
+
+        <div class="hairline"></div>
+
+        <!-- ZERO inner box: editorial notes directly on card surface -->
+        <div>
+          <div class="notes-wrap">
+            <div class="notes-body" id="notesBody">
+              <ul>
+                <li><b>「汇率 & 走势」全新三 Tab 工作台</b>：去掉繁重消费税按钮，改为 <code>JPY / CNY / USD</code> 三币种同屏直算，点任意行切换输入。</li>
+                <li><b>混合双源自动同步</b>：进入即静默校准（盘中即期 + 欧洲央行 ECB 1 年历史曲线），告别手动刷新与过期默认值。</li>
+                <li><b>专属 AI 汇率顾问</b>：自动注入实时汇价、近 1 年分位与当前金额，报出街头牌价即可秒算点差。</li>
+                <li><b>全应用统一模型自动拉取</b>：汇率 AI、自动重命名与屏幕翻译均支持一键从 Provider 拉取并搜索点选模型。</li>
+                <li><b>关于页精简</b>：移除无关的 Token 配置入口，直达官网首页、更新说明与常见问题。</li>
+              </ul>
+            </div>
+            <div class="notes-fade"></div>
+          </div>
+          <button type="button" class="expand-link" id="btnExpand">展开全部说明 ▾</button>
+        </div>
+
+        <!-- Single Primary CTA -->
+        <button type="button" class="cta-btn" id="btnDownload">下载 v0.1.41 · 133.8 MB</button>
+
+        <!-- Downloading / Ready State -->
+        <div class="dl-box" id="dlBox" hidden>
+          <div class="prog-track"><div class="prog-fill" id="progFill"></div></div>
+          <div class="dl-meta">
+            <span class="mono" id="dlText">下载中 0% · 0.0 / 133.8 MB · 11.2 MB/s</span>
+            <button type="button" class="dl-btn" id="btnPause">暂停</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec-lbl">诊断与链接</div>
+      <div class="list-card">
+        <button type="button" class="lrow" data-toast="打开请求日志（20 条）">
+          <div><div class="lr-t">请求日志</div><div class="lr-s">最近 20 条接口调用记录</div></div>
+          <span class="lr-r">查看 <anjian-icon name="chevron-right" size="14"></anjian-icon></span>
+        </button>
+        <button type="button" class="lrow" data-toast="打开崩溃诊断">
+          <div><div class="lr-t">崩溃诊断</div><div class="lr-s">查看本地异常栈并一键复制</div></div>
+          <span class="lr-r">查看 <anjian-icon name="chevron-right" size="14"></anjian-icon></span>
+        </button>
+        <button type="button" class="lrow" data-toast="打开官网首页">
+          <div><div class="lr-t">万事屋官网与 APK 下载</div><div class="lr-s">查看产品说明与最新安装包</div></div>
+          <span class="lr-r"><anjian-icon name="external-link" size="14" style="color:var(--brand);"></anjian-icon></span>
+        </button>
+        <button type="button" class="lrow" data-toast="打开更新说明">
+          <div><div class="lr-t">更新说明与历史版本</div><div class="lr-s">完整版本变更记录（/changelog）</div></div>
+          <span class="lr-r"><anjian-icon name="external-link" size="14" style="color:var(--brand);"></anjian-icon></span>
+        </button>
+        <button type="button" class="lrow" data-toast="打开使用指南 FAQ">
+          <div><div class="lr-t">使用指南与常见问题（FAQ）</div><div class="lr-s">安装升级、配对登录与排障解答</div></div>
+          <span class="lr-r"><anjian-icon name="external-link" size="14" style="color:var(--brand);"></anjian-icon></span>
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <nav class="bnav">
+    <div class="bn"><anjian-icon name="bookmark" size="17"></anjian-icon><span>记录</span></div>
+    <div class="bn"><anjian-icon name="camera" size="17"></anjian-icon><span>拍照</span></div>
+    <div class="bn"><anjian-icon name="mic" size="17"></anjian-icon><span>录音</span></div>
+    <div class="bn"><anjian-icon name="wrench" size="17"></anjian-icon><span>工具</span></div>
+    <div class="bn on"><span class="bn-pill"><anjian-icon name="sliders-horizontal" size="17"></anjian-icon></span><span>设置</span></div>
+  </nav>
+
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  let toastTimer = null;
+  function showToast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+  }
+
+  let expanded = false;
+  $('btnExpand').addEventListener('click', () => {
+    expanded = !expanded;
+    $('notesBody').classList.toggle('expanded', expanded);
+    $('btnExpand').textContent = expanded ? '收起说明 ▴' : '展开全部说明 ▾';
+  });
+
+  $('btnCheck').addEventListener('click', () => {
+    $('chkIco').classList.add('spin');
+    setTimeout(() => {
+      $('chkIco').classList.remove('spin');
+      showToast('已检测到最新版本 v0.1.41');
+    }, 520);
+  });
+
+  let dlState = 'idle'; // idle | running | paused | ready
+  let pct = 0;
+  let timer = null;
+
+  function renderDl() {
+    if (dlState === 'idle') {
+      $('btnDownload').hidden = false;
+      $('btnDownload').textContent = '下载 v0.1.41 · 133.8 MB';
+      $('dlBox').hidden = true;
+      $('sideBadge').textContent = '新';
+    } else if (dlState === 'running' || dlState === 'paused') {
+      $('btnDownload').hidden = true;
+      $('dlBox').hidden = false;
+      $('progFill').style.width = `${pct}%`;
+      const mb = (133.8 * pct / 100).toFixed(1);
+      $('dlText').textContent = dlState === 'paused'
+        ? `已暂停 ${pct}% · ${mb} / 133.8 MB`
+        : `下载中 ${pct}% · ${mb} / 133.8 MB · 11.4 MB/s`;
+      $('btnPause').textContent = dlState === 'paused' ? '继续' : '暂停';
+      $('sideBadge').textContent = `${pct}%`;
+    } else {
+      $('dlBox').hidden = true;
+      $('btnDownload').hidden = false;
+      $('btnDownload').textContent = '立即安装 v0.1.41';
+      $('sideBadge').textContent = '可装';
+    }
+  }
+
+  function startTimer() {
+    clearInterval(timer);
+    timer = setInterval(() => {
+      if (dlState !== 'running') return;
+      pct = Math.min(100, pct + 8);
+      if (pct >= 100) {
+        clearInterval(timer);
+        dlState = 'ready';
+        showToast('v0.1.41 下载完成，随时可安装');
+      }
+      renderDl();
+    }, 220);
+  }
+
+  $('btnDownload').addEventListener('click', () => {
+    if (dlState === 'ready') {
+      showToast('已调起系统安装器（v0.1.41）');
+      dlState = 'idle'; pct = 0; renderDl();
+      return;
+    }
+    dlState = 'running'; pct = 12; renderDl(); startTimer();
+  });
+
+  $('btnPause').addEventListener('click', () => {
+    if (dlState === 'running') { dlState = 'paused'; clearInterval(timer); }
+    else if (dlState === 'paused') { dlState = 'running'; startTimer(); }
+    renderDl();
+  });
+
+  document.querySelectorAll('[data-toast]').forEach((el) => el.addEventListener('click', () => showToast(el.dataset.toast)));
+})();
+</script>
+</body>
+</html>
