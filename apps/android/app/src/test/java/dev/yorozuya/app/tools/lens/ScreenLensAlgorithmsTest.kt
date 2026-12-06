@@ -1,6 +1,7 @@
 package dev.yorozuya.app.tools.lens
 
 import androidx.compose.ui.unit.dp
+import com.google.mlkit.nl.translate.TranslateLanguage
 import dev.yorozuya.app.ui.adaptive.resolveEffectiveTopInsetDp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -223,5 +224,41 @@ class ScreenLensAlgorithmsTest {
                 isInMultiWindowMode = false,
             ),
         )
+    }
+
+    @Test
+    fun `local translate engine detects Japanese English Korean source languages and maps target`() {
+        assertEquals(
+            TranslateLanguage.JAPANESE,
+            LocalTranslateEngine.resolveMlKitSourceLanguage("本日は17時で受付終了となります", "auto"),
+        )
+        assertEquals(
+            TranslateLanguage.ENGLISH,
+            LocalTranslateEngine.resolveMlKitSourceLanguage("Welcome to Shimokitazawa Coffee Roasters", "auto"),
+        )
+        assertEquals(
+            TranslateLanguage.KOREAN,
+            LocalTranslateEngine.resolveMlKitSourceLanguage("영업시간 안내입니다", "auto"),
+        )
+        assertEquals(
+            TranslateLanguage.JAPANESE,
+            LocalTranslateEngine.resolveMlKitSourceLanguage("完全予約制", "auto"),
+        )
+        assertEquals(
+            TranslateLanguage.ENGLISH,
+            LocalTranslateEngine.resolveMlKitSourceLanguage("任意文本", "en"),
+        )
+        assertEquals(TranslateLanguage.CHINESE, LocalTranslateEngine.mapTargetLanguage("zh-Hans"))
+        assertEquals(TranslateLanguage.JAPANESE, LocalTranslateEngine.mapTargetLanguage("ja"))
+        assertEquals(TranslateLanguage.ENGLISH, LocalTranslateEngine.mapTargetLanguage("en"))
+    }
+
+    @Test
+    fun `offline pack status validates bidirectional pair readiness`() {
+        val status = OfflinePackStatus(
+            downloadedLanguages = setOf(TranslateLanguage.JAPANESE, TranslateLanguage.CHINESE),
+        )
+        assertTrue(status.isPairReady(TranslateLanguage.JAPANESE, TranslateLanguage.CHINESE))
+        assertFalse(status.isPairReady(TranslateLanguage.ENGLISH, TranslateLanguage.CHINESE))
     }
 }

@@ -1,6 +1,7 @@
 package dev.yorozuya.app.ui
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -85,6 +86,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -180,12 +182,31 @@ fun YorozuyaApp(
     val scope = rememberCoroutineScope()
 
     var activeSection by rememberSaveable { mutableStateOf(ActiveSection.RECORDS) }
+    val sectionBackStack = remember { mutableStateListOf<ActiveSection>() }
     var showScreenLensHub by rememberSaveable { mutableStateOf(false) }
     var pendingVisionPresetId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedRecordId by rememberSaveable { mutableStateOf<String?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var recordFilter by rememberSaveable { mutableStateOf(RecordFilter.ALL) }
     var sidebarExpanded by rememberSaveable { mutableStateOf(true) }
+
+    val navigateToSection: (ActiveSection) -> Unit = { target ->
+        if (target == activeSection) {
+            if (target == ActiveSection.RECORDS) {
+                selectedRecordId = null
+            }
+        } else {
+            if (target == ActiveSection.RECORDS) {
+                sectionBackStack.clear()
+            } else {
+                sectionBackStack.removeAll { it == target }
+                if (sectionBackStack.lastOrNull() != activeSection) {
+                    sectionBackStack.add(activeSection)
+                }
+            }
+            activeSection = target
+        }
+    }
 
     val isRecordingNow = recState.phase == RecordingPhase.RECORDING || recState.phase == RecordingPhase.PAUSED
 
@@ -198,12 +219,12 @@ fun YorozuyaApp(
 
     LaunchedEffect(incomingSharedImages) {
         if (incomingSharedImages.isNotEmpty()) {
-            activeSection = ActiveSection.VISION
+            navigateToSection(ActiveSection.VISION)
         }
     }
     LaunchedEffect(incomingSharedAudio) {
         if (incomingSharedAudio != null) {
-            activeSection = ActiveSection.AUDIO
+            navigateToSection(ActiveSection.AUDIO)
             onConsumeSharedAudio()
         }
     }
@@ -287,7 +308,7 @@ fun YorozuyaApp(
                         onSaveRecord = { record, preset, note, provider, analyzeNow ->
                             container.repository.saveRecord(record)
                             selectedRecordId = record.id
-                            activeSection = ActiveSection.RECORDS
+                            navigateToSection(ActiveSection.RECORDS)
                             if (analyzeNow) {
                                 scope.launch {
                                     val res = container.analysisOrchestrator.analyzeRecord(
@@ -322,15 +343,15 @@ fun YorozuyaApp(
                             scope.launch { container.userPreferences.setLiveTranslateEnabled(it) }
                         },
                         onOpenSpeechModelsSettings = {
-                            activeSection = ActiveSection.SETTINGS
+                            navigateToSection(ActiveSection.SETTINGS)
                         },
                         onFinishSaveOnly = { recordId ->
                             selectedRecordId = recordId
-                            activeSection = ActiveSection.RECORDS
+                            navigateToSection(ActiveSection.RECORDS)
                         },
                         onFinishAnalyzeNow = { recordId, preset, provider ->
                             selectedRecordId = recordId
-                            activeSection = ActiveSection.RECORDS
+                            navigateToSection(ActiveSection.RECORDS)
                             scope.launch {
                                 val res = container.analysisOrchestrator.analyzeRecord(
                                     recordId = recordId,
@@ -493,13 +514,34 @@ fun YorozuyaApp(
                                 it.title.contains(presetKeyword, ignoreCase = true)
                         }?.id
                     }
-                    activeSection = ActiveSection.VISION
+                    navigateToSection(ActiveSection.VISION)
                 }
                 val quickJumpAudio: () -> Unit = {
-                    activeSection = ActiveSection.AUDIO
+                    navigateToSection(ActiveSection.AUDIO)
                 }
                 val openScreenLens: () -> Unit = {
                     showScreenLensHub = true
+                }
+
+                // 全局返回优先级（内层组件如批量多选、屏幕翻译二级页优先拦截，其次详情页 -> 清空搜索 -> 上一个页面）
+                val canReturnFromCompactDetail = layoutMode == FoldableLayoutMode.COMPACT &&
+                    activeSection == ActiveSection.RECORDS &&
+                    selectedRecordId != null
+                val canClearSearchOnBack = activeSection == ActiveSection.RECORDS &&
+                    !canReturnFromCompactDetail &&
+                    searchQuery.isNotBlank()
+                val canPopSectionOnBack = activeSection != ActiveSection.RECORDS
+                BackHandler(
+                    enabled = !showScreenLensHub && (canReturnFromCompactDetail || canClearSearchOnBack || canPopSectionOnBack),
+                ) {
+                    when {
+                        canReturnFromCompactDetail -> selectedRecordId = null
+                        canClearSearchOnBack -> searchQuery = ""
+                        canPopSectionOnBack -> {
+                            val previous = sectionBackStack.removeLastOrNull() ?: ActiveSection.RECORDS
+                            activeSection = previous
+                        }
+                    }
                 }
 
                 when (layoutMode) {
@@ -518,7 +560,7 @@ fun YorozuyaApp(
                                     onFilterChange = { recordFilter = it },
                                     onSelectRecord = {
                                         selectedRecordId = it.id
-                                        activeSection = ActiveSection.RECORDS
+                                        navigateToSection(ActiveSection.RECORDS)
                                     },
                                     onBatchDeleteRecords = batchDeleteRecords,
                                     onAutoRenameRecord = autoRenameRecord,
@@ -540,7 +582,7 @@ fun YorozuyaApp(
                                 isRecordingNow = isRecordingNow,
                                 onSelect = {
                                     if (it != ActiveSection.RECORDS) selectedRecordId = null
-                                    activeSection = it
+                                    navigateToSection(it)
                                 },
                             )
                         }
@@ -569,7 +611,7 @@ fun YorozuyaApp(
                                             onFilterChange = { recordFilter = it },
                                             onSelectRecord = {
                                                 selectedRecordId = it.id
-                                                activeSection = ActiveSection.RECORDS
+                                                navigateToSection(ActiveSection.RECORDS)
                                             },
                                             onBatchDeleteRecords = batchDeleteRecords,
                                             onAutoRenameRecord = autoRenameRecord,
@@ -612,8 +654,8 @@ fun YorozuyaApp(
                                         audioContent = audioContent,
                                         settingsContent = settingsContent,
                                         detailContent = { rec -> detailContent(rec, false, expandSidebarButton) },
-                                        onOpenVision = { activeSection = ActiveSection.VISION },
-                                        onOpenAudio = { activeSection = ActiveSection.AUDIO },
+                                        onOpenVision = { navigateToSection(ActiveSection.VISION) },
+                                        onOpenAudio = { navigateToSection(ActiveSection.AUDIO) },
                                     )
                                 }
                             }
@@ -621,7 +663,7 @@ fun YorozuyaApp(
                             YorozuyaBottomNavBar(
                                 activeSection = activeSection,
                                 isRecordingNow = isRecordingNow,
-                                onSelect = { activeSection = it },
+                                onSelect = { navigateToSection(it) },
                             )
                         }
                     }
@@ -635,7 +677,7 @@ fun YorozuyaApp(
                                 showSidebarToggle = activeSection == ActiveSection.RECORDS,
                                 sidebarExpanded = sidebarExpanded,
                                 onToggleSidebar = { sidebarExpanded = !sidebarExpanded },
-                                onSelect = { activeSection = it },
+                                onSelect = { navigateToSection(it) },
                             )
                             VerticalDivider(color = extColors.hairline)
 
@@ -658,7 +700,7 @@ fun YorozuyaApp(
                                         onFilterChange = { recordFilter = it },
                                         onSelectRecord = {
                                             selectedRecordId = it.id
-                                            activeSection = ActiveSection.RECORDS
+                                            navigateToSection(ActiveSection.RECORDS)
                                         },
                                         onBatchDeleteRecords = batchDeleteRecords,
                                         onAutoRenameRecord = autoRenameRecord,
@@ -690,8 +732,8 @@ fun YorozuyaApp(
                                     audioContent = audioContent,
                                     settingsContent = settingsContent,
                                     detailContent = { rec -> detailContent(rec, true, null) },
-                                    onOpenVision = { activeSection = ActiveSection.VISION },
-                                    onOpenAudio = { activeSection = ActiveSection.AUDIO },
+                                    onOpenVision = { navigateToSection(ActiveSection.VISION) },
+                                    onOpenAudio = { navigateToSection(ActiveSection.AUDIO) },
                                 )
                             }
                         }
@@ -705,6 +747,9 @@ fun YorozuyaApp(
                     exit = fadeOut(tween(140)) +
                         slideOutVertically(tween(150, easing = FastOutSlowInEasing)) { it / 24 },
                 ) {
+                    BackHandler(enabled = showScreenLensHub) {
+                        showScreenLensHub = false
+                    }
                     ScreenLensHubScreen(
                         container = container,
                         onBack = { showScreenLensHub = false },
@@ -1098,6 +1143,12 @@ private fun RecordListPane(
         val validIds = records.map { it.id }.toSet()
         selectedIds = selectedIds.intersect(validIds)
         if (records.isEmpty()) selectionMode = false
+    }
+
+    // 批量多选状态优先响应系统返回手势/返回键：退出多选而非直接退回桌面
+    BackHandler(enabled = selectionMode) {
+        selectionMode = false
+        selectedIds = emptySet()
     }
 
     Column(

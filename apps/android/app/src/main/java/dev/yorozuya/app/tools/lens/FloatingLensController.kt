@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.os.Build
@@ -12,14 +13,22 @@ import android.os.Looper
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.Toast
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
+import com.google.mlkit.nl.translate.TranslateLanguage
+import dev.yorozuya.app.MainActivity
 import dev.yorozuya.app.YorozuyaApplication
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private enum class OverlayMode {
     NONE,
@@ -42,13 +52,15 @@ private enum class OverlayMode {
     FROZEN_CROP,
     FULL_SCREEN_OVERLAY,
     WORD_PICKER,
+    QUICK_SETTINGS,
 }
 
 /**
- * 双宿主屏幕翻译悬浮控制器：
- * - 窗口 1（常驻极轻）：仅包住贴边 6dp 半隐琥珀耳标，配置 systemGestureExclusionRects 防侧滑返回冲突。
- * - 窗口 2（按需挂载）：拖出磁吸高亮 / 4 键轮盘 / 译文浮卡 / 冻结框选 / 全屏双语 / 取字弹层。
- * - 支持区分「贴边纵向滑动调停靠高度」与「横向拉出 > 36dp 进选区翻译」，防误触。
+ * 双宿主屏幕翻译悬浮控制器（自迭代打磨版）：
+ * - 修复轮盘双耳标鬼影：打开轮盘/框选/快捷设置时自动隐藏原耳标，轮盘中心精确对齐耳标实时像素中心。
+ * - 修复钉住锁死底层 App：钉住译卡时实时将浮层窗口收窄为 WRAP_CONTENT + FLAG_NOT_TOUCH_MODAL，底层完全可滑可打字。
+ * - 修复全屏双语拦截滑动：全屏双语层设为 FLAG_NOT_TOUCHABLE 触摸穿透，点边缘高亮「×」耳标或一滑即收起。
+ * - 支持左右贴边切换、半隐时长/透明度/字号/触感开关、离线翻译包原地下载与本地优先秒译。
  */
 @SuppressLint("StaticFieldLeak")
 object FloatingLensController {
@@ -64,7 +76,7 @@ object FloatingLensController {
     private var dockLifecycle: OverlayLifecycleOwner? = null
     private var dockParams: WindowManager.LayoutParams? = null
 
-    private var stageView: ComposeView? = null
+    private var stageView: View? = null
     private var stageLifecycle: OverlayLifecycleOwner? = null
     private var stageParams: WindowManager.LayoutParams? = null
 
@@ -79,10 +91,14 @@ object FloatingLensController {
     private var cachedNodesSnapshot: List<ScreenTextNode> = emptyList()
 
     // Compose 响应式状态
-    private val dockOnRightState = mutableStateOf(true)
+    private val configState = mutableStateOf(ScreenLensConfig())
+    private val offlinePackState = mutableStateOf(OfflinePackStatus())
+    private val cacheCountState = mutableIntStateOf(0)
+
     private val semiHiddenState = mutableStateOf(false)
     private val projectionActiveState = mutableStateOf(false)
     private val overlayModeState = mutableStateOf(OverlayMode.NONE)
+    private val radialAnchorCenterYPx = mutableFloatStateOf(400f)
 
     private val dragPointerX = mutableFloatStateOf(0f)
     private val dragPointerY = mutableFloatStateOf(0f)
@@ -145,7 +161,7 @@ object FloatingLensController {
     private fun attachInternal(context: Context, windowType: Int) {
         mainHandler.post {
             if (dockView != null && hostContext === context && overlayWindowType == windowType) {
-                dockView?.visibility = android.view.View.VISIBLE
+                dockView?.visibility = View.VISIBLE
                 ScreenLensRuntime.setFloatingVisibility(visible = true, stashed = false)
                 scheduleIdleSemiHide()
                 return@post
@@ -160,18 +176,25 @@ object FloatingLensController {
             configCollectJob?.cancel()
             configCollectJob = scope.launch {
                 latestConfig = container.screenLensPreferences.configFlow.first()
-                dockOnRightState.value = latestConfig.dockOnRight
+                configState.value = latestConfig
+                cacheCountState.intValue = container.screenTranslationEngine.cacheSize()
                 createDockWindow(context)
                 ScreenLensRuntime.setFloatingVisibility(visible = true, stashed = false)
                 scheduleIdleSemiHide()
 
+                launch { container.localTranslateEngine.refreshDownloadedModels() }
+                launch {
+                    container.localTranslateEngine.packStatus.collect { status ->
+                        offlinePackState.value = status
+                    }
+                }
                 launch {
                     container.screenLensPreferences.configFlow.collect { cfg ->
+                        val sideChanged = cfg.dockOnRight != latestConfig.dockOnRight
                         latestConfig = cfg
-                        dockOnRightState.value = cfg.dockOnRight
-                        if (!cfg.edgeAutoHide) {
-                            semiHiddenState.value = false
-                        }
+                        configState.value = cfg
+                        if (!cfg.edgeAutoHide) semiHiddenState.value = false
+                        if (sideChanged) applyDockSideToWindow(cfg.dockOnRight)
                     }
                 }
                 launch {
@@ -191,12 +214,21 @@ object FloatingLensController {
             ScreenLensRuntime.onSensitivePackageStateChanged = { isSensitive ->
                 mainHandler.post {
                     if (latestConfig.hideOnSensitiveApps) {
-                        dockView?.visibility = if (isSensitive) android.view.View.GONE else android.view.View.VISIBLE
+                        dockView?.visibility = if (isSensitive) View.GONE else View.VISIBLE
                         if (isSensitive) dismissStage()
                     }
                 }
             }
         }
+    }
+
+    private fun applyDockSideToWindow(dockOnRight: Boolean) {
+        val wm = windowManager ?: return
+        val view = dockView ?: return
+        val params = dockParams ?: return
+        params.gravity = Gravity.TOP or if (dockOnRight) Gravity.END else Gravity.START
+        params.x = 0
+        runCatching { wm.updateViewLayout(view, params) }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -211,10 +243,13 @@ object FloatingLensController {
             lifecycle.attachTo(this)
             applyEdgeGestureExclusion()
             setContent {
+                val cfg = configState.value
                 EdgeDockHandleView(
-                    dockOnRight = dockOnRightState.value,
+                    dockOnRight = cfg.dockOnRight,
                     semiHidden = semiHiddenState.value,
                     projectionActive = projectionActiveState.value,
+                    fullOverlayActive = overlayModeState.value == OverlayMode.FULL_SCREEN_OVERLAY,
+                    opacityAlpha = cfg.dockOpacity.alpha,
                 )
             }
         }
@@ -231,6 +266,12 @@ object FloatingLensController {
             gravity = Gravity.TOP or if (latestConfig.dockOnRight) Gravity.END else Gravity.START
             x = 0
             y = (screenH * yFraction).toInt().coerceIn(dpToPx(context, 72), screenH - dpToPx(context, 120))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                fitInsetsTypes = 0
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
 
         val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
@@ -260,11 +301,16 @@ object FloatingLensController {
                     longPressFired = false
                     lastSnappedText = null
 
+                    if (overlayModeState.value == OverlayMode.FULL_SCREEN_OVERLAY) {
+                        // 全屏双语态下点击耳标直接收起
+                        return@setOnTouchListener true
+                    }
+
                     longPressRunnable?.let { mainHandler.removeCallbacks(it) }
                     longPressRunnable = Runnable {
                         if (!isDraggingLens && !isAdjustingDockY) {
                             longPressFired = true
-                            LensHaptics.confirm(v)
+                            if (latestConfig.hapticFeedback) LensHaptics.confirm(v)
                             dispatchQuickAction(latestConfig.longPressAction)
                         }
                     }
@@ -273,6 +319,7 @@ object FloatingLensController {
                 }
 
                 MotionEvent.ACTION_MOVE -> {
+                    if (overlayModeState.value == OverlayMode.FULL_SCREEN_OVERLAY) return@setOnTouchListener true
                     val dx = event.rawX - downRawX
                     val dy = event.rawY - downRawY
                     if (longPressFired) return@setOnTouchListener true
@@ -283,7 +330,7 @@ object FloatingLensController {
                             longPressRunnable?.let { mainHandler.removeCallbacks(it) }
                             isDraggingLens = true
                             cachedNodesSnapshot = ScreenLensRuntime.snapshotAccessibilityNodes(context.packageName)
-                            LensHaptics.tickSnap(v)
+                            if (latestConfig.hapticFeedback) LensHaptics.tickSnap(v)
                             enterDragMode(event.rawX, event.rawY, curW, curH)
                         } else if (abs(dy) > touchSlop * 1.4f && abs(dy) > abs(dx)) {
                             longPressRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -310,7 +357,7 @@ object FloatingLensController {
                             dragSnappedNode.value = hit
                             if (hit?.text != lastSnappedText) {
                                 lastSnappedText = hit?.text
-                                if (hit != null) LensHaptics.tickSnap(v)
+                                if (hit != null && latestConfig.hapticFeedback) LensHaptics.tickSnap(v)
                             }
                         } else {
                             dragSnappedNode.value = null
@@ -321,6 +368,13 @@ object FloatingLensController {
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     longPressRunnable?.let { mainHandler.removeCallbacks(it) }
+
+                    if (overlayModeState.value == OverlayMode.FULL_SCREEN_OVERLAY) {
+                        dismissStage()
+                        scheduleIdleSemiHide()
+                        return@setOnTouchListener true
+                    }
+
                     if (longPressFired) {
                         scheduleIdleSemiHide()
                         return@setOnTouchListener true
@@ -357,20 +411,19 @@ object FloatingLensController {
                         }
 
                         else -> {
-                            // 区分轻点与双击（250ms 窗口）
                             val now = System.currentTimeMillis()
-                            if (now - lastTapAtMs < 250L) {
+                            if (now - lastTapAtMs < 240L) {
                                 pendingSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
                                 lastTapAtMs = 0L
-                                LensHaptics.confirm(v)
+                                if (latestConfig.hapticFeedback) LensHaptics.confirm(v)
                                 dispatchQuickAction(latestConfig.doubleTapAction)
                             } else {
                                 lastTapAtMs = now
                                 pendingSingleTapRunnable = Runnable {
-                                    LensHaptics.tickSnap(v)
+                                    if (latestConfig.hapticFeedback) LensHaptics.tickSnap(v)
                                     dispatchQuickAction(latestConfig.tapAction)
                                 }
-                                mainHandler.postDelayed(pendingSingleTapRunnable!!, 250L)
+                                mainHandler.postDelayed(pendingSingleTapRunnable!!, 240L)
                             }
                             scheduleIdleSemiHide()
                         }
@@ -402,7 +455,7 @@ object FloatingLensController {
         mountStageWindow(
             mode = OverlayMode.DRAGGING,
             touchable = false,
-            focusable = false,
+            hideDockWhileStageOpen = false,
         )
     }
 
@@ -412,14 +465,32 @@ object FloatingLensController {
             LensQuickAction.FULL_SCREEN_TRANSLATE -> startFullScreenBilingual()
             LensQuickAction.FREEZE_CROP -> startFrozenCropMode()
             LensQuickAction.WORD_PICKER -> startScreenWordPicker()
+            LensQuickAction.QUICK_SETTINGS -> openQuickSettings()
         }
     }
 
     private fun openRadialMenu() {
+        val ctx = hostContext ?: return
+        val dockH = dockView?.height?.takeIf { it > 0 } ?: dpToPx(ctx, 46)
+        val curY = dockParams?.y ?: dpToPx(ctx, 320)
+        // 精确同步原耳标像素中心，避免轮盘展开时错位
+        radialAnchorCenterYPx.floatValue = (curY + dockH / 2f)
         mountStageWindow(
             mode = OverlayMode.RADIAL_MENU,
             touchable = true,
-            focusable = false,
+            hideDockWhileStageOpen = true,
+        )
+    }
+
+    private fun openQuickSettings() {
+        val ctx = hostContext ?: return
+        val container = (ctx.applicationContext as YorozuyaApplication).container
+        cacheCountState.intValue = container.screenTranslationEngine.cacheSize()
+        scope.launch { container.localTranslateEngine.refreshDownloadedModels() }
+        mountStageWindow(
+            mode = OverlayMode.QUICK_SETTINGS,
+            touchable = true,
+            hideDockWhileStageOpen = true,
         )
     }
 
@@ -428,7 +499,7 @@ object FloatingLensController {
         val placement = computeCardPlacement(ctx, hit.rect)
         recycleCroppedBitmap()
         showResultCardAndTranslate(
-            sourceLabel = "日 → 中 · 文本直读",
+            sourcePrefix = "文本直读",
             sourceText = hit.text,
             placement = placement,
             croppedBitmap = null,
@@ -460,31 +531,28 @@ object FloatingLensController {
             if (!fullBmp.isRecycled) fullBmp.recycle()
 
             val placement = computeCardPlacement(ctx, roi)
-            if (latestConfig.translationMode == LensTranslationMode.LOCAL_OCR_ONLY) {
-                val ocr = container.localOcrEngine.recognize(cropped).getOrNull()
-                setCroppedBitmap(cropped)
-                resultUiState.value = FloatingResultUiState(
-                    sourceLabel = "离线取字 · ${ocr?.latencyMs ?: 0}ms",
-                    sourceText = ocr?.fullText.orEmpty(),
-                    translatedText = ocr?.fullText.orEmpty().ifBlank { "未在选中区域识别到文字" },
-                    loading = false,
-                    canDeepReadImage = true,
-                    placement = placement,
-                )
-                mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, focusable = false)
-                return@launch
-            }
-
-            // 先本地 ML Kit OCR，拿文字走极速流式翻译；若无字则直接走 VLM 精读
             val ocr = container.localOcrEngine.recognize(cropped).getOrNull()
             val recognized = ocr?.fullText.orEmpty()
             if (recognized.isNotBlank()) {
                 showResultCardAndTranslate(
-                    sourceLabel = "图片识字 · AI 译文",
+                    sourcePrefix = "图片识字",
                     sourceText = recognized,
                     placement = placement,
                     croppedBitmap = cropped,
                 )
+            } else if (latestConfig.translationMode == LensTranslationMode.LOCAL_ONLY ||
+                latestConfig.translationMode == LensTranslationMode.LOCAL_OCR_ONLY
+            ) {
+                setCroppedBitmap(cropped)
+                resultUiState.value = buildResultState(
+                    sourceLabel = "离线识别",
+                    sourceText = "",
+                    translatedText = "选区内未识别到可提取文字（可切换多模态「精读」尝试）",
+                    loading = false,
+                    canDeepReadImage = true,
+                    placement = placement,
+                )
+                mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, hideDockWhileStageOpen = false)
             } else {
                 startDeepReadCard(cropped, ocrHint = null, placement = placement)
             }
@@ -501,7 +569,11 @@ object FloatingLensController {
             }
             recycleFrozenBitmap()
             activeFrozenBitmap = frameRes.getOrThrow().bitmap
-            mountStageWindow(OverlayMode.FROZEN_CROP, touchable = true, focusable = false)
+            mountStageWindow(
+                mode = OverlayMode.FROZEN_CROP,
+                touchable = true,
+                hideDockWhileStageOpen = true,
+            )
         }
     }
 
@@ -518,25 +590,28 @@ object FloatingLensController {
         )
 
         if (blocks.isEmpty()) {
-            // 无可读无障碍节点时（如漫画/游戏），自动无缝切入冻结框选截译
             startFrozenCropMode()
             return
         }
 
         fullScreenBlocks.clear()
         blocks.forEach { fullScreenBlocks += FullScreenTranslatedBlock(node = it, translated = "", loading = true) }
-        mountStageWindow(OverlayMode.FULL_SCREEN_OVERLAY, touchable = true, focusable = false)
+        // 全屏双语层完全穿透触摸，让底层 App 可正常滚动并在滚动时自动收起！
+        mountStageWindow(
+            mode = OverlayMode.FULL_SCREEN_OVERLAY,
+            touchable = false,
+            hideDockWhileStageOpen = false,
+        )
 
         activeTranslationJob?.cancel()
+        val cfgNoFurigana = latestConfig.copy(showFuriganaHint = false)
         activeTranslationJob = scope.launch {
             blocks.mapIndexed { idx, node ->
                 async {
-                    val res = container.screenTranslationEngine.translateTextStream(
+                    val res = container.screenTranslationEngine.translateWithConfig(
                         sourceText = node.text,
-                        targetLanguage = latestConfig.targetLanguage,
-                        showFuriganaHint = false,
-                        modelOverride = latestConfig.fastModelOverride,
-                    ) { delta, _ ->
+                        config = cfgNoFurigana,
+                    ) { delta, _, _ ->
                         mainHandler.post {
                             if (idx < fullScreenBlocks.size) {
                                 fullScreenBlocks[idx] = fullScreenBlocks[idx].copy(translated = delta)
@@ -556,6 +631,7 @@ object FloatingLensController {
                     }
                 }
             }.awaitAll()
+            cacheCountState.intValue = container.screenTranslationEngine.cacheSize()
         }
     }
 
@@ -572,11 +648,10 @@ object FloatingLensController {
         )
         if (blocks.isNotEmpty()) {
             wordPickerText.value = blocks.joinToString(" ") { it.text }
-            mountStageWindow(OverlayMode.WORD_PICKER, touchable = true, focusable = false)
+            mountStageWindow(OverlayMode.WORD_PICKER, touchable = true, hideDockWhileStageOpen = true)
             return
         }
 
-        // 无障碍拿不到文本时，截屏离线 OCR 取字
         scope.launch {
             val frameRes = captureFrameCleanly()
             if (frameRes.isFailure) {
@@ -591,13 +666,13 @@ object FloatingLensController {
                 Toast.makeText(ctx, "当前画面未识别到文字", Toast.LENGTH_SHORT).show()
             } else {
                 wordPickerText.value = text
-                mountStageWindow(OverlayMode.WORD_PICKER, touchable = true, focusable = false)
+                mountStageWindow(OverlayMode.WORD_PICKER, touchable = true, hideDockWhileStageOpen = true)
             }
         }
     }
 
     private fun showResultCardAndTranslate(
-        sourceLabel: String,
+        sourcePrefix: String,
         sourceText: String,
         placement: FloatingCardPlacement,
         croppedBitmap: Bitmap?,
@@ -606,32 +681,34 @@ object FloatingLensController {
         val container = (ctx.applicationContext as YorozuyaApplication).container
         setCroppedBitmap(croppedBitmap)
 
-        resultUiState.value = FloatingResultUiState(
-            sourceLabel = sourceLabel,
+        resultUiState.value = buildResultState(
+            sourceLabel = "$sourcePrefix · ${latestConfig.translationMode.shortLabel}",
             sourceText = sourceText,
             translatedText = "",
             loading = true,
             canDeepReadImage = croppedBitmap != null,
             placement = placement,
         )
-        mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, focusable = false)
+        mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, hideDockWhileStageOpen = false)
 
         activeTranslationJob?.cancel()
         activeTranslationJob = scope.launch {
-            val res = container.screenTranslationEngine.translateTextStream(
+            val res = container.screenTranslationEngine.translateWithConfig(
                 sourceText = sourceText,
-                targetLanguage = latestConfig.targetLanguage,
-                showFuriganaHint = latestConfig.showFuriganaHint,
-                modelOverride = latestConfig.fastModelOverride,
-            ) { delta, furigana ->
+                config = latestConfig,
+            ) { delta, furigana, engineTag ->
                 mainHandler.post {
                     resultUiState.value = resultUiState.value?.copy(
+                        sourceLabel = "$sourcePrefix · $engineTag",
                         translatedText = delta,
                         furiganaLine = furigana,
                     )
                 }
             }
+            cacheCountState.intValue = container.screenTranslationEngine.cacheSize()
             resultUiState.value = resultUiState.value?.copy(
+                sourceLabel = res.getOrNull()?.let { "$sourcePrefix · ${it.engineTag}" }
+                    ?: resultUiState.value?.sourceLabel.orEmpty(),
                 translatedText = res.getOrNull()?.translation ?: resultUiState.value?.translatedText.orEmpty(),
                 furiganaLine = res.getOrNull()?.furiganaLine ?: resultUiState.value?.furiganaLine,
                 loading = false,
@@ -649,7 +726,7 @@ object FloatingLensController {
         val container = (ctx.applicationContext as YorozuyaApplication).container
         setCroppedBitmap(croppedBitmap)
 
-        resultUiState.value = FloatingResultUiState(
+        resultUiState.value = buildResultState(
             sourceLabel = "选区精读 · 多模态",
             sourceText = ocrHint.orEmpty(),
             translatedText = "",
@@ -657,13 +734,14 @@ object FloatingLensController {
             canDeepReadImage = false,
             placement = placement,
         )
-        mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, focusable = false)
+        mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, hideDockWhileStageOpen = false)
 
         activeTranslationJob?.cancel()
         activeTranslationJob = scope.launch {
             val res = container.screenTranslationEngine.deepReadImageStream(
                 bitmap = croppedBitmap,
                 ocrHint = ocrHint,
+                providerIdOverride = latestConfig.providerIdOverride,
             ) { delta ->
                 mainHandler.post {
                     resultUiState.value = resultUiState.value?.copy(translatedText = delta)
@@ -676,6 +754,25 @@ object FloatingLensController {
             )
         }
     }
+
+    private fun buildResultState(
+        sourceLabel: String,
+        sourceText: String,
+        translatedText: String,
+        loading: Boolean,
+        canDeepReadImage: Boolean,
+        placement: FloatingCardPlacement,
+    ): FloatingResultUiState = FloatingResultUiState(
+        sourceLabel = sourceLabel,
+        sourceText = sourceText,
+        translatedText = translatedText,
+        loading = loading,
+        canDeepReadImage = canDeepReadImage,
+        placement = placement,
+        fontSizeSp = latestConfig.resultFontSize.sp,
+        cardBgAlpha = latestConfig.cardOpacity.alpha,
+        defaultExpandOriginal = latestConfig.expandOriginalByDefault,
+    )
 
     private suspend fun captureFrameCleanly(): Result<CapturedFrame> {
         return ScreenLensRuntime.captureScreenFrame(
@@ -697,15 +794,68 @@ object FloatingLensController {
         )
     }
 
+    /**
+     * 切换译文浮卡「真钉住」窗口形态：
+     * - pinned = true：窗口缩到仅包住译卡（WRAP_CONTENT + FLAG_NOT_TOUCH_MODAL），底层 App 完全可正常点滑；
+     * - pinned = false：恢复全屏外框，点卡片外空白一键收起。
+     */
+    private fun applyPinnedWindowMode(pinned: Boolean, placement: FloatingCardPlacement) {
+        val wm = windowManager ?: return
+        val view = stageView ?: return
+        val params = stageParams ?: return
+
+        if (pinned) {
+            params.width = placement.width
+            params.height = WindowManager.LayoutParams.WRAP_CONTENT
+            params.x = placement.x
+            params.y = placement.y
+            params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        } else {
+            params.width = WindowManager.LayoutParams.MATCH_PARENT
+            params.height = WindowManager.LayoutParams.MATCH_PARENT
+            params.x = 0
+            params.y = 0
+            params.flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        }
+        runCatching { wm.updateViewLayout(view, params) }
+    }
+
+    private fun movePinnedWindowBy(dx: Float, dy: Float) {
+        val ctx = hostContext ?: return
+        val wm = windowManager ?: return
+        val view = stageView ?: return
+        val params = stageParams ?: return
+        val (sw, sh) = getScreenSizePx(ctx)
+        params.x = (params.x + dx.roundToInt()).coerceIn(0, (sw - params.width).coerceAtLeast(0))
+        params.y = (params.y + dy.roundToInt()).coerceIn(dpToPx(ctx, 28), (sh - dpToPx(ctx, 140)).coerceAtLeast(60))
+        runCatching { wm.updateViewLayout(view, params) }
+    }
+
     private fun mountStageWindow(
         mode: OverlayMode,
         touchable: Boolean,
-        focusable: Boolean,
+        hideDockWhileStageOpen: Boolean,
     ) {
         val ctx = hostContext ?: return
         val wm = windowManager ?: return
         overlayModeState.value = mode
 
+        // 彻底根治双耳标重叠 Bug：进入轮盘/框选/取字/快捷设置时隐藏原耳标
+        dockView?.visibility = if (hideDockWhileStageOpen) View.GONE else View.VISIBLE
+
+        // 模态浮层（轮盘/框选/取字/快捷设置/未钉住译卡）允许接管系统返回手势以收起自身，避免误退底层 App；
+        // 拖拽高亮与全屏穿透双语层保持 FLAG_NOT_FOCUSABLE。
+        val focusable = mode in setOf(
+            OverlayMode.RADIAL_MENU,
+            OverlayMode.FROZEN_CROP,
+            OverlayMode.WORD_PICKER,
+            OverlayMode.QUICK_SETTINGS,
+            OverlayMode.RESULT_CARD,
+        )
         var flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         if (!focusable) flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -714,14 +864,17 @@ object FloatingLensController {
         val existing = stageView
         val existingParams = stageParams
         if (existing != null && existingParams != null) {
+            existingParams.width = WindowManager.LayoutParams.MATCH_PARENT
+            existingParams.height = WindowManager.LayoutParams.MATCH_PARENT
+            existingParams.x = 0
+            existingParams.y = 0
             existingParams.flags = flags
             runCatching { wm.updateViewLayout(existing, existingParams) }
             return
         }
 
         val lifecycle = OverlayLifecycleOwner().apply { onCreateAndResume() }
-        val view = ComposeView(ctx).apply {
-            lifecycle.attachTo(this)
+        val composeView = ComposeView(ctx).apply {
             setContent {
                 when (overlayModeState.value) {
                     OverlayMode.NONE -> Unit
@@ -733,36 +886,71 @@ object FloatingLensController {
                         inStashZone = dragInStashZone.value,
                     )
 
-                    OverlayMode.RADIAL_MENU -> {
-                        val (sw, _) = getScreenSizePx(ctx)
-                        val anchorY = if (isFoldExpanded(ctx, sw)) {
-                            latestConfig.dockYFractionInner
-                        } else {
-                            latestConfig.dockYFractionOuter
-                        }
-                        RadialArcMenuOverlay(
-                            dockOnRight = dockOnRightState.value,
-                            anchorYFraction = anchorY,
-                            projectionActive = projectionActiveState.value,
-                            onSelectCrop = {
-                                dismissStage()
-                                startFrozenCropMode()
+                    OverlayMode.RADIAL_MENU -> RadialArcMenuOverlay(
+                        dockOnRight = configState.value.dockOnRight,
+                        anchorCenterYPx = radialAnchorCenterYPx.floatValue,
+                        projectionActive = projectionActiveState.value,
+                        modeShortLabel = configState.value.translationMode.shortLabel,
+                        onSelectCrop = {
+                            dismissStage()
+                            startFrozenCropMode()
+                        },
+                        onSelectFullScreen = {
+                            dismissStage()
+                            startFullScreenBilingual()
+                        },
+                        onSelectWordPicker = {
+                            dismissStage()
+                            startScreenWordPicker()
+                        },
+                        onToggleProjection = {
+                            dismissStage()
+                            if (projectionActiveState.value) {
+                                ScreenProjectionService.stop(ctx.applicationContext)
+                            } else {
+                                ScreenCaptureProxyActivity.launch(ctx.applicationContext)
+                            }
+                        },
+                        onOpenQuickSettings = {
+                            openQuickSettings()
+                        },
+                        onDismiss = { dismissStage() },
+                    )
+
+                    OverlayMode.QUICK_SETTINGS -> {
+                        val container = (ctx.applicationContext as YorozuyaApplication).container
+                        QuickSettingsOverlay(
+                            config = configState.value,
+                            packStatus = offlinePackState.value,
+                            cacheCount = cacheCountState.intValue,
+                            onUpdateConfig = { transform ->
+                                scope.launch { container.screenLensPreferences.update(transform) }
                             },
-                            onSelectFullScreen = {
-                                dismissStage()
-                                startFullScreenBilingual()
-                            },
-                            onSelectWordPicker = {
-                                dismissStage()
-                                startScreenWordPicker()
-                            },
-                            onToggleProjection = {
-                                dismissStage()
-                                if (projectionActiveState.value) {
-                                    ScreenProjectionService.stop(ctx.applicationContext)
-                                } else {
-                                    ScreenCaptureProxyActivity.launch(ctx.applicationContext)
+                            onDownloadOfflinePacks = {
+                                scope.launch {
+                                    Toast.makeText(ctx, "开始后台下载日/中离线翻译包...", Toast.LENGTH_SHORT).show()
+                                    val r1 = container.localTranslateEngine.ensureLanguagePack(TranslateLanguage.JAPANESE)
+                                    val r2 = container.localTranslateEngine.ensureLanguagePack(TranslateLanguage.CHINESE)
+                                    val msg = if (r1.isSuccess && r2.isSuccess) {
+                                        "日/中离线翻译包已下载完成"
+                                    } else {
+                                        "离线包下载失败：${r1.exceptionOrNull()?.message ?: r2.exceptionOrNull()?.message}"
+                                    }
+                                    Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
                                 }
+                            },
+                            onClearCache = {
+                                container.screenTranslationEngine.clearCache()
+                                cacheCountState.intValue = 0
+                                Toast.makeText(ctx, "已清空本地翻译缓存", Toast.LENGTH_SHORT).show()
+                            },
+                            onOpenFullHub = {
+                                dismissStage()
+                                val intent = Intent(ctx, MainActivity::class.java).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                                    putExtra(ScreenLensTileService.EXTRA_OPEN_SCREEN_LENS, true)
+                                }
+                                runCatching { ctx.startActivity(intent) }
                             },
                             onDismiss = { dismissStage() },
                         )
@@ -781,16 +969,21 @@ object FloatingLensController {
                                     val text = ui.sourceText.ifBlank { ui.translatedText }
                                     if (text.isNotBlank()) {
                                         wordPickerText.value = text
-                                        overlayModeState.value = OverlayMode.WORD_PICKER
+                                        mountStageWindow(OverlayMode.WORD_PICKER, touchable = true, hideDockWhileStageOpen = true)
                                     }
                                 },
                                 onTogglePin = {
                                     val nextPinned = !ui.pinned
                                     resultUiState.value = ui.copy(pinned = nextPinned)
+                                    applyPinnedWindowMode(nextPinned, ui.placement)
+                                },
+                                onPinnedWindowDrag = { dx, dy ->
+                                    movePinnedWindowBy(dx, dy)
                                 },
                                 onDeepRead = {
                                     val bmp = activeCroppedBitmap
                                     if (bmp != null && !bmp.isRecycled) {
+                                        if (ui.pinned) applyPinnedWindowMode(false, ui.placement)
                                         startDeepReadCard(bmp, ui.sourceText, ui.placement)
                                     }
                                 },
@@ -829,11 +1022,22 @@ object FloatingLensController {
                                         val text = ocr?.fullText.orEmpty()
                                         if (text.isNotBlank()) {
                                             showResultCardAndTranslate(
-                                                sourceLabel = "选区译文",
+                                                sourcePrefix = "选区译文",
                                                 sourceText = text,
                                                 placement = placement,
                                                 croppedBitmap = cropped,
                                             )
+                                        } else if (latestConfig.translationMode == LensTranslationMode.LOCAL_ONLY) {
+                                            setCroppedBitmap(cropped)
+                                            resultUiState.value = buildResultState(
+                                                sourceLabel = "选区离线识字",
+                                                sourceText = "",
+                                                translatedText = "未识别到文字，可点「精读」让多模态模型看图解读",
+                                                loading = false,
+                                                canDeepReadImage = true,
+                                                placement = placement,
+                                            )
+                                            mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, hideDockWhileStageOpen = false)
                                         } else {
                                             startDeepReadCard(cropped, null, placement)
                                         }
@@ -868,7 +1072,7 @@ object FloatingLensController {
 
                     OverlayMode.FULL_SCREEN_OVERLAY -> FullScreenBilingualOverlay(
                         blocks = fullScreenBlocks,
-                        onDismiss = { dismissStage() },
+                        fontSizeSp = configState.value.resultFontSize.sp,
                     )
 
                     OverlayMode.WORD_PICKER -> WordPickerOverlay(
@@ -882,7 +1086,7 @@ object FloatingLensController {
                             val (sw, sh) = getScreenSizePx(ctx)
                             val centerRect = ScreenRect(sw / 4, sh / 3, sw * 3 / 4, sh / 2)
                             showResultCardAndTranslate(
-                                sourceLabel = "取字查译",
+                                sourcePrefix = "取字查译",
                                 sourceText = text,
                                 placement = computeCardPlacement(ctx, centerRect),
                                 croppedBitmap = null,
@@ -895,6 +1099,24 @@ object FloatingLensController {
             }
         }
 
+        val hostView = StageOverlayHostLayout(ctx) {
+            // 仅在非钉住态响应返回收起，避免误关钉住译卡
+            if (overlayModeState.value != OverlayMode.NONE &&
+                !(overlayModeState.value == OverlayMode.RESULT_CARD && resultUiState.value?.pinned == true)
+            ) {
+                dismissStage()
+            }
+        }.apply {
+            lifecycle.attachTo(this)
+            addView(
+                composeView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
+
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -903,12 +1125,18 @@ object FloatingLensController {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                fitInsetsTypes = 0
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
 
-        stageView = view
+        stageView = hostView
         stageLifecycle = lifecycle
         stageParams = params
-        runCatching { wm.addView(view, params) }
+        runCatching { wm.addView(hostView, params) }
     }
 
     private fun dismissStage() {
@@ -922,6 +1150,9 @@ object FloatingLensController {
         stageView?.let { v -> runCatching { windowManager?.removeView(v) } }
         stageView = null
         stageParams = null
+        // 恢复原耳标并启动闲置半隐计时
+        dockView?.visibility = View.VISIBLE
+        scheduleIdleSemiHide()
     }
 
     private fun removeDockWindow() {
@@ -948,8 +1179,9 @@ object FloatingLensController {
     private fun scheduleIdleSemiHide() {
         cancelIdleSemiHide()
         if (!latestConfig.edgeAutoHide) return
+        val delayMs = (latestConfig.autoHideDelaySeconds.coerceIn(1, 5) * 1000L)
         idleHideJob = scope.launch {
-            delay(2000L)
+            delay(delayMs)
             if (overlayModeState.value == OverlayMode.NONE) {
                 semiHiddenState.value = true
             }
@@ -1049,5 +1281,54 @@ object FloatingLensController {
 
     private fun dpToPx(context: Context, dp: Int): Int {
         return (dp * context.resources.displayMetrics.density).toInt()
+    }
+}
+
+/**
+ * 浮层模态舞台宿主容器：
+ * 同时接管传统 KEYCODE_BACK 与 Android 13+ 预测性返回手势（OnBackInvokedCallback），
+ * 让轮盘、框选、取字、快捷设置等模态浮层在右滑返回时仅收起自身，绝不误退底层 App。
+ */
+private class StageOverlayHostLayout(
+    context: Context,
+    private val onBackPress: () -> Unit,
+) : FrameLayout(context) {
+
+    private var backCallback: OnBackInvokedCallback? = null
+
+    init {
+        isFocusableInTouchMode = true
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val cb = OnBackInvokedCallback { onBackPress() }
+            backCallback = cb
+            runCatching {
+                findOnBackInvokedDispatcher()?.registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    cb,
+                )
+            }
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            backCallback?.let { cb ->
+                runCatching { findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(cb) }
+            }
+            backCallback = null
+        }
+        super.onDetachedFromWindow()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+            onBackPress()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 }

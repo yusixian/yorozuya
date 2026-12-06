@@ -11,6 +11,7 @@ import dev.yorozuya.app.core.model.AnalysisStatus
 import dev.yorozuya.app.core.model.CaptureRecord
 import dev.yorozuya.app.core.model.MediaItem
 import dev.yorozuya.app.core.model.MediaKind
+import dev.yorozuya.app.core.model.ProviderProfile
 import dev.yorozuya.app.core.model.RecordStatus
 import dev.yorozuya.app.core.model.RecordToolType
 import dev.yorozuya.app.core.util.HashUtil
@@ -25,25 +26,124 @@ data class ScreenTranslationOutcome(
     val translation: String,
     val furiganaLine: String? = null,
     val fromCache: Boolean = false,
+    val engineTag: String = "AI 译文",
 )
 
 /**
- * 屏幕翻译执行引擎：
- * - 复用万事屋已配置的 BYOK 模型接口与 Keystore 密文管理
- * - 支持独立「快速翻译模型」覆盖与本地 256 条 LRU 缓存
- * - 支持对裁剪画面发起 VLM 多模态深度精读，并一键保存进万事屋记录本
+ * 屏幕翻译执行引擎（端云双轨）：
+ * - 支持「本地优先 + AI 润色 / 仅本地离线 / 仅 AI 流式 / 仅提取原文」四档策略；
+ * - 支持独立指定 BYOK 接口（providerIdOverride）与快速模型（fastModelOverride）；
+ * - 内置 256 条 LRU 缓存，支持查看条数与一键清空；
+ * - 支持裁剪图 VLM 多模态深度精读与一键归档存入万事屋记录本。
  */
 class ScreenTranslationEngine(
     private val repository: YorozuyaRepository,
     private val aiClient: AiClient,
     private val mediaRootDir: File,
+    private val localTranslateEngine: LocalTranslateEngine = LocalTranslateEngine(),
     private val cache: TranslationLruCache = TranslationLruCache(),
 ) {
+
+    fun cacheSize(): Int = cache.size()
+
+    fun clearCache() {
+        cache.clear()
+    }
+
+    /**
+     * 按配置执行统一翻译流水线：
+     * - LOCAL_OCR_ONLY：直接原样返回；
+     * - LOCAL_ONLY：仅走 ML Kit 离线翻译（缺失语言包时自动触发下载或给出清晰指引）；
+     * - LOCAL_FIRST_THEN_AI：若离线包已就绪先 ~90ms 秒出离线大意，随后由 AI 流式平滑升级为地道译文（断网或未配接口时优雅保留离线译文！）；
+     * - AI_STREAM：直接走所选 BYOK 接口的流式模型。
+     */
+    suspend fun translateWithConfig(
+        sourceText: String,
+        config: ScreenLensConfig,
+        onProgress: (translation: String, furiganaLine: String?, engineTag: String) -> Unit,
+    ): Result<ScreenTranslationOutcome> = withContext(Dispatchers.IO) {
+        val cleaned = sourceText.trim()
+        if (cleaned.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("未识别到可翻译文本"))
+        }
+
+        if (config.translationMode == LensTranslationMode.LOCAL_OCR_ONLY) {
+            onProgress(cleaned, null, "原文提取")
+            return@withContext Result.success(
+                ScreenTranslationOutcome(translation = cleaned, engineTag = "原文提取"),
+            )
+        }
+
+        if (config.translationMode == LensTranslationMode.LOCAL_ONLY) {
+            val localRes = localTranslateEngine.translateOffline(
+                sourceText = cleaned,
+                sourceLangHint = config.sourceLanguage,
+                targetLanguage = config.targetLanguage,
+                autoDownloadIfMissing = false,
+            )
+            return@withContext localRes.map { out ->
+                onProgress(out, null, "离线译文")
+                ScreenTranslationOutcome(translation = out, engineTag = "离线译文")
+            }
+        }
+
+        // 先查本地缓存（含 AI 精修过的译文，0ms 秒出）
+        val cached = cache.get(cleaned, config.targetLanguage, config.showFuriganaHint)
+        if (cached != null) {
+            val (main, furi) = parseTranslationOutput(cached)
+            onProgress(main, furi, "缓存秒出")
+            return@withContext Result.success(
+                ScreenTranslationOutcome(translation = main, furiganaLine = furi, fromCache = true, engineTag = "缓存秒出"),
+            )
+        }
+
+        // 本地优先模式：若离线语言包已下载，立刻先出离线首屏大意
+        var localFallback: String? = null
+        if (config.translationMode == LensTranslationMode.LOCAL_FIRST_THEN_AI) {
+            val localTry = localTranslateEngine.translateOffline(
+                sourceText = cleaned,
+                sourceLangHint = config.sourceLanguage,
+                targetLanguage = config.targetLanguage,
+                autoDownloadIfMissing = false,
+            )
+            localTry.getOrNull()?.takeIf { it.isNotBlank() }?.let { instant ->
+                localFallback = instant
+                onProgress(instant, null, "离线先出 · AI 润色中")
+            }
+        }
+
+        val aiRes = translateTextStream(
+            sourceText = cleaned,
+            targetLanguage = config.targetLanguage,
+            showFuriganaHint = config.showFuriganaHint,
+            providerIdOverride = config.providerIdOverride,
+            modelOverride = config.fastModelOverride,
+            onDelta = { delta, furi ->
+                onProgress(delta, furi, "AI 译文")
+            },
+        )
+
+        if (aiRes.isSuccess) {
+            aiRes
+        } else if (!localFallback.isNullOrBlank()) {
+            // 断网或未配 AI 接口时，无缝保留已经秒出的离线译文
+            onProgress(localFallback!!, null, "离线译文（AI 未连）")
+            Result.success(
+                ScreenTranslationOutcome(
+                    translation = localFallback!!,
+                    engineTag = "离线译文",
+                ),
+            )
+        } else {
+            aiRes
+        }
+    }
 
     suspend fun translateTextStream(
         sourceText: String,
         targetLanguage: String = "zh-Hans",
         showFuriganaHint: Boolean = true,
+        providerIdOverride: String? = null,
         modelOverride: String? = null,
         onDelta: (translation: String, furiganaLine: String?) -> Unit,
     ): Result<ScreenTranslationOutcome> = withContext(Dispatchers.IO) {
@@ -57,14 +157,14 @@ class ScreenTranslationEngine(
             val (main, furi) = parseTranslationOutput(cached)
             onDelta(main, furi)
             return@withContext Result.success(
-                ScreenTranslationOutcome(translation = main, furiganaLine = furi, fromCache = true),
+                ScreenTranslationOutcome(translation = main, furiganaLine = furi, fromCache = true, engineTag = "缓存秒出"),
             )
         }
 
-        val provider = repository.getDefaultProvider()
-            ?: return@withContext Result.failure(IllegalStateException("请先在「设置 → 接口」配置 AI 模型接口"))
+        val provider = resolveTargetProvider(providerIdOverride)
+            ?: return@withContext Result.failure(IllegalStateException("请先在「设置 → 接口」配置 AI 接口，或切换为「仅本地离线」模式"))
         val apiKey = repository.getProviderApiKey(provider)
-            ?: return@withContext Result.failure(IllegalStateException("默认接口缺少 API Key"))
+            ?: return@withContext Result.failure(IllegalStateException("接口「${provider.name}」缺少 API Key"))
 
         val targetLabel = when (targetLanguage) {
             "ja" -> "自然地道的日语"
@@ -117,21 +217,19 @@ class ScreenTranslationEngine(
 
         cache.put(cleaned, targetLanguage, showFuriganaHint, raw)
         val (main, furi) = parseTranslationOutput(raw)
-        Result.success(ScreenTranslationOutcome(translation = main, furiganaLine = furi, fromCache = false))
+        Result.success(ScreenTranslationOutcome(translation = main, furiganaLine = furi, fromCache = false, engineTag = "AI 译文"))
     }
 
-    /**
-     * 对裁剪出的图片选区直接发起多模态精读（适合菜单、手写体、药袋、账单表格）。
-     */
     suspend fun deepReadImageStream(
         bitmap: Bitmap,
         ocrHint: String?,
+        providerIdOverride: String? = null,
         onDelta: (String) -> Unit,
     ): Result<String> = withContext(Dispatchers.IO) {
-        val provider = repository.getDefaultProvider()
+        val provider = resolveTargetProvider(providerIdOverride)
             ?: return@withContext Result.failure(IllegalStateException("请先在「设置 → 接口」配置支持视觉的模型接口"))
         val apiKey = repository.getProviderApiKey(provider)
-            ?: return@withContext Result.failure(IllegalStateException("默认接口缺少 API Key"))
+            ?: return@withContext Result.failure(IllegalStateException("接口「${provider.name}」缺少 API Key"))
 
         val jpegBytes = encodeJpeg(bitmap, quality = 86)
         val hintText = ocrHint?.trim()?.takeIf { it.isNotEmpty() }
@@ -181,9 +279,6 @@ class ScreenTranslationEngine(
         }
     }
 
-    /**
-     * 将屏幕翻译或框选精读结果一键存入万事屋记录本（严格遵守 UUIDv7 + SHA-256 规范）。
-     */
     suspend fun saveToRecords(
         sourceText: String,
         translatedText: String,
@@ -260,6 +355,15 @@ class ScreenTranslationEngine(
             repository.saveRecord(record)
             record
         }
+    }
+
+    private suspend fun resolveTargetProvider(providerIdOverride: String?): ProviderProfile? {
+        val overrideId = providerIdOverride?.trim().orEmpty()
+        if (overrideId.isNotEmpty()) {
+            val all = repository.getProviders()
+            all.firstOrNull { it.id == overrideId }?.let { return it }
+        }
+        return repository.getDefaultProvider()
     }
 
     private fun encodeJpeg(bitmap: Bitmap, quality: Int): ByteArray {
