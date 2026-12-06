@@ -67,6 +67,7 @@ class ImagePreprocessor(
                     relativePath = "records/$recordId/${outFile.name}",
                     sizeBytes = jpegBytes.size.toLong(),
                     sha256 = HashUtil.sha256Hex(jpegBytes),
+                    chunkIndex = index,
                     width = width,
                     height = height,
                     capturedAt = TimeUtil.nowIsoUtc(),

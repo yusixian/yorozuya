@@ -57,6 +57,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -123,8 +125,14 @@ fun VisionToolScreen(
         presets.filter { ToolKind.VISION in it.supportedTools }.ifEmpty { presets }
     }
 
-    var selectedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
-    var activePreviewIdx by remember { mutableStateOf(0) }
+    val uriListSaver = remember {
+        listSaver<List<Uri>, String>(
+            save = { list -> list.map(Uri::toString) },
+            restore = { strings -> strings.map(Uri::parse) },
+        )
+    }
+    var selectedUris by rememberSaveable(stateSaver = uriListSaver) { mutableStateOf<List<Uri>>(emptyList()) }
+    var activePreviewIdx by rememberSaveable { mutableStateOf(0) }
     var selectedPresetId by remember(visionPresets) {
         mutableStateOf(visionPresets.firstOrNull()?.id)
     }
@@ -143,7 +151,7 @@ fun VisionToolScreen(
     var userNote by remember { mutableStateOf("") }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isBusy by remember { mutableStateOf(false) }
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
 
     LaunchedEffect(incomingSharedUris) {
         if (incomingSharedUris.isNotEmpty()) {

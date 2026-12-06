@@ -8,6 +8,7 @@ import dev.yorozuya.app.core.model.CaptureRecord
 import dev.yorozuya.app.core.model.ChunkStatus
 import dev.yorozuya.app.core.model.FollowUpMessage
 import dev.yorozuya.app.core.model.FollowUpRole
+import dev.yorozuya.app.core.model.MediaItem
 import dev.yorozuya.app.core.model.MediaKind
 import dev.yorozuya.app.core.model.PromptPreset
 import dev.yorozuya.app.core.model.ProviderAudioMode
@@ -89,18 +90,7 @@ class AnalysisOrchestrator(
         }
 
         // 单次多模态请求（多图数组 或 单切片音频直传）
-        val attachments = (images + audioChunks).mapNotNull { item ->
-            val file = File(mediaRootDir, item.relativePath)
-            if (file.exists()) {
-                AiMediaAttachment(
-                    mimeType = item.mimeType,
-                    bytes = file.readBytes(),
-                    fileName = file.name,
-                )
-            } else {
-                null
-            }
-        }
+        val attachments = loadMediaAttachments(mediaRootDir, images + audioChunks)
 
         val promptText = buildUserPrompt(preset, userNote, record.marks)
         runStreamingAnalysis(
@@ -509,36 +499,20 @@ class AnalysisOrchestrator(
         )
         repository.addFollowUp(recordId, assistantMsg)
 
-        // 构造多轮上下文：将初始解读摘要作为第一条 assistant 消息 + 历史追问
-        val history = buildList {
-            add(
-                FollowUpMessage(
-                    id = analysis.id,
-                    analysisId = analysisId,
-                    role = FollowUpRole.USER,
-                    content = analysis.promptSnapshot,
-                    createdAt = analysis.createdAt,
-                ),
-            )
-            add(
-                FollowUpMessage(
-                    id = "${analysis.id}-ans",
-                    analysisId = analysisId,
-                    role = FollowUpRole.ASSISTANT,
-                    content = analysis.markdown,
-                    createdAt = analysis.updatedAt,
-                ),
-            )
-            addAll(record.followUps.filter { it.analysisId == analysisId })
-        }
+        // 构造多轮上下文：将初始原图挂回首轮 user 消息，并串联初始解读结果与历史追问
+        val imageAttachments = loadMediaAttachments(
+            mediaRootDir = mediaRootDir,
+            items = record.mediaItems.filter { it.kind == MediaKind.IMAGE },
+        )
 
         val sb = StringBuilder()
         var errorMsg: String? = null
-        val req = AiRequest(
-            profile = provider,
-            systemPrompt = "你是 Yorozuya 万事屋的在日生活助手。请结合先前的解读结论，直接、简明地回答用户的追问；如有不确定的细节请提醒核对原件。",
-            userPrompt = question.trim(),
-            history = history,
+        val req = buildFollowUpRequest(
+            provider = provider,
+            analysis = analysis,
+            previousFollowUps = record.followUps.filter { it.analysisId == analysisId },
+            question = question,
+            imageAttachments = imageAttachments,
         )
 
         aiClient.streamAnalyze(req, apiKey).collect { event ->
@@ -650,6 +624,68 @@ class AnalysisOrchestrator(
                     "有 $failedCount 段录音处理失败，请检查接口配置后重试。"
                 }
             }
+        }
+
+        fun loadMediaAttachments(
+            mediaRootDir: File,
+            items: List<MediaItem>,
+        ): List<AiMediaAttachment> = items.mapNotNull { item ->
+            val file = File(mediaRootDir, item.relativePath)
+            if (file.exists()) {
+                AiMediaAttachment(
+                    mimeType = item.mimeType,
+                    bytes = file.readBytes(),
+                    fileName = file.name,
+                )
+            } else {
+                null
+            }
+        }
+
+        fun buildFollowUpRequest(
+            provider: ProviderProfile,
+            analysis: AnalysisResult,
+            previousFollowUps: List<FollowUpMessage>,
+            question: String,
+            imageAttachments: List<AiMediaAttachment>,
+        ): AiRequest {
+            val history = buildList {
+                add(
+                    FollowUpMessage(
+                        id = analysis.id,
+                        analysisId = analysis.id,
+                        role = FollowUpRole.USER,
+                        content = analysis.promptSnapshot,
+                        createdAt = analysis.createdAt,
+                    ),
+                )
+                add(
+                    FollowUpMessage(
+                        id = "${analysis.id}-ans",
+                        analysisId = analysis.id,
+                        role = FollowUpRole.ASSISTANT,
+                        content = analysis.markdown,
+                        createdAt = analysis.updatedAt,
+                    ),
+                )
+                addAll(previousFollowUps)
+            }
+            val systemPrompt = if (imageAttachments.isNotEmpty()) {
+                "你是 Yorozuya 万事屋的在日生活助手。首轮对话中已附带用户最初上传的全部 ${imageAttachments.size} 张原图（按顺序对应第 1 至第 ${imageAttachments.size} 张）。请结合原图内容与先前的解读结论，直接、简明地回答用户的追问；仅当原图中确实模糊或缺失信息时再提醒核对原件。"
+            } else {
+                "你是 Yorozuya 万事屋的在日生活助手。请结合先前的解读结论，直接、简明地回答用户的追问；如有不确定的细节请提醒核对原件。"
+            }
+            return AiRequest(
+                profile = provider,
+                systemPrompt = systemPrompt,
+                userPrompt = question.trim(),
+                history = history,
+                historyAttachments = if (imageAttachments.isNotEmpty()) {
+                    mapOf(0 to imageAttachments)
+                } else {
+                    emptyMap()
+                },
+            )
         }
     }
 }

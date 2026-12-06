@@ -1,7 +1,11 @@
 package dev.yorozuya.app.core.ai
 
+import dev.yorozuya.app.core.model.AnalysisResult
+import dev.yorozuya.app.core.model.AnalysisStatus
 import dev.yorozuya.app.core.model.FollowUpMessage
 import dev.yorozuya.app.core.model.FollowUpRole
+import dev.yorozuya.app.core.model.MediaItem
+import dev.yorozuya.app.core.model.MediaKind
 import dev.yorozuya.app.core.model.PromptCategory
 import dev.yorozuya.app.core.model.PromptOutputContract
 import dev.yorozuya.app.core.model.PromptPreset
@@ -11,9 +15,14 @@ import dev.yorozuya.app.core.model.ProviderProfile
 import dev.yorozuya.app.core.model.ProviderProtocol
 import dev.yorozuya.app.core.model.RecordMark
 import dev.yorozuya.app.core.model.ToolKind
+import dev.yorozuya.app.core.util.HashUtil
 import dev.yorozuya.app.core.util.UuidV7
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -21,6 +30,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+import java.util.Base64
 
 class AiStreamingAndVisionTest {
     private lateinit var server: MockWebServer
@@ -189,6 +201,183 @@ class AiStreamingAndVisionTest {
         val prompt = AnalysisOrchestrator.buildUserPrompt(preset, "我对青霉素过敏", marks)
         assertTrue(prompt.contains("我对青霉素过敏"))
         assertTrue(prompt.indexOf("[01:02] 退热药间隔") < prompt.indexOf("[03:05] 复诊时间"))
+    }
+
+    @Test
+    fun `openai follow-up preserves all 4 original images in first history user message`() = runTest {
+        val mediaRoot = Files.createTempDirectory("yorozuya-test-media").toFile()
+        try {
+            val (mediaItems, rawImageBytes) = createTempFourImages(mediaRoot)
+            val loadedAttachments = AnalysisOrchestrator.loadMediaAttachments(mediaRoot, mediaItems)
+            assertEquals(4, loadedAttachments.size)
+
+            val analysisId = UuidV7.generate()
+            val analysis = AnalysisResult(
+                id = analysisId,
+                providerProfileId = UuidV7.generate(),
+                model = "gpt-4o-mini",
+                promptPresetId = "official-document",
+                promptSnapshot = "请合并解读这 4 页日文公文。",
+                status = AnalysisStatus.COMPLETED,
+                markdown = "## 核心结论与行动项\n- 已完成初版解读",
+                createdAt = "2026-06-15T06:00:00Z",
+                updatedAt = "2026-06-15T06:00:10Z",
+            )
+            val priorFollowUps = listOf(
+                FollowUpMessage(
+                    id = UuidV7.generate(),
+                    analysisId = analysisId,
+                    role = FollowUpRole.USER,
+                    content = "第 1 张图上的金额是多少？",
+                    createdAt = "2026-06-15T06:01:00Z",
+                ),
+                FollowUpMessage(
+                    id = UuidV7.generate(),
+                    analysisId = analysisId,
+                    role = FollowUpRole.ASSISTANT,
+                    content = "第 1 张图金额是 12,800 日元。",
+                    createdAt = "2026-06-15T06:01:05Z",
+                ),
+            )
+            val req = AnalysisOrchestrator.buildFollowUpRequest(
+                provider = mockProfile(ProviderProtocol.OPENAI_COMPATIBLE),
+                analysis = analysis,
+                previousFollowUps = priorFollowUps,
+                question = "那第 4 张图右下角的截止日期是什么？",
+                imageAttachments = loadedAttachments,
+            )
+
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Type", "text/event-stream")
+                    .setBody("data: {\"choices\":[{\"delta\":{\"content\":\"2026年7月15日\"}}]}\n\ndata: [DONE]\n\n"),
+            )
+
+            val events = OpenAiCompatibleClient().streamAnalyze(req, "sk-mock").toList()
+            val text = events.filterIsInstance<AiStreamEvent.Delta>().joinToString("") { it.text }
+            assertEquals("2026年7月15日", text)
+
+            val payload = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+            val messages = payload["messages"]!!.jsonArray
+            assertEquals(6, messages.size)
+            assertEquals("system", messages[0].jsonObject["role"]!!.jsonPrimitive.content)
+            assertTrue(messages[0].jsonObject["content"]!!.jsonPrimitive.content.contains("4 张原图"))
+
+            val firstUserMsg = messages[1].jsonObject
+            assertEquals("user", firstUserMsg["role"]!!.jsonPrimitive.content)
+            val firstUserParts = firstUserMsg["content"]!!.jsonArray
+            assertEquals(5, firstUserParts.size)
+            assertEquals("text", firstUserParts[0].jsonObject["type"]!!.jsonPrimitive.content)
+            assertEquals("请合并解读这 4 页日文公文。", firstUserParts[0].jsonObject["text"]!!.jsonPrimitive.content)
+            rawImageBytes.forEachIndexed { idx, bytes ->
+                val part = firstUserParts[idx + 1].jsonObject
+                assertEquals("image_url", part["type"]!!.jsonPrimitive.content)
+                val expectedUrl = "data:image/jpeg;base64,${Base64.getEncoder().encodeToString(bytes)}"
+                assertEquals(expectedUrl, part["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content)
+            }
+
+            assertEquals("assistant", messages[2].jsonObject["role"]!!.jsonPrimitive.content)
+            assertEquals("user", messages[3].jsonObject["role"]!!.jsonPrimitive.content)
+            assertEquals("assistant", messages[4].jsonObject["role"]!!.jsonPrimitive.content)
+            assertEquals("user", messages[5].jsonObject["role"]!!.jsonPrimitive.content)
+            assertEquals("那第 4 张图右下角的截止日期是什么？", messages[5].jsonObject["content"]!!.jsonPrimitive.content)
+        } finally {
+            mediaRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `gemini follow-up preserves all 4 original images as inlineData in first history user turn`() = runTest {
+        val mediaRoot = Files.createTempDirectory("yorozuya-test-gemini-media").toFile()
+        try {
+            val (mediaItems, rawImageBytes) = createTempFourImages(mediaRoot)
+            val loadedAttachments = AnalysisOrchestrator.loadMediaAttachments(mediaRoot, mediaItems)
+            assertEquals(4, loadedAttachments.size)
+
+            val analysisId = UuidV7.generate()
+            val analysis = AnalysisResult(
+                id = analysisId,
+                providerProfileId = UuidV7.generate(),
+                model = "gemini-2.5-flash",
+                promptPresetId = "menu-guide",
+                promptSnapshot = "请翻译这 4 页菜单。",
+                status = AnalysisStatus.COMPLETED,
+                markdown = "## 核心结论与行动项\n- 已翻译主要菜品",
+                createdAt = "2026-06-15T06:00:00Z",
+                updatedAt = "2026-06-15T06:00:10Z",
+            )
+            val req = AnalysisOrchestrator.buildFollowUpRequest(
+                provider = mockProfile(ProviderProtocol.GEMINI_NATIVE),
+                analysis = analysis,
+                previousFollowUps = emptyList(),
+                question = "第 3 张图里哪道菜不含花生？",
+                imageAttachments = loadedAttachments,
+            )
+
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Type", "text/event-stream")
+                    .setBody("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"盐味拉面不含花生\"}]}}]}\n\n"),
+            )
+
+            val events = GeminiNativeClient().streamAnalyze(req, "mock-gemini-key").toList()
+            val text = events.filterIsInstance<AiStreamEvent.Delta>().joinToString("") { it.text }
+            assertEquals("盐味拉面不含花生", text)
+
+            val payload = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+            val contents = payload["contents"]!!.jsonArray
+            assertEquals(3, contents.size)
+
+            val firstTurn = contents[0].jsonObject
+            assertEquals("user", firstTurn["role"]!!.jsonPrimitive.content)
+            val firstTurnParts = firstTurn["parts"]!!.jsonArray
+            assertEquals(5, firstTurnParts.size)
+            assertEquals("请翻译这 4 页菜单。", firstTurnParts[0].jsonObject["text"]!!.jsonPrimitive.content)
+            rawImageBytes.forEachIndexed { idx, bytes ->
+                val inlineData = firstTurnParts[idx + 1].jsonObject["inlineData"]!!.jsonObject
+                assertEquals("image/jpeg", inlineData["mimeType"]!!.jsonPrimitive.content)
+                assertEquals(Base64.getEncoder().encodeToString(bytes), inlineData["data"]!!.jsonPrimitive.content)
+            }
+
+            assertEquals("model", contents[1].jsonObject["role"]!!.jsonPrimitive.content)
+            assertEquals("user", contents[2].jsonObject["role"]!!.jsonPrimitive.content)
+            assertEquals(
+                "第 3 张图里哪道菜不含花生？",
+                contents[2].jsonObject["parts"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content,
+            )
+        } finally {
+            mediaRoot.deleteRecursively()
+        }
+    }
+
+    private fun createTempFourImages(mediaRoot: File): Pair<List<MediaItem>, List<ByteArray>> {
+        val recordId = UuidV7.generate()
+        val recordDir = File(mediaRoot, "records/$recordId").apply { mkdirs() }
+        val payloads = listOf(
+            "img-page-1".toByteArray(),
+            "img-page-2".toByteArray(),
+            "img-page-3".toByteArray(),
+            "img-page-4".toByteArray(),
+        )
+        val items = payloads.mapIndexed { idx, bytes ->
+            val name = "img_${"%03d".format(idx + 1)}.jpg"
+            File(recordDir, name).writeBytes(bytes)
+            MediaItem(
+                id = UuidV7.generate(),
+                kind = MediaKind.IMAGE,
+                mimeType = "image/jpeg",
+                relativePath = "records/$recordId/$name",
+                sizeBytes = bytes.size.toLong(),
+                sha256 = HashUtil.sha256Hex(bytes),
+                chunkIndex = idx,
+                width = 1200,
+                height = 1600,
+                capturedAt = "2026-06-15T06:00:0${idx}Z",
+            )
+        }
+        return items to payloads
     }
 
     private fun mockProfile(protocol: ProviderProtocol): ProviderProfile = ProviderProfile(
