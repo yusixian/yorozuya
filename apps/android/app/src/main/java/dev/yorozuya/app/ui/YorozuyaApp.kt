@@ -28,15 +28,16 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -119,6 +120,7 @@ import dev.yorozuya.app.tools.lens.ScreenLensRuntime
 import dev.yorozuya.app.tools.vision.VisionToolScreen
 import dev.yorozuya.app.ui.adaptive.FoldableLayoutMode
 import dev.yorozuya.app.ui.adaptive.layoutModeForWidth
+import dev.yorozuya.app.ui.adaptive.rememberEffectiveTopSafeInset
 import dev.yorozuya.app.ui.adaptive.rememberFoldablePosture
 import dev.yorozuya.app.ui.components.YorozuyaCheckbox
 import dev.yorozuya.app.ui.components.YorozuyaDialog
@@ -246,11 +248,14 @@ fun YorozuyaApp(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background,
         ) {
+            val topSafeInset = rememberEffectiveTopSafeInset()
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .windowInsetsPadding(WindowInsets.navigationBars),
+                    .padding(top = topSafeInset)
+                    .windowInsetsPadding(
+                        WindowInsets.systemBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                    ),
             ) {
                 val layoutMode = layoutModeForWidth(maxWidth)
                 val extColors = LocalYorozuyaColors.current

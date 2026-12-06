@@ -1,5 +1,7 @@
 package dev.yorozuya.app.tools.lens
 
+import androidx.compose.ui.unit.dp
+import dev.yorozuya.app.ui.adaptive.resolveEffectiveTopInsetDp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -187,5 +189,39 @@ class ScreenLensAlgorithmsTest {
         val (main, furi) = ScreenTranslationEngine.parseTranslationOutput(raw)
         assertEquals("12月28日起改为完全预约制。", main)
         assertEquals("读音：完全予約制(かんぜんよやくせい) · 頂戴(ちょうだい)", furi)
+    }
+
+    @Test
+    fun `resolveEffectiveTopInsetDp enforces minimum clearance in freeform multi-window when OEM omits captionBar`() {
+        // 小米自由小窗下 statusBars 和 captionBar 均报 0dp 时，必须保底留出 >= 34dp 避开顶部 ••• 手柄
+        assertEquals(
+            34.dp,
+            resolveEffectiveTopInsetDp(
+                reportedSystemTopDp = 0.dp,
+                reportedCaptionTopDp = 0.dp,
+                reportedCutoutTopDp = 0.dp,
+                isInMultiWindowMode = true,
+            ),
+        )
+        // 若系统正确上报了更大的 captionBar（如 40dp），保留系统值不裁切
+        assertEquals(
+            40.dp,
+            resolveEffectiveTopInsetDp(
+                reportedSystemTopDp = 0.dp,
+                reportedCaptionTopDp = 40.dp,
+                reportedCutoutTopDp = 0.dp,
+                isInMultiWindowMode = true,
+            ),
+        )
+        // 全屏模式不强加额外兜底，保持原状态栏高度
+        assertEquals(
+            28.dp,
+            resolveEffectiveTopInsetDp(
+                reportedSystemTopDp = 28.dp,
+                reportedCaptionTopDp = 0.dp,
+                reportedCutoutTopDp = 24.dp,
+                isInMultiWindowMode = false,
+            ),
+        )
     }
 }
