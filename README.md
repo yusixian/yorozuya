@@ -1,14 +1,16 @@
 # Yorozuya（万事屋）
 
 <p align="center">
-  <img src="docs/brand/otter-mascot-light.jpg" alt="Yorozuya Otter Mascot" width="160" />
+  <img src="docs/brand/yorozuya-promo.png" alt="Yorozuya Showcase" width="100%" />
 </p>
 
 > 面向在日生活场景的多模态 AI 工具箱 —— **BYOK（自带 API Key） · Local-First（本地优先） · 折叠屏原生适配**
+>
+> 官网：[https://yorozuya.cosine.ren/](https://yorozuya.cosine.ren/)
 
 **Yorozuya（万事屋）** 聚焦在日生活高频痛点——沉浸式屏幕日文翻译、役所公文与账单解读、医院处方与租房合同避坑、长对话录音同传整理，以及日常外出离线小工具。应用默认纯本地运行，无需强制注册账号，API Key 使用 Android Keystore（AES-GCM）硬件级加密存储；同时提供一个可选的自托管分发与同步门户（`apps/portal`），方便个人或亲友小圈子自建使用。
 
-> **关于本项目**：这是一个**个人自用驱动**的开源项目，所有功能、交互手感与折叠屏适配都源自作者本人的日常真实需求，随兴趣与实际痛点持续迭代，不承诺商业级全机型兼容或固定维护节奏。如果正好也契合你的使用场景，欢迎按需自取、二开或提 PR 一起折腾。
+> **关于本项目**：这是一个**个人自用驱动**的开源项目，功能与交互优先服务作者本人的日常需求，随兴趣和实际痛点迭代，不承诺商业级维护节奏。当前主要在阔折叠屏设备（`1:√2` 比例）上开发实测，直板机尚未做充分布局验证；由于 iOS 缺乏跨应用无障碍取词与系统级悬浮球能力，暂无 iOS 端计划。欢迎按需自取或 Fork 自行修改。
 
 ---
 
@@ -16,32 +18,27 @@
 
 ### Android 客户端（`apps/android`）
 
-- **沉浸式屏幕翻译 · 浮镜译（Screen Lens，核心推荐）**
-  - **优先基于 Android 无障碍精准取词**：直接读取屏幕原生节点文字并自动吸附段落边界，悬浮球拖近即锁字、松手即出译卡，几乎零延迟且免去了频繁截屏 OCR 的卡顿与误识，日常刷网页、看 App、查账单手感非常顺滑。
-  - **按需双通道补位**：仅在图片文字、游戏画面或防复制界面时，才按需回退到端侧 ML Kit 日语 OCR + 截屏投影。
-  - **自然对照体验**：端侧离线翻译秒出初稿，AI 模型紧随精校；按住译卡一键透视原图、译卡自由缩放与左右贴边停靠、慢速日语朗读，并支持系统长按选中菜单 `ACTION_PROCESS_TEXT` 零权限直译。
+- **沉浸式屏幕翻译 · 浮镜译（Screen Lens）**
+  - **优先基于 Android 无障碍精准取词**：直接读取屏幕原生节点文字并自动吸附段落边界，悬浮耳标拖近即锁字、松手即出译卡，几乎零延迟且免去了频繁截屏 OCR 的卡顿与误识。
+  - **按需双通道补位**：遇到图片文字、日文漫画或防复制界面时，按需走免弹窗截屏 + 端侧 ML Kit 日语 OCR 补位，并支持译卡来源标注（原字 / 识图 / 看图）。
+  - **自然对照体验**：端侧离线翻译秒出初稿，AI 模型紧随精校；长按正文透视原图，支持译卡自由缩放、钉住不挡底层操作、慢速日语朗读，以及系统选中文本 `ACTION_PROCESS_TEXT` 零权限直译。
 - **长录音稳录与端侧同传（`tools/audio`）**
   - 前台服务保活 + 灵动录音胶囊，每 3–5 分钟自动切片落盘（AAC / WAV 自动降级）并附带 SHA-256 校验。
-  - 录音中随时一键 **Mark 标重点**，AI 解读时自动注入重点时间点；支持 Media3 ExoPlayer 多切片无缝倍速回放与断网自动补跑（WorkManager）。
+  - 录音中可一键 **Mark 标重点**，AI 解读时自动对齐重点时间点；支持 Media3 ExoPlayer 多切片无缝倍速回放与断网自动补跑（WorkManager）。
   - 集成 `sherpa-onnx` 端侧离线日语语音识别（SenseVoice / Moonshine / Zipformer + Silero VAD）与实时双语字幕。
 - **多图图文解读（`tools/vision`）**
   - 相机连拍、相册多选与系统 Share Intent 直接接管，端侧自动修正 EXIF 方向并按档压缩。
-  - 流式 Markdown 输出，自动置顶「核心结论与行动项」摘要卡片，支持多轮追问、一键切换备用模型或 Prompt 预设重跑。
-- **在日便携小工具箱（`tools/pocket`）**
-  - **7 个离线原生工具**：大字亮屏沟通卡（忌口/便利店/日常）、个人片假名地址卡、JPY/CNY/USD 汇率走势与含税/免税计算器、日本和历换算、五十音表、坪畳与衣物鞋码换算、应急求助电话。
-  - **AI 自造工具**：支持一句话生成「声明式原生表单」或「离线 HTML 互动小工具」，与原生工具平权排序、置顶或隐藏。
-- **BYOK 多协议引擎与双主题折叠屏交互**
+  - 内置役所公文、医嘱药袋、租房合同、餐厅菜单等场景预设，流式输出并置顶「核心结论与行动项」，支持附带初始原图的多轮追问与切换模型重跑。
+- **在日便携离线小工具（`tools/pocket`）**
+  - 内置大字亮屏沟通卡（忌口/便利店/日常）、个人片假名地址卡、JPY/CNY/USD 汇率与含税/免税计算器、和历换算、五十音速查、坪畳与衣物鞋码换算、应急求助电话等离线工具，也支持让 AI 生成自定义小工具。
+- **BYOK 多协议与折叠屏适配**
   - 同时支持 **Gemini 原生** 与 **OpenAI 兼容** 双协议（SSE 流式输出、模型列表拉取、请求日志自动脱敏）。
-  - 原生适配手机与折叠屏（外屏 / 展开态 / Tabletop 半折态）与自由拖拽分栏，提供暗色 **Yoru-Kissa（夜喫茶）** 与亮色 **Kinari-Washi（生成和纸）** 双主题。
-
-<p align="center">
-  <img src="apps/portal/public/demo/screen-lens-poster.jpg" alt="Yorozuya Screen Lens Demo" width="320" />
-</p>
+  - 适配折叠屏展开双栏、Tabletop 半折态与可拖拽分栏，提供暗色 **Yoru-Kissa（夜喫茶）** 与亮色 **Kinari-Washi（生成和纸）** 双主题。
 
 ### 自托管分发与云端门户（`apps/portal`，可选）
 
 - 基于 **Next.js 15 + React 19 + PostgreSQL + Drizzle ORM + Better Auth** 构建，支持 Docker Compose 一键部署。
-- 提供产品介绍页、更新日志、FAQ、APK 分发与 GitHub Releases 同步、S3/Cloudflare R2（或本地目录）存储、6 位配对码免密登录、服务端加密 AI 配置下发、云端备份及问题反馈后台。
+- 提供产品介绍页、更新日志、FAQ、APK 滚动分发与 GitHub Releases 同步、S3/Cloudflare R2（或本地目录）存储、6 位配对码免密登录、服务端加密 AI 配置下发、云端备份及问题反馈后台。
 
 ---
 
@@ -55,7 +52,7 @@ yorozuya/
 │       ├── presets/            # prompts.json（构建时自动同步至 Android 资产，勿手工复制）
 │       └── fixtures/           # 虚构且脱敏的日本生活示例数据
 ├── apps/
-│   ├── android/                # Android 原生应用（Kotlin + Jetpack Compose + Material 3）
+│   ├── android/                # Android 原生应用（Kotlin + Jetpack Compose）
 │   │   └── app/src/main/java/dev/yorozuya/app/
 │   │       ├── core/           # ai / cloud / data / di / model / security / spec / speech / theme / translate / update / work
 │   │       ├── tools/          # audio / lens / pocket / vision
@@ -72,7 +69,7 @@ yorozuya/
 
 | 模块 | 主要技术 |
 | --- | --- |
-| **Android** | Kotlin 2.1、Jetpack Compose (BOM 2025.04)、Material 3、Room、DataStore、WorkManager、OkHttp + SSE、Media3 ExoPlayer、ML Kit (Japanese OCR & Translate)、`sherpa-onnx`、`androidx.window` |
+| **Android** | Kotlin 2.1、Jetpack Compose (BOM 2025.04)、Room、DataStore、WorkManager、OkHttp + SSE、Media3 ExoPlayer、ML Kit (Japanese OCR & Translate)、`sherpa-onnx`、`androidx.window` |
 | **Portal** | Next.js 15、React 19、TypeScript 5、Tailwind CSS v4、Drizzle ORM、PostgreSQL、Better Auth、AWS S3 SDK (兼容 Cloudflare R2) |
 | **Spec** | JSON Schema (draft 2020-12) |
 
@@ -128,9 +125,14 @@ pnpm test
 
 - **本地优先**：默认无需连接任何后端；API Key 仅保存在本机 Android Keystore（AES-GCM），请求日志与崩溃诊断在展示和导出前均会脱敏。
 - **第三方公开接口**：端侧日语朗读兜底（`JapaneseTtsPlayer.kt`）及汇率查询（`FxRateRepository.kt`）调用了部分公开第三方接口，本项目仅供个人学习与自用参考，不保证外部接口长期可用性，亦请遵守对应服务条款。
-- **脱敏数据**：仓库内所有示例文本、地址卡、演示视频与单测夹具均为虚构场景。
+- **脱敏数据**：仓库内所有示例文本、地址卡、演示素材与单测夹具均为虚构场景。
 
 ---
+
+## 致谢
+
+- [ArtiDeck](https://artideck.dev/) — 开发过程中的交互原型与视觉决策预览工作流。
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) — 端侧离线语音识别与 VAD 引擎支持。
 
 ## 参与贡献
 
