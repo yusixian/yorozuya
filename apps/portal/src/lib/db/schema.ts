@@ -334,7 +334,7 @@ export const aiUsageEvents = pgTable(
     latencyMs: integer("latency_ms").notNull().default(0),
     inputTokens: integer("input_tokens").notNull().default(0),
     outputTokens: integer("output_tokens").notNull().default(0),
-    estimatedCostMicroUsd: integer("estimated_cost_micro_usd").notNull().default(0),
+    estimatedCostMicroUsd: bigint("estimated_cost_micro_usd", { mode: "number" }).notNull().default(0),
     occurredAt: timestamp("occurred_at").notNull(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },

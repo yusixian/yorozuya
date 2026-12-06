@@ -101,6 +101,9 @@ data class AiUsageSummary(
     val filteredLogs: List<RequestLogEntity>,
 )
 
+fun isUsageOperation(operation: String): Boolean =
+    operation == "chat_stream" || operation == "follow_up" || operation == "audio_stt"
+
 fun parseLogLocalDate(isoUtc: String, zoneId: ZoneId = ZoneId.systemDefault()): LocalDate? =
     runCatching { Instant.parse(isoUtc).atZone(zoneId).toLocalDate() }.getOrNull()
 
@@ -111,7 +114,7 @@ fun computeAiUsageSummary(
     today: LocalDate = LocalDate.now(),
     zoneId: ZoneId = ZoneId.systemDefault(),
 ): AiUsageSummary {
-    val usageOps = logs.filter { it.operation == "chat_stream" || it.operation == "follow_up" || it.operation == "audio_stt" }
+    val usageOps = logs.filter { isUsageOperation(it.operation) }
     val cutoffDate = timeRange.days?.let { today.minusDays((it - 1).toLong()) }
 
     val rangeLogs = if (cutoffDate == null) {
@@ -272,9 +275,10 @@ fun AiUsagePanel(
         )
     }
 
-    val visibleLogs = remember(summary.filteredLogs, requestLogs, selectedDate, onlyFailedLogs, sourceFilter) {
-        val base = if (selectedDate != null) {
+    val baseVisibleLogs = remember(summary.filteredLogs, requestLogs, selectedDate, sourceFilter) {
+        if (selectedDate != null) {
             requestLogs.filter { log ->
+                if (!isUsageOperation(log.operation)) return@filter false
                 val matchSource = when (sourceFilter) {
                     UsageSourceFilter.ALL -> true
                     UsageSourceFilter.CLOUD -> log.source == "cloud"
@@ -285,7 +289,10 @@ fun AiUsagePanel(
         } else {
             summary.filteredLogs
         }
-        if (onlyFailedLogs) base.filter { !it.success } else base
+    }
+    val visibleFailedCount = remember(baseVisibleLogs) { baseVisibleLogs.count { !it.success } }
+    val visibleLogs = remember(baseVisibleLogs, onlyFailedLogs) {
+        if (onlyFailedLogs) baseVisibleLogs.filter { !it.success } else baseVisibleLogs
     }
 
     Column(
@@ -367,8 +374,20 @@ fun AiUsagePanel(
             byDate = summary.byDate,
             selectedDate = selectedDate,
             isDark = isDark,
-            onPrevMonth = { displayMonth = displayMonth.minusMonths(1) },
-            onNextMonth = { displayMonth = displayMonth.plusMonths(1) },
+            onPrevMonth = {
+                val nextMonth = displayMonth.minusMonths(1)
+                displayMonth = nextMonth
+                if (selectedDate != null && YearMonth.from(selectedDate) != nextMonth) {
+                    selectedDate = null
+                }
+            },
+            onNextMonth = {
+                val nextMonth = displayMonth.plusMonths(1)
+                displayMonth = nextMonth
+                if (selectedDate != null && YearMonth.from(selectedDate) != nextMonth) {
+                    selectedDate = null
+                }
+            },
             onToggleDate = { date ->
                 selectedDate = if (selectedDate == date) null else date
             },
@@ -454,7 +473,7 @@ fun AiUsagePanel(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         YorozuyaChoiceChip(
-                            label = if (onlyFailedLogs) "全部" else "失败 (${summary.failedCount})",
+                            label = if (onlyFailedLogs) "全部" else "失败 ($visibleFailedCount)",
                             selected = onlyFailedLogs,
                             onClick = { onlyFailedLogs = !onlyFailedLogs },
                         )
@@ -728,6 +747,8 @@ private fun MonthlyUsageCalendarCard(
                                         ),
                                         color = valTextColor,
                                         maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.align(Alignment.BottomEnd),
                                     )
                                 }

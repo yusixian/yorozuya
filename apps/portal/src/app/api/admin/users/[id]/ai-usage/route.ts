@@ -28,11 +28,14 @@ export async function GET(
     const { searchParams } = new URL(request.url);
     const daysParam = Number(searchParams.get("days") ?? "30");
     const dateParam = searchParams.get("date");
+    const tzParam = searchParams.get("tzOffsetMin");
+    const tzOffsetMin = tzParam !== null ? Number(tzParam) : undefined;
 
     const detail = await getAdminUserAiUsageDetail(userId, {
       kpiDays: daysParam === 7 || daysParam === 90 ? daysParam : 30,
       calendarDays: 91,
       selectedDate: dateParam,
+      tzOffsetMin,
     });
 
     return jsonOk({

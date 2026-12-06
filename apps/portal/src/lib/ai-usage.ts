@@ -1,9 +1,15 @@
-import { and, desc, eq, gte } from "drizzle-orm";
+import { and, desc, eq, gte, lte } from "drizzle-orm";
+import { sha256Hex } from "@/lib/crypto";
 import { db, ensureDatabaseSchema } from "@/lib/db";
 import { aiUsageEvents, cloudAiProfiles, userAiAssignments } from "@/lib/db/schema";
 
 /** 参考汇率（用于估算日元显示，与 Android 端保持一致）。 */
 export const USD_TO_JPY_REF = 152;
+/** 默认时区偏移（分钟，同 JS Date.getTimezoneOffset() 语义，-540 表示 UTC+9 Asia/Tokyo）。 */
+export const DEFAULT_TZ_OFFSET_MIN = -540;
+const MAX_EVENT_PAST_MS = 365 * 86_400_000;
+const MAX_EVENT_FUTURE_MS = 5 * 60_000;
+const MAX_AGGREGATION_ROWS = 50_000;
 
 interface ModelRatePerMillionUsd {
   prefix: string;
@@ -62,21 +68,68 @@ export function estimateAiCostMicroUsd(
   return Math.max(0, Math.round(microUsd));
 }
 
-export function formatUtcDateKey(date: Date): string {
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
-  const d = String(date.getUTCDate()).padStart(2, "0");
+export function normalizeTzOffsetMin(raw: unknown): number {
+  const n = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(n)) return DEFAULT_TZ_OFFSET_MIN;
+  return Math.max(-840, Math.min(840, Math.round(n)));
+}
+
+/**
+ * 按客户端时区偏移（同 Date.getTimezoneOffset()，UTC+9 为 -540）计算 YYYY-MM-DD。
+ */
+export function formatDateKey(date: Date, tzOffsetMin: number = 0): string {
+  const shifted = new Date(date.getTime() - tzOffsetMin * 60_000);
+  const y = shifted.getUTCFullYear();
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(shifted.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
 
-export function buildDateKeys(days: number, now: Date = new Date()): string[] {
+export function formatUtcDateKey(date: Date): string {
+  return formatDateKey(date, 0);
+}
+
+export function buildDateKeys(
+  days: number,
+  now: Date = new Date(),
+  tzOffsetMin: number = 0,
+): string[] {
   const safeDays = Math.max(1, Math.min(365, Math.floor(days)));
-  const endUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const shiftedNow = new Date(now.getTime() - tzOffsetMin * 60_000);
+  const endDayUtc = Date.UTC(
+    shiftedNow.getUTCFullYear(),
+    shiftedNow.getUTCMonth(),
+    shiftedNow.getUTCDate(),
+  );
   const keys: string[] = [];
   for (let i = safeDays - 1; i >= 0; i--) {
-    keys.push(formatUtcDateKey(new Date(endUtc - i * 86_400_000)));
+    keys.push(formatDateKey(new Date(endDayUtc - i * 86_400_000), 0));
   }
   return keys;
+}
+
+export function getWindowStartUtc(
+  days: number,
+  now: Date = new Date(),
+  tzOffsetMin: number = 0,
+): Date {
+  const safeDays = Math.max(1, Math.min(365, Math.floor(days)));
+  const shiftedNow = new Date(now.getTime() - tzOffsetMin * 60_000);
+  const startOfTodayShifted = Date.UTC(
+    shiftedNow.getUTCFullYear(),
+    shiftedNow.getUTCMonth(),
+    shiftedNow.getUTCDate(),
+  );
+  return new Date(startOfTodayShifted - (safeDays - 1) * 86_400_000 + tzOffsetMin * 60_000);
+}
+
+export function clampOccurredAt(rawIso: string, now: Date = new Date()): Date {
+  const parsed = new Date(rawIso);
+  if (Number.isNaN(parsed.getTime())) return now;
+  const minMs = now.getTime() - MAX_EVENT_PAST_MS;
+  const maxMs = now.getTime() + MAX_EVENT_FUTURE_MS;
+  const clamped = Math.max(minMs, Math.min(maxMs, parsed.getTime()));
+  return new Date(clamped);
 }
 
 export function computeHeatmapLevel(tokens: number, maxTokens: number): 0 | 1 | 2 | 3 | 4 {
@@ -111,38 +164,36 @@ export async function recordUserAiUsageEvents(
   if (events.length === 0) return { accepted: 0 };
   await ensureDatabaseSchema();
 
-  const [assigned, allProfiles] = await Promise.all([
-    db
-      .select({ profileId: userAiAssignments.profileId })
-      .from(userAiAssignments)
-      .where(eq(userAiAssignments.userId, userId)),
-    db
-      .select({ id: cloudAiProfiles.id, name: cloudAiProfiles.name })
-      .from(cloudAiProfiles),
-  ]);
+  // 仅允许归因到该用户被分配的云端配置，防止越权污染其他配置统计
+  const assignedRows = await db
+    .select({
+      profileId: userAiAssignments.profileId,
+      profileName: cloudAiProfiles.name,
+    })
+    .from(userAiAssignments)
+    .innerJoin(cloudAiProfiles, eq(userAiAssignments.profileId, cloudAiProfiles.id))
+    .where(eq(userAiAssignments.userId, userId));
 
-  const validProfileIds = new Set(allProfiles.map((p) => p.id));
-  const assignedIds = new Set(assigned.map((a) => a.profileId));
-  const profileNameMap = new Map(allProfiles.map((p) => [p.id, p.name]));
+  const assignedNameMap = new Map(assignedRows.map((r) => [r.profileId, r.profileName]));
+  const now = new Date();
 
   const rows = events.map((ev) => {
     const rawProfileId = ev.cloudProfileId?.trim() || null;
     const resolvedProfileId =
-      rawProfileId && (assignedIds.has(rawProfileId) || validProfileIds.has(rawProfileId))
-        ? rawProfileId
-        : null;
+      rawProfileId && assignedNameMap.has(rawProfileId) ? rawProfileId : null;
     const inputTokens = Math.max(0, Math.min(50_000_000, Math.floor(ev.inputTokens ?? 0)));
     const outputTokens = Math.max(0, Math.min(50_000_000, Math.floor(ev.outputTokens ?? 0)));
     const model = (ev.model ?? "").trim().slice(0, 120);
-    const parsedTime = new Date(ev.occurredAt);
-    const occurredAt = Number.isNaN(parsedTime.getTime()) ? new Date() : parsedTime;
+    const occurredAt = clampOccurredAt(ev.occurredAt, now);
+    // 用 (userId, clientEventId) 哈希作为主键，避免跨用户 ID 碰撞同时保持同用户幂等
+    const scopedId = sha256Hex(`${userId}:${ev.id.trim().slice(0, 64)}`).slice(0, 48);
 
     return {
-      id: ev.id.trim().slice(0, 64),
+      id: scopedId,
       userId,
       cloudProfileId: resolvedProfileId,
       profileName: (
-        (resolvedProfileId ? profileNameMap.get(resolvedProfileId) : null) ||
+        (resolvedProfileId ? assignedNameMap.get(resolvedProfileId) : null) ||
         ev.profileName ||
         ""
       )
@@ -201,20 +252,33 @@ export interface AdminAiUsageOverview {
   byUser: Map<string, UserAiUsageBrief>;
 }
 
-export async function getAdminAiUsageOverview(days: number): Promise<AdminAiUsageOverview> {
+export async function getAdminAiUsageOverview(
+  days: number,
+  tzOffsetMin: number = DEFAULT_TZ_OFFSET_MIN,
+): Promise<AdminAiUsageOverview> {
   await ensureDatabaseSchema();
   const safeDays = days === 7 || days === 90 ? days : 30;
+  const safeTz = normalizeTzOffsetMin(tzOffsetMin);
   const now = new Date();
-  const since = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) -
-      (safeDays - 1) * 86_400_000,
-  );
-  const sparkKeys = buildDateKeys(5, now);
+  const since = getWindowStartUtc(safeDays, now, safeTz);
+  const upperBound = new Date(now.getTime() + MAX_EVENT_FUTURE_MS);
+  const sparkKeys = buildDateKeys(5, now, safeTz);
 
   const events = await db
-    .select()
+    .select({
+      userId: aiUsageEvents.userId,
+      cloudProfileId: aiUsageEvents.cloudProfileId,
+      profileName: aiUsageEvents.profileName,
+      success: aiUsageEvents.success,
+      inputTokens: aiUsageEvents.inputTokens,
+      outputTokens: aiUsageEvents.outputTokens,
+      estimatedCostMicroUsd: aiUsageEvents.estimatedCostMicroUsd,
+      occurredAt: aiUsageEvents.occurredAt,
+    })
     .from(aiUsageEvents)
-    .where(gte(aiUsageEvents.occurredAt, since));
+    .where(and(gte(aiUsageEvents.occurredAt, since), lte(aiUsageEvents.occurredAt, upperBound)))
+    .orderBy(desc(aiUsageEvents.occurredAt))
+    .limit(MAX_AGGREGATION_ROWS);
 
   let totalTokens = 0;
   let inputTokens = 0;
@@ -269,7 +333,7 @@ export async function getAdminAiUsageOverview(days: number): Promise<AdminAiUsag
     u.estimatedCostMicroUsd += ev.estimatedCostMicroUsd;
     const ts = ev.occurredAt.getTime();
     if (ts > u.lastUsedMs) u.lastUsedMs = ts;
-    const dayKey = formatUtcDateKey(ev.occurredAt);
+    const dayKey = formatDateKey(ev.occurredAt, safeTz);
     u.dailyMap.set(dayKey, (u.dailyMap.get(dayKey) ?? 0) + tok);
     userAcc.set(ev.userId, u);
 
@@ -390,21 +454,34 @@ export interface UserAiUsageDetailResponse {
 
 export async function getAdminUserAiUsageDetail(
   userId: string,
-  options?: { kpiDays?: number; calendarDays?: number; selectedDate?: string | null },
+  options?: {
+    kpiDays?: number;
+    calendarDays?: number;
+    selectedDate?: string | null;
+    tzOffsetMin?: number;
+  },
 ): Promise<UserAiUsageDetailResponse> {
   await ensureDatabaseSchema();
   const kpiDays = options?.kpiDays === 7 || options?.kpiDays === 90 ? options.kpiDays : 30;
   const calendarDays = Math.max(kpiDays, Math.min(180, options?.calendarDays ?? 91));
+  const safeTz = normalizeTzOffsetMin(options?.tzOffsetMin);
   const now = new Date();
-  const todayUtcMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  const calSince = new Date(todayUtcMs - (calendarDays - 1) * 86_400_000);
-  const kpiSinceMs = todayUtcMs - (kpiDays - 1) * 86_400_000;
+  const calSince = getWindowStartUtc(calendarDays, now, safeTz);
+  const kpiSinceMs = getWindowStartUtc(kpiDays, now, safeTz).getTime();
+  const upperBound = new Date(now.getTime() + MAX_EVENT_FUTURE_MS);
 
   const events = await db
     .select()
     .from(aiUsageEvents)
-    .where(and(eq(aiUsageEvents.userId, userId), gte(aiUsageEvents.occurredAt, calSince)))
-    .orderBy(desc(aiUsageEvents.occurredAt));
+    .where(
+      and(
+        eq(aiUsageEvents.userId, userId),
+        gte(aiUsageEvents.occurredAt, calSince),
+        lte(aiUsageEvents.occurredAt, upperBound),
+      ),
+    )
+    .orderBy(desc(aiUsageEvents.occurredAt))
+    .limit(MAX_AGGREGATION_ROWS);
 
   let totalTokens = 0;
   let inputTokens = 0;
@@ -421,7 +498,7 @@ export async function getAdminUserAiUsageDetail(
 
   for (const ev of events) {
     const tok = ev.inputTokens + ev.outputTokens;
-    const dKey = formatUtcDateKey(ev.occurredAt);
+    const dKey = formatDateKey(ev.occurredAt, safeTz);
     const dEntry = dayMap.get(dKey) ?? { tokens: 0, reqs: 0, cost: 0 };
     dEntry.tokens += tok;
     dEntry.reqs += 1;
@@ -452,7 +529,7 @@ export async function getAdminUserAiUsageDetail(
     }
   }
 
-  const dateKeys = buildDateKeys(calendarDays, now);
+  const dateKeys = buildDateKeys(calendarDays, now, safeTz);
   let maxDayTokens = 0;
   for (const k of dateKeys) {
     const t = dayMap.get(k)?.tokens ?? 0;
@@ -495,7 +572,7 @@ export async function getAdminUserAiUsageDetail(
       : null;
 
   const filteredLogs = normalizedSelectedDate
-    ? events.filter((ev) => formatUtcDateKey(ev.occurredAt) === normalizedSelectedDate)
+    ? events.filter((ev) => formatDateKey(ev.occurredAt, safeTz) === normalizedSelectedDate)
     : events;
 
   return {

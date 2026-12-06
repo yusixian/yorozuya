@@ -275,6 +275,9 @@ class CloudApiClient(
                 if (resp.code == 401) {
                     throw CloudUnauthorizedException("云端登录已失效，请重新登录或扫码配对")
                 }
+                if (resp.code in 400..499 && resp.code != 429) {
+                    throw CloudBadRequestException(extractErrorMessage(raw, resp.code))
+                }
                 if (!resp.isSuccessful) {
                     throw IOException(extractErrorMessage(raw, resp.code))
                 }
@@ -333,3 +336,5 @@ class CloudApiClient(
 }
 
 class CloudUnauthorizedException(message: String) : IOException(message)
+
+class CloudBadRequestException(message: String) : IOException(message)

@@ -1,9 +1,27 @@
 import { z } from "zod";
 import { recordUserAiUsageEvents } from "@/lib/ai-usage";
 import { requireUserSession } from "@/lib/auth";
-import { handleApiRoute, jsonOk } from "@/lib/http";
+import { handleApiRoute, jsonError, jsonOk } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
+
+const RATE_WINDOW_MS = 60_000;
+const RATE_MAX_REQUESTS = 60;
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function checkRateLimit(userId: string): boolean {
+  const now = Date.now();
+  const bucket = rateBuckets.get(userId);
+  if (!bucket || now >= bucket.resetAt) {
+    rateBuckets.set(userId, { count: 1, resetAt: now + RATE_WINDOW_MS });
+    return true;
+  }
+  if (bucket.count >= RATE_MAX_REQUESTS) {
+    return false;
+  }
+  bucket.count += 1;
+  return true;
+}
 
 const usageEventSchema = z.object({
   id: z.string().trim().min(4).max(64),
@@ -28,6 +46,9 @@ const batchSchema = z.object({
 export async function POST(request: Request) {
   return handleApiRoute(async () => {
     const ctx = await requireUserSession(request.headers);
+    if (!checkRateLimit(ctx.user.id)) {
+      return jsonError("上报过于频繁，请稍后重试", 429);
+    }
     const body = batchSchema.parse(await request.json());
     const result = await recordUserAiUsageEvents(ctx.user.id, body.events);
     return jsonOk(result, 201);

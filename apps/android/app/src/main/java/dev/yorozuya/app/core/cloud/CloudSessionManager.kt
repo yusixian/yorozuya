@@ -49,6 +49,7 @@ class CloudSessionManager(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val usageSyncInFlight = AtomicBoolean(false)
+    private val usageSyncPending = AtomicBoolean(false)
     private val _state = MutableStateFlow(CloudSessionUiState())
     val state: StateFlow<CloudSessionUiState> = _state.asStateFlow()
 
@@ -334,7 +335,10 @@ class CloudSessionManager(
      * 异步批量上报尚未同步的云端 AI 脱敏用量事件（仅 source == "cloud"，不含任何正文或媒体内容）。
      */
     fun syncPendingAiUsageAsync() {
-        if (!usageSyncInFlight.compareAndSet(false, true)) return
+        if (!usageSyncInFlight.compareAndSet(false, true)) {
+            usageSyncPending.set(true)
+            return
+        }
         scope.launch {
             try {
                 val baseUrl = getEffectiveBaseUrl()
@@ -346,25 +350,27 @@ class CloudSessionManager(
                     if (pending.isEmpty()) break
                     val payload = pending.map { log ->
                         CloudAiUsageEventDto(
-                            id = log.id,
-                            cloudProfileId = log.cloudProfileId,
-                            profileName = log.providerName,
-                            protocol = log.protocol,
-                            model = log.model,
-                            operation = log.operation,
-                            scene = log.scene,
+                            id = log.id.trim().take(64).ifBlank { "evt-${System.currentTimeMillis()}" },
+                            cloudProfileId = log.cloudProfileId?.trim()?.take(64)?.takeIf { it.isNotEmpty() },
+                            profileName = log.providerName.trim().take(80),
+                            protocol = log.protocol.trim().take(40).ifBlank { "openai_compatible" },
+                            model = log.model?.trim()?.take(120)?.takeIf { it.isNotEmpty() },
+                            operation = log.operation.trim().take(40).ifBlank { "chat_stream" },
+                            scene = log.scene.trim().take(40).ifBlank { "other" },
                             success = log.success,
-                            httpStatus = log.httpStatus,
-                            latencyMs = log.latencyMs,
-                            inputTokens = log.inputTokens,
-                            outputTokens = log.outputTokens,
-                            occurredAt = log.createdAt,
+                            httpStatus = log.httpStatus?.takeIf { it in 100..599 },
+                            latencyMs = log.latencyMs.coerceIn(0L, 600_000L),
+                            inputTokens = log.inputTokens?.coerceIn(0, 50_000_000),
+                            outputTokens = log.outputTokens?.coerceIn(0, 50_000_000),
+                            occurredAt = log.createdAt.trim().take(64),
                         )
                     }
                     val result = apiClient.reportAiUsageEvents(baseUrl, token, payload)
                     if (result.isSuccess) {
                         repository.markRequestLogsSynced(pending.map { it.id })
-                        if (pending.size < 50) break
+                    } else if (result.exceptionOrNull() is CloudBadRequestException) {
+                        // 确定性 4xx 坏数据直接标记跳过，避免毒丸事件永久卡死上报队列
+                        repository.markRequestLogsSynced(pending.map { it.id })
                     } else {
                         break
                     }
@@ -373,6 +379,9 @@ class CloudSessionManager(
                 // 静默容错，待下次调用或同步时自动补报
             } finally {
                 usageSyncInFlight.set(false)
+                if (usageSyncPending.getAndSet(false)) {
+                    syncPendingAiUsageAsync()
+                }
             }
         }
     }

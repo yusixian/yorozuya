@@ -19,12 +19,14 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const daysParam = Number(searchParams.get("usageDays") ?? "30");
     const usageDays = daysParam === 7 || daysParam === 90 ? daysParam : 30;
+    const tzParam = searchParams.get("tzOffsetMin");
+    const tzOffsetMin = tzParam !== null ? Number(tzParam) : undefined;
 
     const [usersList, assignments, usageSummary, aiOverview] = await Promise.all([
       db.select().from(user).orderBy(desc(user.createdAt)),
       db.select().from(userAiAssignments).where(eq(userAiAssignments.active, true)),
       getStorageUsageSummary(),
-      getAdminAiUsageOverview(usageDays),
+      getAdminAiUsageOverview(usageDays, tzOffsetMin),
     ]);
 
     const usageMap = new Map(usageSummary.byUser.map((u) => [u.userId, u]));

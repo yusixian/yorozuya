@@ -2,36 +2,42 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildDateKeys,
+  clampOccurredAt,
   computeHeatmapLevel,
   estimateAiCostMicroUsd,
+  formatDateKey,
   formatUtcDateKey,
 } from "../ai-usage";
 
-test("estimateAiCostMicroUsd calculates known models accurately", () => {
+test("estimateAiCostMicroUsd calculates known models and large token counts safely", () => {
   // gemini-2.5-flash: input $0.30/1M, output $2.50/1M
-  // 100,000 in + 10,000 out => 30,000 + 25,000 = 55,000 microUSD ($0.055)
   assert.equal(estimateAiCostMicroUsd("gemini-2.5-flash", 100_000, 10_000), 55_000);
-  // strips models/ prefix
   assert.equal(estimateAiCostMicroUsd("models/gemini-2.5-flash", 100_000, 10_000), 55_000);
   // gpt-4o-mini: input $0.15/1M, output $0.60/1M
   assert.equal(estimateAiCostMicroUsd("gpt-4o-mini", 1_000_000, 500_000), 450_000);
-  // zero tokens => 0 cost
+  // large token count exceeds 32-bit int max (stored as PostgreSQL bigint)
+  assert.equal(estimateAiCostMicroUsd("claude-opus-4", 10_000_000, 40_000_000), 3_150_000_000);
   assert.equal(estimateAiCostMicroUsd("gemini-2.5-pro", 0, 0), 0);
-  // negative inputs clamped to 0
   assert.equal(estimateAiCostMicroUsd("gpt-4o", -100, -50), 0);
 });
 
-test("buildDateKeys returns consecutive UTC dates ending on today", () => {
-  const fixedNow = new Date("2026-12-06T14:30:00Z");
-  const keys = buildDateKeys(5, fixedNow);
-  assert.deepEqual(keys, [
-    "2026-12-02",
-    "2026-12-03",
-    "2026-12-04",
+test("buildDateKeys and formatDateKey respect timezone offset", () => {
+  const fixedNow = new Date("2026-12-06T16:30:00Z"); // UTC 12/06, JST (UTC+9, offset=-540) 12/07 01:30
+  assert.equal(formatUtcDateKey(fixedNow), "2026-12-06");
+  assert.equal(formatDateKey(fixedNow, -540), "2026-12-07");
+  assert.deepEqual(buildDateKeys(3, fixedNow, -540), [
     "2026-12-05",
     "2026-12-06",
+    "2026-12-07",
   ]);
-  assert.equal(formatUtcDateKey(fixedNow), "2026-12-06");
+});
+
+test("clampOccurredAt rejects far future and ancient timestamps", () => {
+  const now = new Date("2026-12-06T12:00:00Z");
+  const future = clampOccurredAt("2030-01-01T00:00:00Z", now);
+  assert.equal(future.getTime(), now.getTime() + 5 * 60_000);
+  const invalid = clampOccurredAt("not-a-date", now);
+  assert.equal(invalid.getTime(), now.getTime());
 });
 
 test("computeHeatmapLevel maps ratio to 0..4 levels cleanly", () => {

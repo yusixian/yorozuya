@@ -333,8 +333,9 @@ export function AdminConsole({
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
+      const tzOffsetMin = new Date().getTimezoneOffset();
       const [uRes, invRes, aiRes, stRes, relRes, ghRes, bugRes] = await Promise.all([
-        fetch(`/api/admin/users?usageDays=${usageDays}`),
+        fetch(`/api/admin/users?usageDays=${usageDays}&tzOffsetMin=${tzOffsetMin}`),
         fetch("/api/admin/invites"),
         fetch("/api/admin/ai-configs"),
         fetch("/api/admin/storage"),

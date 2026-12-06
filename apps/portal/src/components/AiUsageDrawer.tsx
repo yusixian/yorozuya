@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 
 const USD_TO_JPY_REF = 152;
@@ -120,24 +120,41 @@ export function AiUsageDrawer({
   const [loading, setLoading] = useState(true);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const reqSeqRef = useRef(0);
 
   const loadDetail = useCallback(
     async (dateFilter: string | null) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const seq = ++reqSeqRef.current;
+
       setLoading(true);
       setError(null);
       try {
-        const qs = new URLSearchParams({ days: String(days) });
+        const qs = new URLSearchParams({
+          days: String(days),
+          tzOffsetMin: String(new Date().getTimezoneOffset()),
+        });
         if (dateFilter) qs.set("date", dateFilter);
-        const res = await fetch(`/api/admin/users/${encodeURIComponent(user.id)}/ai-usage?${qs}`);
+        const res = await fetch(`/api/admin/users/${encodeURIComponent(user.id)}/ai-usage?${qs}`, {
+          signal: controller.signal,
+        });
         const json = await res.json();
+        if (seq !== reqSeqRef.current) return;
         if (!res.ok) {
           throw new Error(json?.error || "加载失败");
         }
         setData(json);
       } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        if (seq !== reqSeqRef.current) return;
         setError(err instanceof Error ? err.message : "加载失败");
       } finally {
-        setLoading(false);
+        if (seq === reqSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
     [user.id, days],
@@ -146,6 +163,9 @@ export function AiUsageDrawer({
   useEffect(() => {
     setSelectedDate(null);
     loadDetail(null);
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [loadDetail]);
 
   const handleToggleDate = (date: string) => {

@@ -263,10 +263,11 @@ CREATE TABLE IF NOT EXISTS "ai_usage_events" (
   "latency_ms" integer NOT NULL DEFAULT 0,
   "input_tokens" integer NOT NULL DEFAULT 0,
   "output_tokens" integer NOT NULL DEFAULT 0,
-  "estimated_cost_micro_usd" integer NOT NULL DEFAULT 0,
+  "estimated_cost_micro_usd" bigint NOT NULL DEFAULT 0,
   "occurred_at" timestamp NOT NULL,
   "created_at" timestamp NOT NULL DEFAULT now()
 );
+ALTER TABLE "ai_usage_events" ALTER COLUMN "estimated_cost_micro_usd" TYPE bigint;
 CREATE INDEX IF NOT EXISTS "ai_usage_events_user_occurred_idx" ON "ai_usage_events" ("user_id", "occurred_at");
 CREATE INDEX IF NOT EXISTS "ai_usage_events_profile_idx" ON "ai_usage_events" ("cloud_profile_id");
 CREATE INDEX IF NOT EXISTS "ai_usage_events_occurred_idx" ON "ai_usage_events" ("occurred_at");
