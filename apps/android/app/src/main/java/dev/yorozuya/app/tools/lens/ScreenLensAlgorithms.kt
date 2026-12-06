@@ -335,6 +335,12 @@ object NodeHitResolver {
     }
 }
 
+enum class DragDockTarget {
+    NONE,
+    LEFT,
+    RIGHT,
+}
+
 data class FloatingCardPlacement(
     val x: Int,
     val y: Int,
@@ -351,6 +357,29 @@ data class FloatingCardPlacement(
  *   若选区跨中线则评估上下左右四侧真实剩余空隙，绝不拦腰遮挡原文。
  */
 object FloatingPositionCalculator {
+
+    /**
+     * 判断拖出悬浮球时手指是否进入左右边缘磁吸贴边区（位于底部暂隐区之上）：
+     * - 进入左边缘（pointerX <= edgeThresholdPx）-> LEFT
+     * - 进入右边缘（pointerX >= screenWidthPx - edgeThresholdPx）-> RIGHT
+     */
+    fun resolveDragEdgeDockTarget(
+        pointerX: Float,
+        pointerY: Float,
+        screenWidthPx: Int,
+        screenHeightPx: Int,
+        edgeThresholdPx: Int,
+        stashZoneHeightPx: Int,
+    ): DragDockTarget {
+        if (screenWidthPx <= 0 || screenHeightPx <= 0) return DragDockTarget.NONE
+        if (pointerY > screenHeightPx - stashZoneHeightPx) return DragDockTarget.NONE
+        val threshold = edgeThresholdPx.coerceAtLeast(1)
+        return when {
+            pointerX <= threshold -> DragDockTarget.LEFT
+            pointerX >= screenWidthPx - threshold -> DragDockTarget.RIGHT
+            else -> DragDockTarget.NONE
+        }
+    }
 
     fun placeInPlaceCard(
         targetRect: ScreenRect,

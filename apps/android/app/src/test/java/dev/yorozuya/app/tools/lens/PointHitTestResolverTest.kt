@@ -157,4 +157,47 @@ class PointHitTestResolverTest {
         )
         assertNull(hit)
     }
+
+    @Test
+    fun `resolveDragEdgeDockTarget snaps left and right bezels while yielding to bottom stash zone`() {
+        val leftHit = FloatingPositionCalculator.resolveDragEdgeDockTarget(
+            pointerX = 48f,
+            pointerY = 900f,
+            screenWidthPx = 1080,
+            screenHeightPx = 2400,
+            edgeThresholdPx = 84,
+            stashZoneHeightPx = 354,
+        )
+        assertEquals(DragDockTarget.LEFT, leftHit)
+
+        val rightHit = FloatingPositionCalculator.resolveDragEdgeDockTarget(
+            pointerX = 1020f,
+            pointerY = 900f,
+            screenWidthPx = 1080,
+            screenHeightPx = 2400,
+            edgeThresholdPx = 84,
+            stashZoneHeightPx = 354,
+        )
+        assertEquals(DragDockTarget.RIGHT, rightHit)
+
+        val middleHit = FloatingPositionCalculator.resolveDragEdgeDockTarget(
+            pointerX = 540f,
+            pointerY = 900f,
+            screenWidthPx = 1080,
+            screenHeightPx = 2400,
+            edgeThresholdPx = 84,
+            stashZoneHeightPx = 354,
+        )
+        assertEquals(DragDockTarget.NONE, middleHit)
+
+        val stashOverlap = FloatingPositionCalculator.resolveDragEdgeDockTarget(
+            pointerX = 30f,
+            pointerY = 2200f,
+            screenWidthPx = 1080,
+            screenHeightPx = 2400,
+            edgeThresholdPx = 84,
+            stashZoneHeightPx = 354,
+        )
+        assertEquals(DragDockTarget.NONE, stashOverlap)
+    }
 }
