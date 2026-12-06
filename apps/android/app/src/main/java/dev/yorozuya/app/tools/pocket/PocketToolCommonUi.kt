@@ -5,7 +5,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
-import android.speech.tts.TextToSpeech
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -48,10 +47,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,8 +60,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import dev.yorozuya.app.core.speech.JapaneseTtsPlayer
 import dev.yorozuya.app.ui.components.yorozuyaClickable
-import java.util.Locale
 
 internal fun pocketToolIcon(iconKey: String): ImageVector = when (iconKey.lowercase()) {
     "phrase", "chat" -> Icons.AutoMirrored.Outlined.Chat
@@ -113,34 +110,18 @@ internal fun readCompressedJpegBytes(context: Context, uri: android.net.Uri, max
 @Composable
 internal fun rememberJapaneseTts(): (String, Boolean) -> Unit {
     val context = LocalContext.current
-    var ready by remember { mutableStateOf(false) }
-    val tts = remember(context) {
-        var instance: TextToSpeech? = null
-        instance = TextToSpeech(context.applicationContext) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                instance?.language = Locale.JAPANESE
-                ready = true
-            }
-        }
-        instance
+    val appContext = remember(context) { context.applicationContext }
+    LaunchedEffect(appContext) {
+        JapaneseTtsPlayer.warmUp(appContext)
     }
-    DisposableEffect(tts) {
+    DisposableEffect(appContext) {
         onDispose {
-            runCatching {
-                tts.stop()
-                tts.shutdown()
-            }
+            JapaneseTtsPlayer.stop()
         }
     }
-    return remember(tts, ready) {
+    return remember(appContext) {
         { text, slow ->
-            if (text.isNotBlank()) {
-                runCatching {
-                    tts.language = Locale.JAPANESE
-                    tts.setSpeechRate(if (slow) 0.78f else 1.0f)
-                    tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "pocket_ja_${System.currentTimeMillis()}")
-                }
-            }
+            JapaneseTtsPlayer.speak(appContext, text, slow)
         }
     }
 }

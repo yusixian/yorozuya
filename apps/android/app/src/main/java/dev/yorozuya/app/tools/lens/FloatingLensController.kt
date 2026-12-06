@@ -11,7 +11,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.speech.tts.TextToSpeech
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -30,6 +29,7 @@ import androidx.compose.ui.platform.ComposeView
 import com.google.mlkit.nl.translate.TranslateLanguage
 import dev.yorozuya.app.MainActivity
 import dev.yorozuya.app.YorozuyaApplication
+import dev.yorozuya.app.core.speech.JapaneseTtsPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -88,7 +88,6 @@ object FloatingLensController {
     private var dragOcrJob: Job? = null
     private var frozenCropOcrJob: Job? = null
 
-    private var tts: TextToSpeech? = null
     private var activeFrozenBitmap: Bitmap? = null
     private var activeCroppedBitmap: Bitmap? = null
     private var dragSnapshotBitmap: Bitmap? = null
@@ -1532,8 +1531,7 @@ object FloatingLensController {
         dismissStage()
         removeDockWindow()
         recycleCroppedBitmap()
-        runCatching { tts?.shutdown() }
-        tts = null
+        JapaneseTtsPlayer.stop()
         hostContext = null
         windowManager = null
     }
@@ -1667,17 +1665,7 @@ object FloatingLensController {
 
     private fun speakJapanese(context: Context, text: String) {
         if (text.isBlank()) return
-        val existing = tts
-        if (existing != null) {
-            existing.speak(text, TextToSpeech.QUEUE_FLUSH, null, "lens_word")
-            return
-        }
-        tts = TextToSpeech(context.applicationContext) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                tts?.language = Locale.JAPANESE
-                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "lens_word")
-            }
-        }
+        JapaneseTtsPlayer.speak(context, text, slow = false)
     }
 
     private fun getScreenSizePx(context: Context): Pair<Int, Int> {
