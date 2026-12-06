@@ -9,37 +9,72 @@ import org.junit.Test
 class RecordingKeepAliveTest {
 
     @Test
+    fun `resolveEffectiveDisplay enforces mutual exclusion across all three modes`() {
+        // 自动模式：系统支持实况岛 -> 仅用系统实况，不叠悬浮胶囊
+        assertEquals(
+            EffectiveRecordingDisplay.SYSTEM_LIVE,
+            RecordingKeepAliveHelper.resolveEffectiveDisplay(
+                mode = RecordingBackgroundDisplayMode.AUTO,
+                systemLiveUpdatesSupported = true,
+            ),
+        )
+        // 自动模式：老系统或未开实况 -> 回退悬浮胶囊
+        assertEquals(
+            EffectiveRecordingDisplay.FLOATING_CAPSULE,
+            RecordingKeepAliveHelper.resolveEffectiveDisplay(
+                mode = RecordingBackgroundDisplayMode.AUTO,
+                systemLiveUpdatesSupported = false,
+            ),
+        )
+        // 手动指定系统实况 -> 绝不走悬浮胶囊
+        assertEquals(
+            EffectiveRecordingDisplay.SYSTEM_LIVE,
+            RecordingKeepAliveHelper.resolveEffectiveDisplay(
+                mode = RecordingBackgroundDisplayMode.SYSTEM_LIVE,
+                systemLiveUpdatesSupported = false,
+            ),
+        )
+        // 手动指定悬浮胶囊 -> 即使系统支持实况岛也只走悬浮胶囊（通知降回安静常驻）
+        assertEquals(
+            EffectiveRecordingDisplay.FLOATING_CAPSULE,
+            RecordingKeepAliveHelper.resolveEffectiveDisplay(
+                mode = RecordingBackgroundDisplayMode.FLOATING_CAPSULE,
+                systemLiveUpdatesSupported = true,
+            ),
+        )
+    }
+
+    @Test
     fun `keep alive status counts all four protections accurately`() {
-        val none = RecordingKeepAliveStatus(
-            batteryIgnored = false,
-            autoStartConfirmed = false,
-            notificationsEnabled = false,
+        val autoWithSystemLive = RecordingKeepAliveStatus(
+            batteryIgnored = true,
+            autoStartConfirmed = true,
+            notificationsEnabled = true,
+            liveUpdatesAllowed = true,
+            overlayAvailable = false, // 系统实况就绪时不要求悬浮窗权限
+            displayMode = RecordingBackgroundDisplayMode.AUTO,
+        )
+        assertEquals(EffectiveRecordingDisplay.SYSTEM_LIVE, autoWithSystemLive.effectiveDisplay)
+        assertTrue(autoWithSystemLive.displayReady)
+        assertEquals(4, autoWithSystemLive.readyCount)
+        assertTrue(autoWithSystemLive.allReady)
+
+        val autoFallbackWithoutOverlay = autoWithSystemLive.copy(
             liveUpdatesAllowed = false,
             overlayAvailable = false,
-            floatingIslandEnabled = true,
         )
-        assertEquals(0, none.readyCount)
-        assertEquals(4, none.totalCount)
-        assertFalse(none.allReady)
-        assertFalse(none.islandReady)
+        assertEquals(EffectiveRecordingDisplay.FLOATING_CAPSULE, autoFallbackWithoutOverlay.effectiveDisplay)
+        assertFalse(autoFallbackWithoutOverlay.displayReady)
+        assertEquals(3, autoFallbackWithoutOverlay.readyCount)
+        assertFalse(autoFallbackWithoutOverlay.allReady)
 
-        val partial = none.copy(
-            batteryIgnored = true,
-            notificationsEnabled = true,
+        val floatingCapsuleReady = autoFallbackWithoutOverlay.copy(
             overlayAvailable = true,
-            floatingIslandEnabled = false,
+            displayMode = RecordingBackgroundDisplayMode.FLOATING_CAPSULE,
         )
-        assertEquals(2, partial.readyCount)
-        assertFalse(partial.islandReady)
-        assertFalse(partial.allReady)
-
-        val ready = partial.copy(
-            autoStartConfirmed = true,
-            floatingIslandEnabled = true,
-        )
-        assertEquals(4, ready.readyCount)
-        assertTrue(ready.islandReady)
-        assertTrue(ready.allReady)
+        assertTrue(floatingCapsuleReady.displayReady)
+        assertEquals(4, floatingCapsuleReady.readyCount)
+        assertTrue(floatingCapsuleReady.allReady)
     }
 
     @Test
@@ -47,15 +82,12 @@ class RecordingKeepAliveTest {
         AppForegroundTracker.onActivityStarted()
         assertTrue(AppForegroundTracker.isInForeground.value)
 
-        // 屏幕旋转 / 折叠屏展开不应误判为进入后台
         AppForegroundTracker.onActivityStopped(isChangingConfigurations = true)
         assertTrue(AppForegroundTracker.isInForeground.value)
 
-        // 真正退到后台
         AppForegroundTracker.onActivityStopped(isChangingConfigurations = false)
         assertFalse(AppForegroundTracker.isInForeground.value)
 
-        // 回到前台
         AppForegroundTracker.onActivityStarted()
         assertTrue(AppForegroundTracker.isInForeground.value)
     }

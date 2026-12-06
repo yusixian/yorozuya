@@ -88,13 +88,15 @@ object RecordingFloatingIsland {
             combine(
                 AudioRecordingService.state,
                 AppForegroundTracker.isInForeground,
-                RecordingKeepAliveHelper.floatingIslandEnabled,
-            ) { recState, inForeground, enabled ->
-                Triple(recState, inForeground, enabled)
-            }.collect { (recState, inForeground, enabled) ->
+                RecordingKeepAliveHelper.displayMode,
+            ) { recState, inForeground, mode ->
+                Triple(recState, inForeground, mode)
+            }.collect { (recState, inForeground, _) ->
                 lastRenderedState = recState
                 val active = recState.phase == RecordingPhase.RECORDING || recState.phase == RecordingPhase.PAUSED
-                if (active && !inForeground && enabled) {
+                val shouldShowCapsule = RecordingKeepAliveHelper.resolveEffectiveDisplay(appCtx) ==
+                    EffectiveRecordingDisplay.FLOATING_CAPSULE
+                if (active && !inForeground && shouldShowCapsule) {
                     ensureMounted(appCtx)
                     bindState(recState)
                 } else {
@@ -125,8 +127,9 @@ object RecordingFloatingIsland {
             val recState = AudioRecordingService.state.value
             val active = recState.phase == RecordingPhase.RECORDING || recState.phase == RecordingPhase.PAUSED
             val inForeground = AppForegroundTracker.isInForeground.value
-            val enabled = RecordingKeepAliveHelper.floatingIslandEnabled.value
-            if (active && !inForeground && enabled) {
+            val shouldShowCapsule = RecordingKeepAliveHelper.resolveEffectiveDisplay(appCtx) ==
+                EffectiveRecordingDisplay.FLOATING_CAPSULE
+            if (active && !inForeground && shouldShowCapsule) {
                 ensureMounted(appCtx)
                 bindState(recState)
             } else {

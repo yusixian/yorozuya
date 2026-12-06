@@ -176,6 +176,7 @@ class AudioRecordingService : Service() {
             ACTION_RESUME -> resumeRecording()
             ACTION_MARK -> addMark(intent.getStringExtra(EXTRA_MARK_LABEL))
             ACTION_STOP -> stopRecordingSession()
+            ACTION_REFRESH_NOTIFICATION -> updateNotificationFromState()
         }
         return START_NOT_STICKY
     }
@@ -949,23 +950,36 @@ class AudioRecordingService : Service() {
 
     private fun ensureNotificationChannel() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        // 使用 IMPORTANCE_DEFAULT 并显式关闭声音/震动，满足 Android 16 实况通知（Live Updates）要求且不打扰用户
-        val channel = NotificationChannel(
-            CHANNEL_ID,
+        // 渠道 1：系统实况通知通道（IMPORTANCE_DEFAULT 且静音无震动，满足 Android 16 Live Updates 要求）
+        val liveChannel = NotificationChannel(
+            CHANNEL_ID_LIVE,
             "后台录音实况",
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
-            description = "后台录音状态、计时与快捷控制"
+            description = "后台录音状态、计时与快捷控制（支持系统实况岛）"
             setSound(null, null)
             enableVibration(false)
             setShowBadge(false)
         }
-        manager.createNotificationChannel(channel)
+        // 渠道 2：安静常驻通道（使用万事屋自绘悬浮胶囊时走此低优先级渠道，避免系统弹出第二张实况岛叠窗）
+        val quietChannel = NotificationChannel(
+            CHANNEL_ID_QUIET,
+            "后台录音常驻（安静）",
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = "使用悬浮胶囊时的安静常驻通知，不弹出系统实况横幅"
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(false)
+        }
+        manager.createNotificationChannel(liveChannel)
+        manager.createNotificationChannel(quietChannel)
     }
 
     private fun updateNotificationFromState() {
         val s = _state.value
         if (s.phase != RecordingPhase.RECORDING && s.phase != RecordingPhase.PAUSED) return
+        ensureNotificationChannel()
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(
             NOTIFICATION_ID,
@@ -986,6 +1000,10 @@ class AudioRecordingService : Service() {
         marksCount: Int,
         title: String,
     ): Notification {
+        val promoteSystemLive = RecordingKeepAliveHelper.resolveEffectiveDisplay(this) ==
+            EffectiveRecordingDisplay.SYSTEM_LIVE
+        val channelId = if (promoteSystemLive) CHANNEL_ID_LIVE else CHANNEL_ID_QUIET
+
         val openAppIntent = PendingIntent.getActivity(
             this,
             0,
@@ -1026,13 +1044,8 @@ class AudioRecordingService : Service() {
             if (marksCount > 0) add("重点 $marksCount 处")
             if (isPaused) add(shortClock)
         }
-        val shortCriticalText = if (isPaused) "暂停 $shortClock" else "录 $shortClock"
-        val liveExtras = Bundle().apply {
-            putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true)
-            putCharSequence(EXTRA_SHORT_CRITICAL_TEXT, shortCriticalText)
-        }
 
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle(statusTitle)
             .setContentText(contentParts.joinToString(" · "))
@@ -1043,10 +1056,19 @@ class AudioRecordingService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(openAppIntent)
-            .addExtras(liveExtras)
             .addAction(0, "记重点", markPending)
             .addAction(0, if (isPaused) "继续" else "暂停", togglePending)
             .addAction(0, "结束", stopPending)
+
+        // 仅在启用「系统实况」时附加 Android 16 实况提升标记；使用「悬浮胶囊」时彻底关闭以防双窗叠影
+        if (promoteSystemLive) {
+            val shortCriticalText = if (isPaused) "暂停 $shortClock" else "录 $shortClock"
+            val liveExtras = Bundle().apply {
+                putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true)
+                putCharSequence(EXTRA_SHORT_CRITICAL_TEXT, shortCriticalText)
+            }
+            builder.addExtras(liveExtras)
+        }
 
         if (!isPaused) {
             builder
@@ -1062,7 +1084,8 @@ class AudioRecordingService : Service() {
     private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
     companion object {
-        private const val CHANNEL_ID = "yorozuya_audio_recording_live_v2"
+        private const val CHANNEL_ID_LIVE = "yorozuya_audio_recording_live_v2"
+        private const val CHANNEL_ID_QUIET = "yorozuya_audio_recording_quiet_v1"
         private const val NOTIFICATION_ID = 3001
         private const val WAKE_LOCK_MAX_MS = 6L * 60L * 60L * 1000L
         private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
@@ -1080,6 +1103,7 @@ class AudioRecordingService : Service() {
         const val ACTION_RESUME = "dev.yorozuya.app.audio.RESUME"
         const val ACTION_MARK = "dev.yorozuya.app.audio.MARK"
         const val ACTION_STOP = "dev.yorozuya.app.audio.STOP"
+        const val ACTION_REFRESH_NOTIFICATION = "dev.yorozuya.app.audio.REFRESH_NOTIFICATION"
 
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_PRESET_ID = "extra_preset_id"

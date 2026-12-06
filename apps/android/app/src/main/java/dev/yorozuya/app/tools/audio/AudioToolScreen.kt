@@ -183,9 +183,9 @@ fun AudioToolScreen(
     var promptedKeepAliveThisSession by remember { mutableStateOf(false) }
 
     val keepAliveDismissed by RecordingKeepAliveHelper.promptDismissed.collectAsState()
-    val islandEnabled by RecordingKeepAliveHelper.floatingIslandEnabled.collectAsState()
+    val displayMode by RecordingKeepAliveHelper.displayMode.collectAsState()
     val autoStartDone by RecordingKeepAliveHelper.autoStartConfirmed.collectAsState()
-    var keepAliveStatus by remember(islandEnabled, autoStartDone) {
+    var keepAliveStatus by remember(displayMode, autoStartDone) {
         mutableStateOf(RecordingKeepAliveHelper.inspectStatus(context))
     }
     val lifecycleOwner = LocalLifecycleOwner.current
