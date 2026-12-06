@@ -222,12 +222,14 @@ internal fun DocumentVaultPane(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             // 极简顶操作条
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -265,7 +267,9 @@ internal fun DocumentVaultPane(
             // 上方：三层压叠左右扇形微露可滑卡包
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -287,6 +291,7 @@ internal fun DocumentVaultPane(
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
                             .height(140.dp)
                             .yorozuyaClickable(pressedScale = 0.98f) { showAddDialog = true },
                         shape = RoundedCornerShape(16.dp),
@@ -314,7 +319,12 @@ internal fun DocumentVaultPane(
             }
 
             // 下方：极简档案目录列表
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -415,11 +425,12 @@ private fun StackedFannedCardDeck(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val dragX = remember { Animatable(0f) }
-    val swipeThresholdPx = with(density) { 68.dp.toPx() }
-    val tossDistancePx = with(density) { 260.dp.toPx() }
+    val swipeThresholdPx = with(density) { 58.dp.toPx() }
+    val tossDistancePx = with(density) { 168.dp.toPx() }
 
     val n = cards.size
-    val p = min(1f, abs(dragX.value) / with(density) { 150.dp.toPx() })
+    val p = min(1f, abs(dragX.value) / with(density) { 130.dp.toPx() })
+    val tossFade = (abs(dragX.value) / tossDistancePx).coerceIn(0f, 1f)
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -428,13 +439,16 @@ private fun StackedFannedCardDeck(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(216.dp)
-                .padding(horizontal = 18.dp, vertical = 4.dp)
+                .height(220.dp)
+                .padding(horizontal = 30.dp, vertical = 6.dp)
                 .pointerInput(n, activeIndex) {
                     if (n <= 1) return@pointerInput
                     detectHorizontalDragGestures(
                         onHorizontalDrag = { _, dragAmount ->
-                            scope.launch { dragX.snapTo(dragX.value + dragAmount) }
+                            scope.launch {
+                                val next = (dragX.value + dragAmount).coerceIn(-tossDistancePx, tossDistancePx)
+                                dragX.snapTo(next)
+                            }
                         },
                         onDragCancel = {
                             scope.launch { dragX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
@@ -444,7 +458,7 @@ private fun StackedFannedCardDeck(
                             if (abs(current) > swipeThresholdPx) {
                                 val dir = if (current < 0f) -1f else 1f
                                 scope.launch {
-                                    dragX.animateTo(dir * tossDistancePx, tween(160))
+                                    dragX.animateTo(dir * tossDistancePx, tween(175))
                                     val nextIdx = if (dir < 0f) (activeIndex + 1) % n else (activeIndex - 1 + n) % n
                                     onIndexChange(nextIdx)
                                     dragX.snapTo(0f)
@@ -511,9 +525,14 @@ private fun StackedFannedCardDeck(
                 }
 
                 val curX = if (slot == 0) dragX.value else baseX + (targetX - baseX) * p
-                val curY = if (slot == 0) abs(dragX.value) * 0.06f else baseY + (targetY - baseY) * p
-                val curRot = if (slot == 0) (dragX.value / with(density) { 22.dp.toPx() }) else baseRot + (targetRot - baseRot) * p
-                val curScale = if (slot == 0) 1f else baseScale + (targetScale - baseScale) * p
+                val curY = if (slot == 0) abs(dragX.value) * 0.08f else baseY + (targetY - baseY) * p
+                val curRot = if (slot == 0) (dragX.value / with(density) { 20.dp.toPx() }) else baseRot + (targetRot - baseRot) * p
+                val curScale = if (slot == 0) (1f - tossFade * 0.08f) else baseScale + (targetScale - baseScale) * p
+                val curAlpha = if (slot == 0) {
+                    (1f - tossFade * 1.15f).coerceIn(0f, 1f)
+                } else {
+                    baseAlpha + (1f - baseAlpha) * p * 0.5f
+                }
 
                 VaultPhysicalCardFace(
                     item = card,
@@ -526,7 +545,7 @@ private fun StackedFannedCardDeck(
                             rotationZ = curRot
                             scaleX = curScale
                             scaleY = curScale
-                            alpha = if (slot == 0) 1f else baseAlpha + (1f - baseAlpha) * p * 0.5f
+                            alpha = curAlpha
                         }
                         .then(
                             if (slot == 0) {
