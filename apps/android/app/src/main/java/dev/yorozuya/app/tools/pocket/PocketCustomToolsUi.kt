@@ -887,14 +887,14 @@ internal fun PocketToolAiCreatorDialog(
     )
 
     YorozuyaDialog(
-        title = "AI 一键自制便携小工具",
-        subtitle = "说一句话，自动生成原生表单或离线交互沙箱微应用",
+        title = "AI 自制小工具",
+        subtitle = "一句话生成表单或离线微应用",
         onDismissRequest = { if (!generating) onDismiss() },
         actions = {
             YorozuyaGhostButton("取消", height = 36.dp, enabled = !generating, onClick = onDismiss)
             if (tab == 0) {
                 YorozuyaIvoryButton(
-                    text = if (generating) "生成中..." else "立即生成",
+                    text = if (generating) "生成中..." else "生成",
                     icon = Icons.Outlined.AutoAwesome,
                     height = 36.dp,
                     enabled = !generating && ideaText.isNotBlank(),
@@ -956,7 +956,7 @@ internal fun PocketToolAiCreatorDialog(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             YorozuyaSegmentedBar(
-                options = listOf("AI 一句话生成", "导入 JSON / HTML"),
+                options = listOf("AI 生成", "导入 JSON / HTML"),
                 selectedIndex = tab,
                 onSelect = {
                     tab = it
@@ -968,7 +968,7 @@ internal fun PocketToolAiCreatorDialog(
             if (tab == 0) {
                 if (!hasAiProvider) {
                     Text(
-                        text = "提示：尚未配置 AI 接口，可先去「设置 → 接口与重命名」添加接口，或切到右侧直接粘贴 HTML 源码导入。",
+                        text = "尚未配置 AI 接口，可前往设置添加，或切到右侧导入 HTML。",
                         style = MaterialTheme.typography.labelSmall,
                         color = extColors.warning,
                     )
@@ -980,14 +980,14 @@ internal fun PocketToolAiCreatorDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 YorozuyaLabeledField(
-                    label = "你想做一个什么小工具？",
+                    label = "需求描述",
                     value = ideaText,
                     onValueChange = { ideaText = it },
-                    placeholder = "例如：帮我做一个电车延误给老板请假的日文话术生成器...",
+                    placeholder = "例如：电车延误请假的日文话术生成器",
                     singleLine = false,
                     minHeight = 84.dp,
                 )
-                Text("灵感示例（点一下填入）：", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("示例（点击填入）", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1038,8 +1038,8 @@ internal fun PocketToolIterateDialog(
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     YorozuyaDialog(
-        title = "让 AI 优化「${tool.title}」",
-        subtitle = "描述想改的功能、样式或报错，原地更新并保留你的本地存档",
+        title = "优化「${tool.title}」",
+        subtitle = "原地更新，保留本地存档",
         onDismissRequest = { if (!running) onDismiss() },
         actions = {
             YorozuyaGhostButton("取消", height = 36.dp, enabled = !running, onClick = onDismiss)

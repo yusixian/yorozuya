@@ -22,22 +22,22 @@ enum class LensTranslationMode(val label: String, val shortLabel: String, val su
     LOCAL_FIRST_THEN_AI(
         label = "本地优先 + AI",
         shortLabel = "本地优先",
-        summary = "先用端侧离线包秒出大意（断网可用），再由 AI 轻模型流式润色与注音。",
+        summary = "先本地直译，联网时再用 AI 润色注音。",
     ),
     LOCAL_ONLY(
-        label = "仅本地离线",
+        label = "仅离线",
         shortLabel = "仅离线",
-        summary = "全程在手机本地完成识字与翻译，零联网延迟、不消耗任何 API 额度。",
+        summary = "全程本地识字与翻译，不消耗额度。",
     ),
     AI_STREAM(
-        label = "仅 AI 流式",
+        label = "仅 AI",
         shortLabel = "仅 AI",
-        summary = "跳过离线机翻，直接由所选 BYOK 接口的快速模型流式输出地道译文。",
+        summary = "直接调用所选接口流式翻译。",
     ),
     LOCAL_OCR_ONLY(
-        label = "仅提取原文",
+        label = "仅取字",
         shortLabel = "仅取字",
-        summary = "仅直读或离线 OCR 提取屏幕文字，适合快速复制与查词。",
+        summary = "仅提取屏幕原文，方便复制查词。",
     ),
 }
 
@@ -70,12 +70,12 @@ enum class LensReadingMode(val label: String, val shortLabel: String, val summar
     NORMAL(
         label = "正常模式",
         shortLabel = "正常",
-        summary = "原位极简速读，松手直接显示干净译文，按住可瞬间透视原图。",
+        summary = "原位显示译文，按住透视原图。",
     ),
     LEARNING(
         label = "学习模式",
         shortLabel = "学习",
-        summary = "逐句双语对照（日文原句 + 中文译句）+ 点词即读暖琥珀假名词片与整段朗读。",
+        summary = "逐句双语对照，支持点词注音与朗读。",
     ),
 }
 

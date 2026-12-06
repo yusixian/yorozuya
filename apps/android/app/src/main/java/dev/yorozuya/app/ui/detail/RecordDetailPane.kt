@@ -900,8 +900,8 @@ fun RecordDetailPane(
 
     if (providerPickerOpen && activePreset != null) {
         YorozuyaDialog(
-            title = "选择接口重跑",
-            subtitle = "使用指定 BYOK 接口重新解读当前记录",
+            title = "切换接口重跑",
+            subtitle = "选择接口重新解读",
             onDismissRequest = { providerPickerOpen = false },
             scrollableBody = true,
             actions = {
@@ -934,7 +934,7 @@ fun RecordDetailPane(
     if (presetPickerOpen) {
         YorozuyaDialog(
             title = "换场景预设",
-            subtitle = "切换解读模板并立即重新生成结论",
+            subtitle = "切换模板并重新解读",
             onDismissRequest = { presetPickerOpen = false },
             scrollableBody = true,
             actions = {

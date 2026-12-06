@@ -210,7 +210,7 @@ fun PocketToolsHubScreen(
                     }
                     val isPinnedTop = config.enabledToolIds.take(3).contains(desc.id)
                     YorozuyaGhostButton(
-                        text = if (isPinnedTop) "已置顶首页" else "置顶首页",
+                        text = if (isPinnedTop) "已置顶" else "置顶首页",
                         icon = Icons.Outlined.PushPin,
                         height = 30.dp,
                         textColor = if (isPinnedTop) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -218,7 +218,7 @@ fun PocketToolsHubScreen(
                         onClick = {
                             scope.launch {
                                 configStore.pinToolToTop(desc.id)
-                                Toast.makeText(context, "已将「${desc.shortTitle}」置顶到首页快捷位 #1", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "已置顶「${desc.shortTitle}」", Toast.LENGTH_SHORT).show()
                             }
                         },
                     )
@@ -341,7 +341,7 @@ fun PocketToolsHubScreen(
                         activeToolBody(activeDescriptor)
                     } else {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("请选择左侧便携工具或新建一个 AI 小工具", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("选择左侧工具或新建小工具", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -445,11 +445,11 @@ private fun PocketToolsCatalogPane(
         ) {
             Column {
                 Text(
-                    text = "万事屋工具箱",
+                    text = "工具箱",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 )
                 Text(
-                    text = "离线秒开 · 按需开关 · AI 可自制",
+                    text = "离线工具 · AI 自制",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -506,11 +506,11 @@ private fun PocketToolsCatalogPane(
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
-                        text = "屏幕翻译（悬浮球）",
+                        text = "屏幕翻译",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     )
                     Text(
-                        text = if (screenLensActive) "浮球已开启 · 点此调整本地优先与设置" else "本地优先 · 圈选 / 全屏双语 / 取字",
+                        text = if (screenLensActive) "已开启 · 点此设置" else "悬浮球 · 圈选 / 全屏双语 / 取字",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -522,7 +522,7 @@ private fun PocketToolsCatalogPane(
 
         // + AI 一键自制小工具 CTA
         YorozuyaIvoryButton(
-            text = "AI 一键自制小工具",
+            text = "AI 自制小工具",
             icon = Icons.Outlined.Add,
             height = 38.dp,
             onClick = onOpenCreator,
@@ -682,8 +682,8 @@ fun PocketToolManagerDialog(
     }
 
     YorozuyaDialog(
-        title = "便携小工具与首页快捷位",
-        subtitle = "开启超过 4 项时，首页 2×2 自动置顶前 3 项 +「全部工具」收口",
+        title = "管理小工具",
+        subtitle = "排序前 3 项会置顶到首页快捷位",
         onDismissRequest = onDismiss,
         actions = {
             if (config.dismissedBuiltinCustomIds.isNotEmpty()) {
@@ -710,8 +710,8 @@ fun PocketToolManagerDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("在「记录」首页显示 2×2 快捷位", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-                        Text("关闭后「记录」首页只保留纯净列表", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("首页快捷位", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                        Text("关闭后首页仅显示记录列表", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     YorozuyaSwitch(
                         checked = config.showHomeShelf,
@@ -725,8 +725,8 @@ fun PocketToolManagerDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("在「记录」首页保留「屏幕翻译」条", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-                        Text("关闭后仍可从「工具」Tab 或下拉磁贴启动", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("首页显示屏幕翻译", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                        Text("关闭后可在「工具」或磁贴启动", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     YorozuyaSwitch(
                         checked = config.showScreenLensOnHome,
@@ -735,7 +735,7 @@ fun PocketToolManagerDialog(
                 }
             }
 
-            YorozuyaSectionLabel("工具开关与首页置顶顺序（前 3 项自动上首页）")
+            YorozuyaSectionLabel("工具开关与排序")
             YorozuyaCard(padding = 8.dp) {
                 ordered.forEachIndexed { idx, desc ->
                     if (idx > 0) HorizontalDivider(color = extColors.hairline)
