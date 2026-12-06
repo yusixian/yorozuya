@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "title": "屏幕翻译悬浮窗 — 自由拖拽调整大小（交互原型 & 方案对比）",
+  "activePage": "resize-design",
+  "pages": [
+    {
+      "id": "resize-design",
+      "name": "译文悬浮窗缩放 · 交互原型与形态选择"
+    }
+  ],
+  "boards": {
+    "lens-resize-proto": {
+      "file": "pages/resize-design/lens-resize-proto.html",
+      "page": "resize-design",
+      "x": 0,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "可交互原型（点 PLAY 亲手拖右下角 / 边缘调大小 · 拖顶栏移位 · 切学习双语）",
+      "interactive": true
+    },
+    "lens-state-wide": {
+      "file": "pages/resize-design/lens-state-wide.html",
+      "page": "resize-design",
+      "x": 760,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "拉宽拉高态 · 折叠屏 616×430dp 钉住双语精读效果"
+    },
+    "lens-opt-a-free": {
+      "file": "pages/resize-design/lens-opt-a-free.html",
+      "page": "resize-design",
+      "x": 0,
+      "y": 1240,
+      "w": 680,
+      "h": 960,
+      "title": "方案 A（推荐）· 右下角弧形角标 + 隐形三边自由拉（外观最极简）"
+    },
+    "lens-opt-b-presets": {
+      "file": "pages/resize-design/lens-opt-b-presets.html",
+      "page": "resize-design",
+      "x": 760,
+      "y": 1240,
+      "w": 680,
+      "h": 960,
+      "title": "方案 B · 右下角缩放把手 + 顶栏「小 / 中 / 宽」一键三档尺寸"
+    }
+  },
+  "groups": {
+    "lens-proto-g": {
+      "title": "可交互原型（点 PLAY 拖右下角、右边、底边试试手感，双击角标自动回弹适配）",
+      "boards": [
+        "lens-resize-proto",
+        "lens-state-wide"
+      ]
+    },
+    "lens-choose": {
+      "title": "悬浮窗缩放把手形态选择（2 选 1）",
+      "boards": [
+        "lens-opt-a-free",
+        "lens-opt-b-presets"
+      ],
+      "choose": true,
+      "recommend": "lens-opt-a-free"
+    }
+  },
+  "notes": {
+    "lens-title": {
+      "page": "resize-design",
+      "kind": "title",
+      "x": 0,
+      "y": -320,
+      "size": 64,
+      "text": "屏幕翻译悬浮窗 — 自由调宽拉高 & 彻底解耦「选区重框」"
+    },
+    "lens-proto-sticky": {
+      "page": "resize-design",
+      "kind": "sticky",
+      "x": 1540,
+      "y": 0,
+      "w": 390,
+      "color": "#cce8df",
+      "text": "为什么以前拉不动，这次怎么根治：\n1. 以前外面的琥珀 L 角其实是「重框选区」用的，译文浮卡本体被写死了 placement.width 和 maxHeight，钉住与未钉住都不能调大小。\n2. 彻底解耦手势：译卡自身的边缘与右下角永远只调「悬浮窗大小」，绝不误触重新截屏；想微调 OCR 选区只在「旁侧模式」的外部虚线框或点「重框」进行。\n3. 实时自适应排版：宽度支持 248dp–(屏宽-24dp)、高度支持 164dp–屏高 72%，未钉住和已钉住（WindowManager 实时 updateViewLayout）都能丝滑缩放。\n4. 拖拽反馈与记忆：拖动时边框暖琥珀亮起 + 顶角浮出实时「420 × 268 dp」尺寸徽标，松手记忆用户尺寸，双击角标/底条一键回弹「自动适配」。"
+    },
+    "lens-choose-sticky": {
+      "page": "resize-design",
+      "kind": "sticky",
+      "x": 1540,
+      "y": 1240,
+      "w": 390,
+      "color": "#f6e5d0",
+      "text": "两种缩放交互对比：\n• 方案 A（推荐 · 极简角标 + 隐形三边）：卡片内零新增按钮，仅右下角一个精致内嵌缩放角标（28dp 大热区）+ 底边 32×3dp 极细拖条 + 左右边 14dp 隐形拉边；外观最干净，拖哪里都能自然调大小。\n• 方案 B（角标 + 顶栏三档尺寸）：除了右下角自由拖，顶栏再多一个「S / M / L」循环一键切换芯片，单手拇指点一下就能在「窄条气泡 → 标准 → 折叠屏宽读」之间瞬切；适合单手高频切大小，但顶栏会稍紧凑一点。"
+    }
+  },
+  "focus": {
+    "target": "lens-proto-g",
+    "at": "2026-12-06T10:12:00Z"
+  }
+}

@@ -549,16 +549,25 @@ fun VisionToolScreen(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         if (maxWidth >= 540.dp) {
-            // 1:1 对齐 fold-v2-camera：左 54% 沉浸文档舞台 + 右 46% 确认操作面板
-            Row(modifier = Modifier.fillMaxSize()) {
-                Column(
-                    modifier = Modifier
-                        .weight(0.54f)
-                        .fillMaxHeight()
-                        .background(if (extColors.isDark) Color(0xFF110F0D) else Color(0xFFF0EAE0))
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+            // 宽屏可拖拽调宽 & 磁吸收起双栏：左沉浸文档舞台 + 右确认操作面板
+            val defaultVisionLeft = (maxWidth * 0.54f).coerceIn(260.dp, 420.dp)
+            dev.yorozuya.app.ui.components.YorozuyaResizableSplitPane(
+                paneKey = "vision",
+                defaultWidthDp = defaultVisionLeft,
+                minWidthDp = 220.dp,
+                maxWidthDp = 480.dp,
+                maxWidthFraction = 0.64f,
+                collapseThresholdDp = 152.dp,
+                collapsedWidthDp = 0.dp,
+                collapseLabel = "松手收起预览区",
+                leftContent = { _ ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(if (extColors.isDark) Color(0xFF110F0D) else Color(0xFFF0EAE0))
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -672,29 +681,35 @@ fun VisionToolScreen(
                     }
 
                     filmstrip()
-                }
-
-                VerticalDivider(color = extColors.hairline)
-
-                Column(
-                    modifier = Modifier
-                        .weight(0.46f)
-                        .fillMaxHeight()
-                        .background(extColors.detailCanvas)
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
+                    }
+                },
+                rightContent = { isCollapsed, onExpand ->
                     Column(
                         modifier = Modifier
-                            .weight(1f)
-                            .verticalScroll(rememberScrollState()),
+                            .fillMaxSize()
+                            .background(extColors.detailCanvas)
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        rightConfigBody()
-                        Spacer(Modifier.height(14.dp))
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            if (isCollapsed) {
+                                dev.yorozuya.app.ui.components.YorozuyaExpandPaneChip(
+                                    label = "图片预览",
+                                    onClick = onExpand,
+                                    modifier = Modifier.padding(bottom = 10.dp),
+                                )
+                            }
+                            rightConfigBody()
+                            Spacer(Modifier.height(14.dp))
+                        }
+                        ctaStack()
                     }
-                    ctaStack()
-                }
-            }
+                },
+            )
         } else {
             // 手机 / 外屏单栏
             Column(

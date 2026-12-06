@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="anjian-icons" content="1" />
+<title>方案 B · 右下角缩放把手 + 顶栏「小 / 中 / 宽」三档尺寸</title>
+<style>
+  :root {
+    --chat-bg: #101216; --chat-bar: #171A20; --chat-bubble: #1D2129; --chat-text: #ECEEF2; --chat-muted: #8E97A8;
+    --lens-bg: rgba(24, 21, 18, 0.94); --lens-surface: rgba(244, 239, 230, 0.08);
+    --lens-hairline: rgba(244, 239, 230, 0.10); --lens-text: #F4EFE6; --lens-muted: #A69D91;
+    --lens-amber: #D9A773; --lens-amber-soft: rgba(217, 167, 115, 0.14); --lens-amber-border: rgba(217, 167, 115, 0.44);
+    --lens-ivory: #EFE9DE; --lens-ivory-fg: #161412;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: var(--chat-bg); color: var(--chat-text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", "Noto Sans CJK SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .host-app { width: 100%; height: 100%; display: flex; flex-direction: column; position: relative; background: var(--chat-bg); }
+  .sysbar { height: 32px; padding: 0 18px; background: var(--chat-bar); display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: #A8B0BE; }
+  .chat-top { height: 54px; padding: 0 16px; background: var(--chat-bar); border-bottom: 1px solid rgba(255,255,255,0.06); display: flex; align-items: center; gap: 12px; }
+  .chat-av { width: 34px; height: 34px; border-radius: 50%; background: #364B63; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; }
+  .chat-name { font-size: 15px; font-weight: 700; }
+  .chat-sub { font-size: 11px; color: var(--chat-muted); }
+  .chat-stream { flex: 1; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; opacity: 0.65; }
+  .msg { display: flex; gap: 10px; max-width: 86%; }
+  .m-av { width: 32px; height: 32px; border-radius: 50%; background: #272D38; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex-shrink: 0; }
+  .m-bubble { background: var(--chat-bubble); border-radius: 14px; padding: 11px 14px; font-size: 13.5px; line-height: 1.55; }
+  .m-sender { font-size: 11.5px; font-weight: 700; color: #9BB8DE; margin-bottom: 4px; }
+  .chat-input { height: 54px; padding: 0 16px; background: var(--chat-bar); border-top: 1px solid rgba(255,255,255,0.06); display: flex; align-items: center; justify-content: space-between; color: var(--chat-muted); font-size: 13px; }
+
+  .lens-card {
+    position: absolute; left: 104px; top: 320px; width: 440px; height: 266px;
+    background: var(--lens-bg); border: 1.3px solid var(--lens-amber-border);
+    border-radius: 16px; box-shadow: 0 18px 46px rgba(0,0,0,0.58);
+    display: flex; flex-direction: column; color: var(--lens-text);
+  }
+  .lc-inner { flex: 1; padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .lc-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .lc-meta { font-size: 11px; font-weight: 600; color: var(--lens-amber); white-space: nowrap; }
+  .lc-tools { display: flex; align-items: center; gap: 5px; }
+  .seg-size {
+    display: inline-flex; padding: 2px; border-radius: 999px;
+    background: rgba(244,239,230,0.07); border: 1px solid var(--lens-amber-border);
+  }
+  .ss-i {
+    height: 18px; padding: 0 7px; border-radius: 999px;
+    font-size: 10px; font-weight: 700; color: var(--lens-muted);
+    display: inline-flex; align-items: center;
+  }
+  .ss-i.on { background: var(--lens-amber); color: #161412; }
+  .chip { height: 22px; padding: 0 8px; border-radius: 999px; background: var(--lens-surface); border: 1px solid var(--lens-hairline); font-size: 10.5px; font-weight: 600; color: var(--lens-muted); display: inline-flex; align-items: center; }
+  .close-btn { width: 22px; height: 22px; border-radius: 50%; background: var(--lens-surface); color: var(--lens-muted); display: flex; align-items: center; justify-content: center; }
+  .zh-main { flex: 1; font-size: 14.5px; line-height: 1.56; font-weight: 500; }
+  .micro-row { display: flex; gap: 6px; }
+  .m-pill { height: 24px; padding: 0 9px; border-radius: 999px; background: var(--lens-surface); font-size: 10.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+  .m-pill.peek { border: 1px solid rgba(217,167,115,0.38); }
+  .ic { color: var(--lens-amber); display: flex; }
+  .act-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding-right: 12px; }
+  .act-btn { height: 32px; border-radius: 10px; background: var(--lens-surface); border: 1px solid var(--lens-hairline); font-size: 11.5px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 4px; }
+  .act-btn.primary { background: var(--lens-ivory); color: var(--lens-ivory-fg); font-weight: 700; }
+
+  .corner-svg { position: absolute; right: 7px; bottom: 7px; width: 13px; height: 13px; stroke: var(--lens-amber); }
+
+  .ann {
+    position: absolute; padding: 5px 10px; border-radius: 999px;
+    background: #1C1916; border: 1px solid var(--lens-amber-border);
+    color: var(--lens-amber); font-size: 11px; font-weight: 600; white-space: nowrap;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+  }
+
+  .summary-box {
+    position: absolute; left: 28px; right: 28px; bottom: 72px;
+    padding: 12px 15px; border-radius: 12px;
+    background: rgba(24, 21, 18, 0.94); border: 1px solid rgba(244,239,230,0.12);
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .sb-t { font-size: 12.5px; font-weight: 700; color: var(--lens-text); }
+  .sb-s { font-size: 11.5px; color: var(--lens-muted); line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="host-app">
+  <div class="sysbar"><span class="mono">18:07</span><span class="mono">5G · 23%</span></div>
+  <div class="chat-top">
+    <div class="chat-av">东</div>
+    <div><div class="chat-name">东京租房与生活互助群</div><div class="chat-sub">68 位成员 · 6 人在线</div></div>
+  </div>
+  <div class="chat-stream">
+    <div class="msg"><div class="m-av">千</div><div class="m-bubble"><div class="m-sender">小千</div>刚收到管理公司发来的更新通知，整封都是敬语长图，用悬浮球截了一段看看有没有涨房租。</div></div>
+    <div class="msg"><div class="m-av">管</div><div class="m-bubble"><div class="m-sender">管理会社・お知らせ</div>平素は格別のご高配を賜り厚く御礼申し上げます。現在ご入居いただいております物件につきまして、次回更新時の賃料変更はございません。</div></div>
+  </div>
+
+  <div class="lens-card">
+    <div class="lc-inner">
+      <div class="lc-head">
+        <span class="lc-meta">原位贴译 · 在线</span>
+        <div class="lc-tools">
+          <div class="seg-size">
+            <span class="ss-i">小</span>
+            <span class="ss-i on">中</span>
+            <span class="ss-i">宽</span>
+          </div>
+          <span class="chip">正常</span>
+          <span class="chip">⇄旁侧</span>
+          <span class="close-btn"><anjian-icon name="x" size="12"></anjian-icon></span>
+        </div>
+      </div>
+      <div class="zh-main">
+        感谢您一直以来对本公司的支持与厚爱。关于您目前居住的房源，下次续约时<strong>房租维持不变</strong>。续约手续费为 1 个月新房租，请于本月底前办理。
+      </div>
+      <div class="micro-row">
+        <span class="m-pill peek"><span class="ic"><anjian-icon name="eye" size="12"></anjian-icon></span>按住透视</span>
+        <span class="m-pill"><span class="ic"><anjian-icon name="volume-2" size="12"></anjian-icon></span>朗读</span>
+        <span class="m-pill">看原文</span>
+        <span class="m-pill"><span class="ic"><anjian-icon name="download" size="12"></anjian-icon></span>存图</span>
+      </div>
+      <div class="act-row">
+        <span class="act-btn"><anjian-icon name="copy" size="13"></anjian-icon>复制</span>
+        <span class="act-btn"><anjian-icon name="type" size="13"></anjian-icon>取字</span>
+        <span class="act-btn"><anjian-icon name="pin" size="13"></anjian-icon>钉住</span>
+        <span class="act-btn primary"><anjian-icon name="sparkles" size="13"></anjian-icon>精读</span>
+      </div>
+    </div>
+
+    <svg class="corner-svg" viewBox="0 0 14 14" fill="none" stroke-width="1.9" stroke-linecap="round">
+      <path d="M12.5 5.5 L5.5 12.5" /><path d="M12.5 10.2 L10.2 12.5" />
+    </svg>
+  </div>
+
+  <div class="ann" style="left: 280px; top: 278px;">↓ 顶栏三档一键切（288 / 416 / 624dp）</div>
+  <div class="ann" style="left: 446px; top: 602px;">↖ 仍保留右下角自由微调</div>
+
+  <div class="summary-box">
+    <div class="sb-t">方案 B · 右下角缩放把手 + 顶栏「小 / 中 / 宽」三档快捷切</div>
+    <div class="sb-s">单手刷手机/折叠屏时点一下就能瞬切紧凑气泡或宽屏双语，不用精细拖拽；代价是顶栏控件略多，窄宽时标题空间更紧。</div>
+  </div>
+
+  <div class="chat-input"><span>输入消息...</span><span class="mono" style="font-size:11px;">18:07</span></div>
+</div>
+</body>
+</html>

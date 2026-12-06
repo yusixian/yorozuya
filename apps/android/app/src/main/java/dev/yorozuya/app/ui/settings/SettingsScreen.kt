@@ -39,6 +39,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.MenuOpen
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -1869,25 +1871,42 @@ fun SettingsScreen(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         if (maxWidth >= 540.dp) {
-            Row(modifier = Modifier.fillMaxSize()) {
-                SettingsWideSidebar(
-                    selectedCategoryProvider = { selectedCategoryState.value },
-                    categoryBadge = ::categoryBadge,
-                    onSelect = { selectedCategoryState.value = it },
-                )
-
-                VerticalDivider(color = extColors.hairline)
-
-                YorozuyaKeepAliveTabHost(
-                    activeTabProvider = { selectedCategoryState.value },
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .background(extColors.detailCanvas),
-                ) { category ->
-                    detailListContent(category, Modifier.fillMaxSize())
-                }
-            }
+            dev.yorozuya.app.ui.components.YorozuyaResizableSplitPane(
+                paneKey = "settings",
+                defaultWidthDp = 216.dp,
+                minWidthDp = 176.dp,
+                maxWidthDp = 300.dp,
+                maxWidthFraction = 0.44f,
+                collapseThresholdDp = 128.dp,
+                collapsedWidthDp = 56.dp,
+                collapseLabel = "松手切为图标 Rail",
+                railContent = { onExpand ->
+                    SettingsIconRail(
+                        selectedCategoryProvider = { selectedCategoryState.value },
+                        categoryBadge = ::categoryBadge,
+                        onSelect = { selectedCategoryState.value = it },
+                        onExpand = onExpand,
+                    )
+                },
+                leftContent = { onCollapse ->
+                    SettingsWideSidebar(
+                        selectedCategoryProvider = { selectedCategoryState.value },
+                        categoryBadge = ::categoryBadge,
+                        onSelect = { selectedCategoryState.value = it },
+                        onCollapseToRail = onCollapse,
+                    )
+                },
+                rightContent = { _, _ ->
+                    YorozuyaKeepAliveTabHost(
+                        activeTabProvider = { selectedCategoryState.value },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(extColors.detailCanvas),
+                    ) { category ->
+                        detailListContent(category, Modifier.fillMaxSize())
+                    }
+                },
+            )
         } else {
             Column(
                 modifier = Modifier
@@ -2630,28 +2649,43 @@ private fun SettingsWideSidebar(
     selectedCategoryProvider: () -> SettingsCategory,
     categoryBadge: (SettingsCategory) -> String?,
     onSelect: (SettingsCategory) -> Unit,
+    onCollapseToRail: (() -> Unit)? = null,
 ) {
     val selectedCategory = selectedCategoryProvider()
     val extColors = LocalYorozuyaColors.current
     val haptic = LocalHapticFeedback.current
     Column(
         modifier = Modifier
-            .width(216.dp)
-            .fillMaxHeight()
+            .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .padding(horizontal = 12.dp, vertical = 16.dp)
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Text(
-            text = "设置",
-            style = MaterialTheme.typography.titleLarge.copy(
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-            ),
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(start = 10.dp, bottom = 10.dp),
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "设置",
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            if (onCollapseToRail != null) {
+                dev.yorozuya.app.ui.components.YorozuyaGhostIconButton(
+                    icon = Icons.AutoMirrored.Outlined.MenuOpen,
+                    contentDescription = "收起为图标 Rail",
+                    onClick = onCollapseToRail,
+                    size = 30.dp,
+                )
+            }
+        }
 
         SettingsCategory.entries.forEach { cat ->
             val active = selectedCategory == cat
@@ -2756,6 +2790,106 @@ private fun SettingsWideSidebar(
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
             )
+        }
+    }
+}
+
+@Composable
+private fun SettingsIconRail(
+    selectedCategoryProvider: () -> SettingsCategory,
+    categoryBadge: (SettingsCategory) -> String?,
+    onSelect: (SettingsCategory) -> Unit,
+    onExpand: () -> Unit,
+) {
+    val selectedCategory = selectedCategoryProvider()
+    val extColors = LocalYorozuyaColors.current
+    val haptic = LocalHapticFeedback.current
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(extColors.brandWarm.copy(alpha = 0.14f))
+                .border(1.dp, extColors.brandWarm.copy(alpha = 0.36f), RoundedCornerShape(10.dp))
+                .yorozuyaClickable(pressedScale = 0.94f, haptic = true, onClick = onExpand),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = "展开设置侧栏",
+                tint = extColors.brandWarm,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+
+        HorizontalDivider(
+            modifier = Modifier
+                .width(24.dp)
+                .padding(vertical = 3.dp),
+            color = extColors.hairline,
+        )
+
+        SettingsCategory.entries.forEach { cat ->
+            val active = selectedCategory == cat
+            val hasBadge = categoryBadge(cat) != null
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (active) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .width(3.dp)
+                            .height(20.dp)
+                            .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
+                            .background(extColors.brandWarm),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) extColors.brandWarm.copy(alpha = 0.14f) else Color.Transparent)
+                        .border(
+                            1.dp,
+                            if (active) extColors.brandWarm.copy(alpha = 0.36f) else Color.Transparent,
+                            RoundedCornerShape(10.dp),
+                        )
+                        .yorozuyaClickable(pressedScale = 0.94f, haptic = true) {
+                            if (!active) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(cat)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = cat.icon,
+                        contentDescription = cat.label,
+                        tint = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    if (hasBadge) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 6.dp, end = 6.dp)
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(extColors.brandWarm),
+                        )
+                    }
+                }
+            }
         }
     }
 }
