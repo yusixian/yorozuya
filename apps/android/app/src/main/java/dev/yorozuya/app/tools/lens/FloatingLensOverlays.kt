@@ -47,9 +47,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Cast
@@ -60,6 +60,7 @@ import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.School
@@ -757,6 +758,7 @@ internal fun FloatingResultCardOverlay(
     }
     var editingSource by remember(state.sourceText) { mutableStateOf(false) }
     var editedSourceDraft by remember(state.sourceText) { mutableStateOf(state.sourceText) }
+    var showMoreMenu by remember(state.sourceText) { mutableStateOf(false) }
     var peekingOriginal by remember { mutableStateOf(false) }
     var resizingAnchor by remember { mutableStateOf(false) }
     var liveAnchorRect by remember(state.targetRect) { mutableStateOf(state.targetRect) }
@@ -764,6 +766,7 @@ internal fun FloatingResultCardOverlay(
 
     DisposableEffect(Unit) {
         onDispose {
+            showMoreMenu = false
             peekingOriginal = false
             resizingAnchor = false
             resizingCard = false
@@ -797,7 +800,7 @@ internal fun FloatingResultCardOverlay(
         val minCardHeightPx = with(density) { 168.dp.toPx() }
         val maxCardHeightPx = ((if (state.pinned) screenHPx else maxHPx) * 0.76f).coerceAtLeast(minCardHeightPx)
         val cardWidthPx = liveCardWidthPx.coerceIn(minCardWidthPx, maxCardWidthPx)
-        val compactActions = with(density) { cardWidthPx.toDp() } < 278.dp
+        val compactActions = with(density) { cardWidthPx.toDp() } < 220.dp
 
         var cardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
         var cornerHandleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -935,37 +938,48 @@ internal fun FloatingResultCardOverlay(
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            // 正常 / 学习模式一键互切（统一 30dp 高度与圆角，拇指好点）
+                            // B1 顶栏：朗读圆钮 + 正常/学习轻胶囊 + 更多「⋯」圆钮 + 关闭「×」圆钮（统一 30dp 等高）
+                            if (state.sourceText.isNotBlank()) {
+                                val isSpeakingSource = ttsState.isSpeaking && ttsState.activeText == state.sourceText.trim()
+                                HeaderCircleIconButton(
+                                    icon = if (isSpeakingSource) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp,
+                                    contentDescription = if (isSpeakingSource) "停止朗读" else "朗读原文",
+                                    active = isSpeakingSource,
+                                    onClick = {
+                                        showMoreMenu = false
+                                        if (ttsState.isSpeaking && isSpeakingSource) {
+                                            JapaneseTtsPlayer.stop()
+                                        } else {
+                                            onSpeakText(state.sourceText)
+                                        }
+                                    },
+                                )
+                            }
                             HeaderMiniChip(
                                 label = if (state.readingMode == LensReadingMode.LEARNING) "学习" else "正常",
                                 active = state.readingMode == LensReadingMode.LEARNING,
-                                onClick = onToggleReadingMode,
+                                onClick = {
+                                    showMoreMenu = false
+                                    onToggleReadingMode()
+                                },
                             )
-                            // 原位 / 旁侧一键互切
-                            if (state.targetRect != null && !state.pinned) {
-                                HeaderMiniChip(
-                                    label = if (state.resultStyle == LensResultStyle.IN_PLACE) "旁侧" else "原位",
-                                    active = false,
-                                    onClick = onToggleResultStyle,
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(Color(0x1AF4EFE6))
-                                    .clickable(onClick = onDismiss),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Close,
-                                    contentDescription = "关闭",
-                                    tint = LensTextSecondary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
+                            HeaderCircleIconButton(
+                                icon = Icons.Outlined.MoreHoriz,
+                                contentDescription = "更多操作",
+                                active = showMoreMenu,
+                                onClick = { showMoreMenu = !showMoreMenu },
+                            )
+                            HeaderCircleIconButton(
+                                icon = Icons.Outlined.Close,
+                                contentDescription = "关闭",
+                                active = false,
+                                onClick = {
+                                    showMoreMenu = false
+                                    onDismiss()
+                                },
+                            )
                         }
                     }
 
@@ -1267,159 +1281,151 @@ internal fun FloatingResultCardOverlay(
                                 }
                             }
                         }
+                        if (!state.loading && state.translatedText.isNotBlank() && !editingSource) {
+                            Text(
+                                text = "长按正文透视原图",
+                                color = LensTextSecondary.copy(alpha = 0.52f),
+                                fontSize = 10.5.sp,
+                            )
+                        }
                     }
 
-                    // 底部两行等宽对齐动作区（上行 36dp 辅助工具，下行 38dp 核心动作，统一 10dp 圆角与 4 列网格对齐）
-                    Column(
+                    // B1 极简单底栏：纯 3 键等宽黄金比例（复制 / 钉住 / 精读或收藏），其余低频操作收进顶栏右上「⋯」
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            // 按住透视原图（等宽占位 + 暖琥珀轻描边提示长按）
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (peekingOriginal) LensAmber.copy(alpha = 0.28f) else Color(0x14F4EFE6))
-                                    .border(
-                                        1.dp,
-                                        if (peekingOriginal) LensAmber else LensAmber.copy(alpha = 0.36f),
-                                        RoundedCornerShape(10.dp),
-                                    )
-                                    .pointerInput(Unit) {
-                                        awaitEachGesture {
-                                            awaitFirstDown(requireUnconsumed = false)
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            try {
-                                                peekingOriginal = true
-                                                waitForUpOrCancellation()
-                                            } finally {
-                                                peekingOriginal = false
-                                            }
-                                        }
-                                    }
-                                    .padding(horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Visibility,
-                                    contentDescription = "按住透视原图",
-                                    tint = LensAmber,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                if (!compactActions) {
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = "透视",
-                                        color = LensIvory,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
+                        CardActionPill(
+                            label = "复制",
+                            icon = Icons.Outlined.ContentCopy,
+                            iconOnly = compactActions,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                showMoreMenu = false
+                                onCopy()
+                            },
+                        )
+                        CardActionPill(
+                            label = if (state.pinned) "取消钉" else "钉住",
+                            icon = Icons.Outlined.PushPin,
+                            highlighted = state.pinned,
+                            iconOnly = compactActions,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                showMoreMenu = false
+                                onTogglePin()
+                            },
+                        )
+                        if (state.canDeepReadImage) {
+                            CardActionPill(
+                                label = "精读",
+                                icon = Icons.Outlined.AutoAwesome,
+                                primary = true,
+                                iconOnly = compactActions,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    showMoreMenu = false
+                                    onDeepRead()
+                                },
+                            )
+                        } else {
+                            CardActionPill(
+                                label = if (state.savedSuccess) "已存" else "收藏",
+                                icon = Icons.Outlined.BookmarkBorder,
+                                primary = !state.savedSuccess,
+                                iconOnly = compactActions,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    showMoreMenu = false
+                                    onSaveRecord()
+                                },
+                            )
+                        }
+                    }
+                }
 
-                            if (state.sourceText.isNotBlank()) {
-                                val isSpeakingSource = ttsState.isSpeaking && ttsState.activeText == state.sourceText.trim()
-                                CardSecondaryToolButton(
-                                    label = if (isSpeakingSource) "停止" else "朗读",
-                                    icon = if (isSpeakingSource) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp,
-                                    active = isSpeakingSource,
-                                    iconOnly = compactActions,
-                                    modifier = Modifier.weight(1f),
+                // B1 顶栏「⋯」卡片内下拉浮泡菜单（不依赖 PopupWindow，兼容无障碍/悬浮窗双宿主与钉住态）
+                if (showMoreMenu) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { showMoreMenu = false },
+                            ),
+                    )
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 46.dp, end = 14.dp)
+                            .widthIn(min = 152.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xF7211D19),
+                        border = BorderStroke(1.dp, LensAmber.copy(alpha = 0.36f)),
+                        shadowElevation = 10.dp,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            if (state.sourceText.isNotBlank() && state.readingMode == LensReadingMode.NORMAL) {
+                                CardMoreMenuItem(
+                                    label = if (showOriginalInNormal) "收起原文" else "展开原文",
+                                    icon = Icons.AutoMirrored.Outlined.Article,
                                     onClick = {
-                                        if (ttsState.isSpeaking && isSpeakingSource) {
-                                            JapaneseTtsPlayer.stop()
-                                        } else {
-                                            onSpeakText(state.sourceText)
-                                        }
+                                        showOriginalInNormal = !showOriginalInNormal
+                                        showMoreMenu = false
                                     },
                                 )
-
-                                if (state.readingMode == LensReadingMode.NORMAL) {
-                                    CardSecondaryToolButton(
-                                        label = if (showOriginalInNormal) "隐原文" else "原文",
-                                        icon = Icons.Outlined.Article,
-                                        active = showOriginalInNormal,
-                                        iconOnly = compactActions,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { showOriginalInNormal = !showOriginalInNormal },
-                                    )
-                                }
                             }
-
-                            if (state.canDeepReadImage) {
-                                CardSecondaryToolButton(
-                                    label = "存图",
-                                    icon = Icons.Outlined.Download,
-                                    active = false,
-                                    iconOnly = compactActions,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = onSaveCropImage,
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            CardActionPill(
-                                label = "复制",
-                                icon = Icons.Outlined.ContentCopy,
-                                iconOnly = compactActions,
-                                modifier = Modifier.weight(1f),
-                                onClick = onCopy,
-                            )
-                            CardActionPill(
-                                label = "取字",
+                            CardMoreMenuItem(
+                                label = "屏幕取字",
                                 icon = Icons.Outlined.TextFields,
-                                iconOnly = compactActions,
-                                modifier = Modifier.weight(1f),
-                                onClick = onWordPick,
-                            )
-                            CardActionPill(
-                                label = if (state.pinned) "取消钉" else "钉住",
-                                icon = Icons.Outlined.PushPin,
-                                highlighted = state.pinned,
-                                iconOnly = compactActions,
-                                modifier = Modifier.weight(1f),
-                                onClick = onTogglePin,
+                                onClick = {
+                                    showMoreMenu = false
+                                    onWordPick()
+                                },
                             )
                             if (state.canDeepReadImage) {
-                                CardActionPill(
-                                    label = "精读",
-                                    icon = Icons.Outlined.AutoAwesome,
-                                    primary = true,
-                                    iconOnly = compactActions,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = onDeepRead,
+                                CardMoreMenuItem(
+                                    label = "保存选区截图",
+                                    icon = Icons.Outlined.Download,
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onSaveCropImage()
+                                    },
                                 )
-                            } else {
-                                CardActionPill(
-                                    label = if (state.savedSuccess) "已存" else "收藏",
+                            }
+                            if (state.targetRect != null && !state.pinned) {
+                                CardMoreMenuItem(
+                                    label = if (state.resultStyle == LensResultStyle.IN_PLACE) "切换旁侧对照" else "切换原位贴译",
+                                    icon = Icons.Outlined.SwapHoriz,
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onToggleResultStyle()
+                                    },
+                                )
+                            }
+                            if (state.canDeepReadImage && !state.savedSuccess) {
+                                CardMoreMenuItem(
+                                    label = "存入记录本",
                                     icon = Icons.Outlined.BookmarkBorder,
-                                    primary = !state.savedSuccess,
-                                    iconOnly = compactActions,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = onSaveRecord,
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onSaveRecord()
+                                    },
                                 )
                             }
                         }
                     }
                 }
 
-                // 方案 A：隐形右边拉宽热区（12dp，避开底部两行按钮区防止抢占点击）
+                // 方案 A：隐形右边拉宽热区（12dp，避开底栏按钮区防止抢占点击）
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .padding(top = 42.dp, bottom = 98.dp)
+                        .padding(top = 42.dp, bottom = 64.dp)
                         .width(12.dp)
                         .fillMaxHeight()
                         .onGloballyPositioned { rightHandleCoords = it }
@@ -1457,12 +1463,12 @@ internal fun FloatingResultCardOverlay(
                         },
                 )
 
-                // 方案 A：未钉住态支持左缘隐形拉宽热区（12dp，避开底部两行按钮区）
+                // 方案 A：未钉住态支持左缘隐形拉宽热区（12dp，避开底栏按钮区）
                 if (!state.pinned) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
-                            .padding(top = 42.dp, bottom = 98.dp)
+                            .padding(top = 42.dp, bottom = 64.dp)
                             .width(12.dp)
                             .fillMaxHeight()
                             .onGloballyPositioned { leftHandleCoords = it }
@@ -1904,12 +1910,12 @@ private fun HeaderMiniChip(
     Box(
         modifier = Modifier
             .height(30.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .background(if (active) LensAmber.copy(alpha = 0.24f) else Color(0x18F4EFE6))
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (active) LensAmber.copy(alpha = 0.22f) else Color(0x16F4EFE6))
             .border(
                 1.dp,
-                if (active) LensAmber.copy(alpha = 0.65f) else Color.Transparent,
-                RoundedCornerShape(9.dp),
+                if (active) LensAmber.copy(alpha = 0.60f) else Color(0x1EF4EFE6),
+                RoundedCornerShape(999.dp),
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp),
@@ -1917,53 +1923,72 @@ private fun HeaderMiniChip(
     ) {
         Text(
             text = label,
-            color = if (active) LensIvory else LensTextPrimary.copy(alpha = 0.85f),
+            color = if (active) LensAmber else LensTextPrimary.copy(alpha = 0.85f),
             fontSize = 11.5.sp,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )
     }
 }
 
 @Composable
-private fun CardSecondaryToolButton(
-    label: String,
+private fun HeaderCircleIconButton(
     icon: ImageVector,
+    contentDescription: String,
     active: Boolean,
-    iconOnly: Boolean,
-    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val bg = if (active) LensAmber.copy(alpha = 0.24f) else Color(0x14F4EFE6)
-    val borderColor = if (active) LensAmber.copy(alpha = 0.68f) else LensHairline
-    Row(
-        modifier = modifier
-            .height(36.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
-            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .clip(CircleShape)
+            .background(if (active) LensAmber.copy(alpha = 0.22f) else Color(0x16F4EFE6))
+            .border(
+                1.dp,
+                if (active) LensAmber.copy(alpha = 0.65f) else Color(0x1AF4EFE6),
+                CircleShape,
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = label,
-            tint = if (active) LensAmber else LensAmber.copy(alpha = 0.88f),
-            modifier = Modifier.size(14.dp),
+            contentDescription = contentDescription,
+            tint = if (active) LensAmber else LensTextSecondary,
+            modifier = Modifier.size(15.dp),
         )
-        if (!iconOnly) {
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = label,
-                color = if (active) LensIvory else LensTextPrimary.copy(alpha = 0.90f),
-                fontSize = 11.5.sp,
-                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+    }
+}
+
+@Composable
+private fun CardMoreMenuItem(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = LensAmber.copy(alpha = 0.90f),
+            modifier = Modifier.size(15.dp),
+        )
+        Text(
+            text = label,
+            color = LensTextPrimary,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
     }
 }
 
