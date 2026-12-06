@@ -17,8 +17,9 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 
-# Keep sherpa-onnx JNI classes and native bridge signatures intact
+# Keep sherpa-onnx & ONNX Runtime JNI classes and native bridge signatures intact
 -keep class com.k2fsa.sherpa.onnx.** { *; }
+-keep class ai.onnxruntime.** { *; }
 
 # Keep AndroidX / OkHttp / ML Kit optional warning noise clean
 -dontwarn org.codehaus.mojo.animal_sniffer.IgnoreJRERequirement

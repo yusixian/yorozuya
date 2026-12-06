@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="anjian-icons" content="1" />
+<title>方案 A（推荐）· 引擎与模型包一体化卡片</title>
+<style>
+  :root {
+    --bg: #141210; --card: #1C1916; --recessed: #13110F;
+    --hairline: rgba(244, 239, 230, 0.08);
+    --text: #F4EFE6; --text-2: #CFC6BA; --muted: #9C9387;
+    --amber: #D9A773; --amber-soft: rgba(217, 167, 115, 0.14); --amber-border: rgba(217, 167, 115, 0.44);
+    --green: #88B397; --green-soft: rgba(136, 179, 151, 0.13); --green-border: rgba(136, 179, 151, 0.30);
+    --ivory: #EFE9DE; --ivory-fg: #161412;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell { height: 100%; display: flex; flex-direction: column; padding: 22px 24px; gap: 16px; }
+  .head { display: flex; align-items: center; justify-content: space-between; }
+  .h-title { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+  .h-badge {
+    font-size: 11px; font-weight: 700; padding: 4px 11px; border-radius: 999px;
+    background: var(--amber-soft); color: var(--amber); border: 1px solid var(--amber-border);
+  }
+  .sec-label { font-size: 11.5px; font-weight: 700; color: var(--muted); letter-spacing: 0.04em; }
+  .card {
+    background: var(--card); border: 1px solid var(--hairline);
+    border-radius: 16px; padding: 15px; display: flex; flex-direction: column; gap: 11px;
+  }
+  .opt {
+    background: var(--recessed); border: 1.2px solid var(--hairline);
+    border-radius: 13px; padding: 13px 14px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .opt.selected { background: rgba(217,167,115,0.07); border-color: var(--amber-border); }
+  .opt-top { display: flex; gap: 10px; align-items: flex-start; }
+  .radio {
+    width: 18px; height: 18px; border-radius: 50%; margin-top: 2px; flex-shrink: 0;
+    border: 1.5px solid #5B534B; display: flex; align-items: center; justify-content: center;
+  }
+  .opt.selected .radio { border-color: var(--amber); }
+  .radio-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--amber); }
+  .o-row { display: flex; align-items: center; gap: 7px; }
+  .o-name { font-size: 14.5px; font-weight: 700; }
+  .pill {
+    font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+    background: var(--amber-soft); color: var(--amber); border: 1px solid rgba(217,167,115,0.28);
+  }
+  .pill.gray { background: rgba(244,239,230,0.07); color: var(--text-2); border-color: var(--hairline); }
+  .pill.green { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
+  .o-desc { font-size: 12px; color: var(--muted); line-height: 1.48; margin-top: 4px; }
+
+  .dl-strip {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 12px; border-radius: 10px; background: #1A1714; border: 1px solid var(--hairline);
+  }
+  .dl-t { font-size: 12px; font-weight: 600; }
+  .dl-s { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+  .btn-ivory {
+    height: 30px; padding: 0 13px; border-radius: 9px; background: var(--ivory); color: var(--ivory-fg);
+    font-size: 11.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .btn-ghost {
+    height: 30px; padding: 0 12px; border-radius: 9px;
+    background: rgba(244,239,230,0.06); border: 1px solid var(--hairline);
+    color: var(--text-2); font-size: 11.5px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+
+  .pros-card {
+    margin-top: auto;
+    background: rgba(217, 167, 115, 0.08); border: 1px solid var(--amber-border);
+    border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 7px;
+  }
+  .pc-h { font-size: 13px; font-weight: 700; color: var(--amber); }
+  .pc-li { font-size: 12px; color: var(--text-2); line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="head">
+    <div class="h-title">方案 A · 引擎与模型包一体化卡片</div>
+    <div class="h-badge">推荐 · 同源离线语音</div>
+  </div>
+
+  <div class="sec-label">场景 1：新用户默认态（默认选中 PP-OCRv5 · 未下载时自动兜底）</div>
+  <div class="card">
+    <div class="opt selected">
+      <div class="opt-top">
+        <div class="radio"><div class="radio-dot"></div></div>
+        <div>
+          <div class="o-row"><span class="o-name">高精度引擎（PP-OCRv5）</span><span class="pill">推荐 · 默认</span></div>
+          <div class="o-desc">屏幕机器字、UI 按钮、暗底白字与密排小字强召回；单模型支持日 / 中 / 英混排。</div>
+        </div>
+      </div>
+      <div class="dl-strip">
+        <div>
+          <div class="dl-t">离线识字包 · 约 18.4 MB</div>
+          <div class="dl-s">未下载前自动用内置轻量引擎兜底，不影响立即使用</div>
+        </div>
+        <div class="btn-ivory"><anjian-icon name="download" size="13"></anjian-icon>下载</div>
+      </div>
+    </div>
+
+    <div class="opt">
+      <div class="opt-top">
+        <div class="radio"></div>
+        <div>
+          <div class="o-row"><span class="o-name">内置轻量引擎（ML Kit）</span><span class="pill gray">免下载</span></div>
+          <div class="o-desc">随应用内置、零额外空间；适合常规大号字，小字和低反差画面召回较弱。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sec-label">场景 2：下载完成后的就绪态</div>
+  <div class="card">
+    <div class="opt selected">
+      <div class="opt-top">
+        <div class="radio"><div class="radio-dot"></div></div>
+        <div>
+          <div class="o-row">
+            <span class="o-name">高精度引擎（PP-OCRv5）</span>
+            <span class="pill green">已就绪</span>
+          </div>
+          <div class="o-desc">已接管拖拽吸附、冻结框选与全屏双语识字。</div>
+        </div>
+      </div>
+      <div class="dl-strip">
+        <div>
+          <div class="dl-t" style="color:var(--green);">PP-OCRv5 模型包已安装（18.4 MB）</div>
+          <div class="dl-s">DBNet++ 检测 + 多语种识别 · 本地离线运行</div>
+        </div>
+        <div class="btn-ghost"><anjian-icon name="trash-2" size="13"></anjian-icon>移除</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="pros-card">
+    <div class="pc-h">为什么推荐方案 A</div>
+    <div class="pc-li">• 与「离线语音模型（SenseVoice / Moonshine）」的卡片选型交互 100% 一致，零学习成本。</div>
+    <div class="pc-li">• 下载按钮直接归属于「高精度引擎」内部，视觉上天然说明“只有它需要下载，ML Kit 免下载”。</div>
+    <div class="pc-li">• 默认选中高精度 + 兜底提示同框呈现，用户不会误以为“不下载就用不了”。</div>
+  </div>
+</div>
+</body>
+</html>

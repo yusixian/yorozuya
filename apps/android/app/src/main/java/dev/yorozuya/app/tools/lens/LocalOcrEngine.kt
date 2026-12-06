@@ -40,18 +40,24 @@ data class OcrRecognitionResult(
     val lowConfidenceTokens: List<String> = emptyList(),
     val isVerticalLayout: Boolean = false,
     val hasLowConfidence: Boolean = false,
+    val usedEngine: LensOcrEngineType = LensOcrEngineType.MLKIT_LIGHT,
+    val fallbackFromPaddle: Boolean = false,
 )
 
 /**
- * 端侧离线日语/汉字/拉丁 OCR 引擎（Google ML Kit Text Recognition v2 Japanese）。
- * - 支持「快速 / 增强」两档离线质量策略；
- * - 读取词/行级置信度评估把握度，识别潜在误识；
- * - 自动检测竖排日文（纵书）并按右→左、上→下重组文本；
- * - 增强模式下对小字号做 2.2x 上采样 + 四边中位数留白 + 轻量 3x3 锐化，低信心时追加高对比灰度二路校验择优。
+ * 端侧统一离线 OCR 引擎路由器：
+ * - 优先支持按需下载的 PP-OCRv5 ONNX 高精度引擎（日/中/英混排、UI 按钮、暗底小字强召回）；
+ * - 模型未下载或用户选择内置轻量引擎时，无感使用 Google ML Kit v2 Japanese；
+ * - 方案 B 管线优化（两款引擎同步受益）：
+ *   1. 全屏扫描支持高分辨率与长屏重叠双块分片（救回小号机器字）；
+ *   2. 局部识别第一路采用干净原图放大 + 四边中位数留白（去除对屏幕抗锯齿字体的盲目锐化）；
+ *   3. 召回优先择优 + 大选区稀疏漏字强触发高对比反色二路精校。
  */
-class LocalOcrEngine {
+class LocalOcrEngine(
+    private val paddleOcrEngine: PaddleOcrEngine? = null,
+) {
 
-    private val recognizer: TextRecognizer by lazy {
+    private val mlkitRecognizer: TextRecognizer by lazy {
         TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
     }
 
@@ -59,18 +65,38 @@ class LocalOcrEngine {
         bitmap: Bitmap,
         offsetX: Int = 0,
         offsetY: Int = 0,
-        maxEdge: Int = 1920,
+        maxEdge: Int = 2048,
+        engineType: LensOcrEngineType = LensOcrEngineType.PADDLE_PP_OCR_V5,
+        enableTiling: Boolean = true,
     ): Result<OcrRecognitionResult> = withContext(Dispatchers.Default) {
         val startedAt = System.currentTimeMillis()
         runCatching {
+            val shouldTile = enableTiling &&
+                bitmap.height >= TILING_MIN_HEIGHT &&
+                bitmap.height.toFloat() / bitmap.width.coerceAtLeast(1).toFloat() >= 1.15f
+
+            if (shouldTile) {
+                return@runCatching recognizeWithVerticalTiles(
+                    bitmap = bitmap,
+                    offsetX = offsetX,
+                    offsetY = offsetY,
+                    maxEdge = maxEdge,
+                    engineType = engineType,
+                    startedAt = startedAt,
+                )
+            }
+
             val (scaled, scaleBack) = downscaleIfNeeded(bitmap, maxEdge = maxEdge)
             try {
-                runRecognizer(
+                dispatchRecognize(
                     inputBitmap = scaled,
                     offsetX = offsetX,
                     offsetY = offsetY,
                     scaleBack = scaleBack,
                     padPx = 0,
+                    engineType = engineType,
+                    paddleLimitSideLen = 960,
+                    allowWholeImageRecFallback = false,
                     startedAt = startedAt,
                 )
             } finally {
@@ -83,14 +109,15 @@ class LocalOcrEngine {
 
     /**
      * 面向单气泡/局部选区的离线 OCR：
-     * - [LensOcrQualityMode.FAST]：轻量快速单次识别（约 60-90ms）；
-     * - [LensOcrQualityMode.ENHANCED]（含 VISUAL 离线回退）：超分 + 锐化 + 中位数留白 + 低信心高对比二路择优。
+     * - [LensOcrQualityMode.FAST]：轻量快速单次识别；
+     * - [LensOcrQualityMode.ENHANCED]（含 VISUAL 离线回退）：第一路干净放大留白，低信心或稀疏漏字时追加高对比反色二路择优。
      */
     suspend fun recognizeRegion(
         bitmap: Bitmap,
         offsetX: Int = 0,
         offsetY: Int = 0,
         qualityMode: LensOcrQualityMode = LensOcrQualityMode.ENHANCED,
+        engineType: LensOcrEngineType = LensOcrEngineType.PADDLE_PP_OCR_V5,
     ): Result<OcrRecognitionResult> = withContext(Dispatchers.Default) {
         val startedAt = System.currentTimeMillis()
         runCatching {
@@ -98,12 +125,15 @@ class LocalOcrEngine {
                 val padPx = 12
                 val (prepared, scaleBack) = prepareRegionBitmap(bitmap, padPx = padPx, enhanced = false)
                 try {
-                    return@runCatching runRecognizer(
+                    return@runCatching dispatchRecognize(
                         inputBitmap = prepared,
                         offsetX = offsetX,
                         offsetY = offsetY,
                         scaleBack = scaleBack,
                         padPx = padPx,
+                        engineType = engineType,
+                        paddleLimitSideLen = 768,
+                        allowWholeImageRecFallback = true,
                         startedAt = startedAt,
                     )
                 } finally {
@@ -111,39 +141,41 @@ class LocalOcrEngine {
                 }
             }
 
-            // 增强模式：第一路超分锐化 + 中位数安全留白
+            // 第一路：干净原图等比放大 + 中位数安全留白（不盲目锐化，保留机器字完整笔画）
             val padPx = 22
             val (primaryBmp, primaryScale) = prepareRegionBitmap(bitmap, padPx = padPx, enhanced = true)
             val primaryResult = try {
-                runRecognizer(
+                dispatchRecognize(
                     inputBitmap = primaryBmp,
                     offsetX = offsetX,
                     offsetY = offsetY,
                     scaleBack = primaryScale,
                     padPx = padPx,
+                    engineType = engineType,
+                    paddleLimitSideLen = 960,
+                    allowWholeImageRecFallback = true,
                     startedAt = startedAt,
                 )
             } finally {
                 if (primaryBmp !== bitmap && !primaryBmp.isRecycled) primaryBmp.recycle()
             }
 
-            // 把握高且非空时直接返回，兼顾速度与精度
-            if (primaryResult.fullText.isNotBlank() &&
-                !primaryResult.hasLowConfidence &&
-                (primaryResult.averageConfidence ?: 1f) >= SECOND_PASS_TRIGGER_CONF
-            ) {
+            if (!shouldRunSecondPass(primaryResult, bitmap.width, bitmap.height)) {
                 return@runCatching primaryResult
             }
 
-            // 第二路高对比灰度增强校验（专治暗底白字、半透明描边字幕、低反差招牌）
+            // 第二路：高对比灰度增强 + 暗底自动反色（专治暗底白字、半透明描边、彩色低反差按钮）
             val (secondaryBmp, secondaryScale) = prepareHighContrastPassBitmap(bitmap, padPx = padPx)
             val secondaryResult = try {
-                runRecognizer(
+                dispatchRecognize(
                     inputBitmap = secondaryBmp,
                     offsetX = offsetX,
                     offsetY = offsetY,
                     scaleBack = secondaryScale,
                     padPx = padPx,
+                    engineType = engineType,
+                    paddleLimitSideLen = 960,
+                    allowWholeImageRecFallback = true,
                     startedAt = startedAt,
                 )
             } finally {
@@ -154,17 +186,124 @@ class LocalOcrEngine {
         }
     }
 
-    private suspend fun runRecognizer(
+    private suspend fun recognizeWithVerticalTiles(
+        bitmap: Bitmap,
+        offsetX: Int,
+        offsetY: Int,
+        maxEdge: Int,
+        engineType: LensOcrEngineType,
+        startedAt: Long,
+    ): OcrRecognitionResult {
+        val h = bitmap.height
+        val w = bitmap.width
+        val overlap = (h * 0.10f).roundToInt().coerceIn(48, 220)
+        val mid = h / 2
+        val topH = (mid + overlap / 2).coerceAtMost(h)
+        val bottomStart = (mid - overlap / 2).coerceAtLeast(0)
+        val bottomH = (h - bottomStart).coerceAtLeast(1)
+
+        val tileResults = mutableListOf<OcrRecognitionResult>()
+        val tileRanges = listOf(0 to topH, bottomStart to bottomH)
+        for ((tileY, tileH) in tileRanges) {
+            val tileBmp = Bitmap.createBitmap(bitmap, 0, tileY, w, tileH)
+            val (scaled, scaleBack) = downscaleIfNeeded(tileBmp, maxEdge = maxEdge)
+            try {
+                tileResults += dispatchRecognize(
+                    inputBitmap = scaled,
+                    offsetX = offsetX,
+                    offsetY = offsetY + tileY,
+                    scaleBack = scaleBack,
+                    padPx = 0,
+                    engineType = engineType,
+                    paddleLimitSideLen = 960,
+                    allowWholeImageRecFallback = false,
+                    startedAt = startedAt,
+                )
+            } finally {
+                if (scaled !== tileBmp && !scaled.isRecycled) scaled.recycle()
+                if (!tileBmp.isRecycled) tileBmp.recycle()
+            }
+        }
+
+        val mergedBlocks = mergeTiledBlocks(tileResults.flatMap { it.blocks })
+        val isVerticalLayout = mergedBlocks.isNotEmpty() && mergedBlocks.count { it.isVertical } * 2 >= mergedBlocks.size
+        val orderedBlocks = orderBlocksForReading(mergedBlocks, isVerticalLayout = isVerticalLayout)
+        val fullText = orderedBlocks.joinToString("\n") { it.text }
+        val confSummary = assessConfidence(
+            fullText = fullText,
+            tokenConfidences = emptyList(),
+            blockConfidences = orderedBlocks.mapNotNull { it.confidence },
+        )
+        val usedEngine = tileResults.firstOrNull()?.usedEngine ?: LensOcrEngineType.MLKIT_LIGHT
+        val fallback = tileResults.any { it.fallbackFromPaddle }
+
+        return OcrRecognitionResult(
+            fullText = fullText,
+            blocks = orderedBlocks,
+            latencyMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L),
+            averageConfidence = confSummary.averageConfidence,
+            lowConfidenceTokens = confSummary.lowConfidenceTokens,
+            isVerticalLayout = isVerticalLayout,
+            hasLowConfidence = confSummary.isLowConfidence,
+            usedEngine = usedEngine,
+            fallbackFromPaddle = fallback,
+        )
+    }
+
+    private suspend fun dispatchRecognize(
+        inputBitmap: Bitmap,
+        offsetX: Int,
+        offsetY: Int,
+        scaleBack: Float,
+        padPx: Int,
+        engineType: LensOcrEngineType,
+        paddleLimitSideLen: Int,
+        allowWholeImageRecFallback: Boolean,
+        startedAt: Long,
+    ): OcrRecognitionResult {
+        val wantPaddle = engineType == LensOcrEngineType.PADDLE_PP_OCR_V5
+        val paddle = paddleOcrEngine
+        if (wantPaddle && paddle != null && paddle.isAvailable()) {
+            val paddleRes = runCatching {
+                paddle.recognize(
+                    inputBitmap = inputBitmap,
+                    offsetX = offsetX,
+                    offsetY = offsetY,
+                    scaleBack = scaleBack,
+                    padPx = padPx,
+                    limitSideLen = paddleLimitSideLen,
+                    allowWholeImageRecFallback = allowWholeImageRecFallback,
+                    startedAt = startedAt,
+                )
+            }
+            if (paddleRes.isSuccess) {
+                return paddleRes.getOrThrow()
+            }
+        }
+
+        return runMlKitRecognizer(
+            inputBitmap = inputBitmap,
+            offsetX = offsetX,
+            offsetY = offsetY,
+            scaleBack = scaleBack,
+            padPx = padPx,
+            startedAt = startedAt,
+            fallbackFromPaddle = wantPaddle,
+        )
+    }
+
+    private suspend fun runMlKitRecognizer(
         inputBitmap: Bitmap,
         offsetX: Int,
         offsetY: Int,
         scaleBack: Float,
         padPx: Int,
         startedAt: Long,
+        fallbackFromPaddle: Boolean,
     ): OcrRecognitionResult {
         val image = InputImage.fromBitmap(inputBitmap, 0)
         val visionText = suspendCancellableCoroutine { cont ->
-            recognizer.process(image)
+            mlkitRecognizer.process(image)
                 .addOnSuccessListener { text ->
                     if (cont.isActive) cont.resume(text)
                 }
@@ -254,11 +393,14 @@ class LocalOcrEngine {
             lowConfidenceTokens = confSummary.lowConfidenceTokens,
             isVerticalLayout = isVerticalLayout,
             hasLowConfidence = confSummary.isLowConfidence,
+            usedEngine = LensOcrEngineType.MLKIT_LIGHT,
+            fallbackFromPaddle = fallbackFromPaddle,
         )
     }
 
     fun close() {
-        runCatching { recognizer.close() }
+        runCatching { mlkitRecognizer.close() }
+        runCatching { paddleOcrEngine?.close() }
     }
 
     private fun downscaleIfNeeded(src: Bitmap, maxEdge: Int): Pair<Bitmap, Float> {
@@ -271,15 +413,19 @@ class LocalOcrEngine {
         return scaled to (1f / ratio)
     }
 
+    /**
+     * 第一路局部图准备：干净原图等比缩放 + 四边中位数安全留白。
+     * 不对清晰的屏幕抗锯齿机器字施加对比度拉伸或锐化，避免产生边缘伪影和笔画粘连。
+     */
     private fun prepareRegionBitmap(src: Bitmap, padPx: Int, enhanced: Boolean): Pair<Bitmap, Float> {
         val longest = max(src.width, src.height).coerceAtLeast(1)
         val shortest = min(src.width, src.height).coerceAtLeast(1)
-        val maxEdge = if (enhanced) 1800f else 1440f
+        val maxEdge = if (enhanced) 1920f else 1536f
         val ratio = when {
             longest > maxEdge -> maxEdge / longest.toFloat()
-            enhanced && shortest < 220 -> min(2.2f, maxEdge / longest.toFloat())
-            shortest < 180 -> min(1.75f, maxEdge / longest.toFloat())
-            longest < 720 -> min(1.45f, maxEdge / longest.toFloat())
+            enhanced && shortest < 220 -> min(2.0f, maxEdge / longest.toFloat())
+            shortest < 160 -> min(1.65f, maxEdge / longest.toFloat())
+            longest < 720 -> min(1.35f, maxEdge / longest.toFloat())
             else -> 1f
         }
         val scaledW = (src.width * ratio).roundToInt().coerceAtLeast(1)
@@ -295,29 +441,10 @@ class LocalOcrEngine {
         val canvas = Canvas(out)
         canvas.drawColor(edgeColor)
 
-        val contrast = if (enhanced) 1.18f else 1.08f
-        val translate = (-0.5f * contrast + 0.5f) * 255f
-        val cm = ColorMatrix(
-            floatArrayOf(
-                contrast, 0f, 0f, 0f, translate,
-                0f, contrast, 0f, 0f, translate,
-                0f, 0f, contrast, 0f, translate,
-                0f, 0f, 0f, 1f, 0f,
-            ),
-        )
-        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
-            colorFilter = ColorMatrixColorFilter(cm)
-        }
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         canvas.drawBitmap(scaled, padPx.toFloat(), padPx.toFloat(), paint)
         if (scaled !== src && !scaled.isRecycled) {
             scaled.recycle()
-        }
-
-        // 增强模式对中小型选区做轻量 3x3 Unsharp 锐化，救回小号平假名浊点/半浊点
-        if (enhanced && out.width * out.height <= MAX_SHARPEN_PIXELS) {
-            val sharpened = applyLightUnsharpMask(out, strength = 0.42f)
-            out.recycle()
-            return sharpened to (1f / ratio)
         }
         return out to (1f / ratio)
     }
@@ -329,9 +456,9 @@ class LocalOcrEngine {
         val longest = max(src.width, src.height).coerceAtLeast(1)
         val shortest = min(src.width, src.height).coerceAtLeast(1)
         val ratio = when {
-            longest > 1800 -> 1800f / longest.toFloat()
-            shortest < 240 -> min(2.3f, 1800f / longest.toFloat())
-            else -> 1.15f.coerceAtMost(1800f / longest.toFloat())
+            longest > 1920 -> 1920f / longest.toFloat()
+            shortest < 240 -> min(2.2f, 1920f / longest.toFloat())
+            else -> 1.15f.coerceAtMost(1920f / longest.toFloat())
         }
         val scaledW = (src.width * ratio).roundToInt().coerceAtLeast(1)
         val scaledH = (src.height * ratio).roundToInt().coerceAtLeast(1)
@@ -343,14 +470,14 @@ class LocalOcrEngine {
 
         val edgeColor = sampleBorderMedianColor(scaled)
         val borderLuma = (0.299 * Color.red(edgeColor) + 0.587 * Color.green(edgeColor) + 0.114 * Color.blue(edgeColor))
-        val invertDarkBg = borderLuma < 115.0
+        val invertDarkBg = borderLuma < 120.0
 
         val out = Bitmap.createBitmap(scaledW + padPx * 2, scaledH + padPx * 2, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawColor(if (invertDarkBg) Color.WHITE else Color.rgb(245, 245, 245))
 
         val gray = ColorMatrix().apply { setSaturation(0f) }
-        val contrast = 1.42f
+        val contrast = 1.38f
         val cScale = if (invertDarkBg) -contrast else contrast
         val cTrans = if (invertDarkBg) (0.5f * contrast + 0.5f) * 255f else (-0.5f * contrast + 0.5f) * 255f
         val tone = ColorMatrix(
@@ -409,46 +536,14 @@ class LocalOcrEngine {
         return Color.rgb(rs[idx / 2], gs[idx / 2], bs[idx / 2])
     }
 
-    private fun applyLightUnsharpMask(src: Bitmap, strength: Float): Bitmap {
-        val w = src.width
-        val h = src.height
-        val pixels = IntArray(w * h)
-        val outPixels = IntArray(w * h)
-        src.getPixels(pixels, 0, w, 0, 0, w, h)
-        pixels.copyInto(outPixels)
-        for (y in 1 until h - 1) {
-            val row = y * w
-            for (x in 1 until w - 1) {
-                val idx = row + x
-                val c = pixels[idx]
-                val u = pixels[idx - w]
-                val d = pixels[idx + w]
-                val l = pixels[idx - 1]
-                val r = pixels[idx + 1]
-
-                val cr = (c shr 16) and 0xFF
-                val cg = (c shr 8) and 0xFF
-                val cb = c and 0xFF
-
-                val avgR = (((u shr 16) and 0xFF) + ((d shr 16) and 0xFF) + ((l shr 16) and 0xFF) + ((r shr 16) and 0xFF)) / 4
-                val avgG = (((u shr 8) and 0xFF) + ((d shr 8) and 0xFF) + ((l shr 8) and 0xFF) + ((r shr 8) and 0xFF)) / 4
-                val avgB = ((u and 0xFF) + (d and 0xFF) + (l and 0xFF) + (r and 0xFF)) / 4
-
-                val nr = (cr + ((cr - avgR) * strength)).roundToInt().coerceIn(0, 255)
-                val ng = (cg + ((cg - avgG) * strength)).roundToInt().coerceIn(0, 255)
-                val nb = (cb + ((cb - avgB) * strength)).roundToInt().coerceIn(0, 255)
-                outPixels[idx] = (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
-            }
-        }
-        return Bitmap.createBitmap(outPixels, w, h, Bitmap.Config.ARGB_8888)
-    }
-
     companion object {
         const val LOW_CONFIDENCE_THRESHOLD = 0.78f
         const val AUTO_VISUAL_THRESHOLD = 0.70f
         private const val SECOND_PASS_TRIGGER_CONF = 0.80f
         private const val LOW_TOKEN_THRESHOLD = 0.65f
-        private const val MAX_SHARPEN_PIXELS = 720_000
+        private const val TILING_MIN_HEIGHT = 1600
+        private const val SPARSE_REGION_AREA_PX = 90_000L
+        private const val SPARSE_REGION_MAX_CHARS = 6
 
         private val CJK_SPACE_REGEX = Regex(
             """([\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\u3000-\u303F\uFF01-\uFF60])[ \t]+([\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\u3000-\u303F\uFF01-\uFF60])""",
@@ -475,6 +570,49 @@ class LocalOcrEngine {
                         .thenBy { it.rect.left },
                 )
             }
+        }
+
+        /**
+         * 合并纵向重叠分块扫描出的文本块：对重叠带内同一位置的重复识别块保留字数更全、置信度更高的版本。
+         */
+        fun mergeTiledBlocks(blocks: List<OcrBlockResult>): List<OcrBlockResult> {
+            if (blocks.size <= 1) return blocks
+            val sorted = blocks.sortedWith(
+                compareByDescending<OcrBlockResult> { effectiveCharCount(it.text) }
+                    .thenByDescending { it.confidence ?: 0.75f },
+            )
+            val kept = mutableListOf<OcrBlockResult>()
+            for (cand in sorted) {
+                val dup = kept.any { existing ->
+                    val inter = existing.rect.intersectWith(cand.rect) ?: return@any false
+                    val minArea = min(existing.rect.area, cand.rect.area).coerceAtLeast(1L)
+                    val overlapRatio = inter.area.toDouble() / minArea.toDouble()
+                    overlapRatio >= 0.55 || (overlapRatio >= 0.30 && existing.text == cand.text)
+                }
+                if (!dup) kept += cand
+            }
+            return kept
+        }
+
+        /**
+         * 判断局部第一路识别结果是否需要触发第二路高对比/反色校验：
+         * - 文本为空 / 低信心 / 平均置信度不足；
+         * - 选区面积较大但只识出极少字符（专治“只认出 1 个高置信度标题却漏掉下方多行正文”）。
+         */
+        fun shouldRunSecondPass(
+            primary: OcrRecognitionResult,
+            regionWidthPx: Int,
+            regionHeightPx: Int,
+        ): Boolean {
+            val cleaned = primary.fullText.trim()
+            if (cleaned.isEmpty()) return true
+            if (primary.hasLowConfidence) return true
+            if ((primary.averageConfidence ?: 1f) < SECOND_PASS_TRIGGER_CONF) return true
+            val area = regionWidthPx.toLong() * regionHeightPx.toLong()
+            if (area >= SPARSE_REGION_AREA_PX && effectiveCharCount(cleaned) <= SPARSE_REGION_MAX_CHARS) {
+                return true
+            }
+            return false
         }
 
         fun assessConfidence(
@@ -518,22 +656,36 @@ class LocalOcrEngine {
             )
         }
 
+        /**
+         * 召回优先择优：综合有效字符数与置信度，避免第一路漏字（高置信度短文本）挤掉完整识别的第二路。
+         */
         fun pickBetterOcrResult(
             primary: OcrRecognitionResult,
             secondary: OcrRecognitionResult,
         ): OcrRecognitionResult {
             if (primary.fullText.isBlank()) return secondary
             if (secondary.fullText.isBlank()) return primary
+
+            val pLen = effectiveCharCount(primary.fullText)
+            val sLen = effectiveCharCount(secondary.fullText)
             val pConf = primary.averageConfidence ?: 0.72f
             val sConf = secondary.averageConfidence ?: 0.72f
-            // 仅当第二路显著更清晰（高出 >= 0.04 且字数没有大幅丢字）时切换
-            val lengthPreserved = secondary.fullText.length >= (primary.fullText.length * 0.75f).roundToInt()
+
+            // 若第二路显著救回更多有效文字（至少多 30% 且多 >= 3 字），且本身置信度健康，则果断切第二路
+            if (sLen >= (pLen * 1.30f).roundToInt().coerceAtLeast(pLen + 3) && sConf >= 0.58f) {
+                return secondary
+            }
+            // 字数接近时，若第二路置信度高出 >= 0.04 且没有大幅丢字，则切第二路
+            val lengthPreserved = sLen >= (pLen * 0.78f).roundToInt()
             return if (sConf >= pConf + 0.04f && lengthPreserved) {
                 secondary
             } else {
                 primary
             }
         }
+
+        internal fun effectiveCharCount(text: String): Int =
+            text.count { !it.isWhitespace() && it != '\uFFFD' }
 
         /**
          * 清理 OCR 在日/中文字符间误插的空白，保留英文与数字间的正常空格。

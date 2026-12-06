@@ -109,6 +109,7 @@ object FloatingLensController {
     // Compose 响应式状态
     private val configState = mutableStateOf(ScreenLensConfig())
     private val offlinePackState = mutableStateOf(OfflinePackStatus())
+    private val ocrModelState = mutableStateOf<OcrModelInstallState>(OcrModelInstallState.NotInstalled)
     private val cacheCountState = mutableIntStateOf(0)
 
     private val semiHiddenState = mutableStateOf(false)
@@ -231,6 +232,12 @@ object FloatingLensController {
                 launch {
                     container.localTranslateEngine.packStatus.collect { status ->
                         offlinePackState.value = status
+                    }
+                }
+                launch {
+                    container.ocrModelManager.refreshState()
+                    container.ocrModelManager.state.collect { st ->
+                        ocrModelState.value = st
                     }
                 }
                 launch {
@@ -704,8 +711,13 @@ object FloatingLensController {
                 return@launch
             }
             dragSnapshotBitmap = bmp
-            // 拖拽预览态使用 1280px 长边提速 2.5 倍、内存减半；松手后仍用原图做高精度局部重识
-            val ocrRes = container.localOcrEngine.recognize(bmp, maxEdge = 1280).getOrNull()
+            // 拖拽预览态使用 1600px 长边兼顾小字召回与拖拽跟手度；松手后仍用原图做高精度局部重识
+            val ocrRes = container.localOcrEngine.recognize(
+                bitmap = bmp,
+                maxEdge = 1600,
+                engineType = latestConfig.ocrEngineType,
+                enableTiling = false,
+            ).getOrNull()
             if (overlayModeState.value != OverlayMode.DRAGGING) {
                 dragOcrScanningState.value = false
                 return@launch
@@ -895,8 +907,8 @@ object FloatingLensController {
         val ctx = hostContext ?: return
         val container = (ctx.applicationContext as YorozuyaApplication).container
         val (screenW, screenH) = getScreenSizePx(ctx)
-        val halfW = dpToPx(ctx, 118)
-        val halfH = dpToPx(ctx, 56)
+        val halfW = dpToPx(ctx, 164)
+        val halfH = dpToPx(ctx, 68)
         val roi = ScreenRect(
             left = (dropX - halfW).coerceIn(0, screenW - 40),
             top = (dropY - halfH).coerceIn(0, screenH - 40),
@@ -998,13 +1010,20 @@ object FloatingLensController {
         val ocr = container.localOcrEngine.recognizeRegion(
             bitmap = cropped,
             qualityMode = latestConfig.ocrQualityMode,
+            engineType = latestConfig.ocrEngineType,
         ).getOrNull()
         val recognized = ocr?.fullText?.takeIf { it.isNotBlank() } ?: fallbackText.orEmpty()
         val avgConf = ocr?.averageConfidence
+        val isSparseHit = cropped.width.toLong() * cropped.height.toLong() >= 90_000L &&
+            LocalOcrEngine.effectiveCharCount(recognized) <= 4
         val autoUpgradeVisual = latestConfig.autoVisualOnLowConfidence && canUseAi && (
             recognized.isBlank() ||
+                isSparseHit ||
                 (avgConf != null && avgConf < LocalOcrEngine.AUTO_VISUAL_THRESHOLD)
             )
+        val fallbackFromPaddle = ocr?.fallbackFromPaddle == true &&
+            latestConfig.ocrEngineType == LensOcrEngineType.PADDLE_PP_OCR_V5 &&
+            ocrModelState.value !is OcrModelInstallState.Installed
 
         if (autoUpgradeVisual) {
             startDeepReadCard(
@@ -1034,6 +1053,7 @@ object FloatingLensController {
                 isFromOcr = true,
                 ocrConfidence = avgConf,
                 lowConfidenceTokens = ocr?.lowConfidenceTokens.orEmpty(),
+                showPaddleOcrDownloadNudge = fallbackFromPaddle,
             )
         } else {
             setCroppedBitmap(cropped)
@@ -1047,6 +1067,7 @@ object FloatingLensController {
                 targetRect = targetRect,
                 resultStyle = resultStyle,
                 trustLevel = LensTextTrustLevel.OCR_LOW,
+                showPaddleOcrDownloadNudge = fallbackFromPaddle,
             )
             mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, hideDockWhileStageOpen = true)
         }
@@ -1095,7 +1116,12 @@ object FloatingLensController {
 
             // 后台轻量 OCR 段落扫描，让自由框选空画布支持「轻点虚线段落秒选」
             frozenCropOcrJob = scope.launch {
-                val ocr = container.localOcrEngine.recognize(bmp, maxEdge = 1600).getOrNull() ?: return@launch
+                val ocr = container.localOcrEngine.recognize(
+                    bitmap = bmp,
+                    maxEdge = 2048,
+                    engineType = latestConfig.ocrEngineType,
+                    enableTiling = true,
+                ).getOrNull() ?: return@launch
                 val clusters = OcrParagraphClusterer.cluster(
                     blocks = ocr.blocks,
                     screenBounds = ScreenRect(0, 0, bmp.width, bmp.height),
@@ -1134,14 +1160,19 @@ object FloatingLensController {
                 nodes = a11yNodes,
                 screenBounds = ScreenRect(0, 0, screenW, screenH),
                 selfPackageName = ctx.packageName,
-                maxBlocks = 12,
+                maxBlocks = 28,
             )
 
             val ocrBlocks = run {
                 val frameRes = captureFrameCleanly()
                 if (frameRes.isFailure) return@run emptyList()
                 val bmp = frameRes.getOrThrow().bitmap
-                val ocr = container.localOcrEngine.recognize(bmp, maxEdge = 1600).getOrNull()
+                val ocr = container.localOcrEngine.recognize(
+                    bitmap = bmp,
+                    maxEdge = 2048,
+                    engineType = latestConfig.ocrEngineType,
+                    enableTiling = true,
+                ).getOrNull()
                 val mapped = ocr?.blocks.orEmpty().map { b ->
                     b.copy(rect = scaleBitmapRectToScreen(b.rect, bmp.width, bmp.height, screenW, screenH))
                 }
@@ -1159,7 +1190,7 @@ object FloatingLensController {
                 safeTopPx = safeTopPx,
                 safeBottomPx = safeBottomPx,
                 targetLanguage = latestConfig.targetLanguage,
-                maxBlocks = 10,
+                maxBlocks = 28,
             )
 
             fullScreenScanningState.value = false
@@ -1225,7 +1256,12 @@ object FloatingLensController {
                 return@launch
             }
             val bmp = frameRes.getOrThrow().bitmap
-            val ocr = container.localOcrEngine.recognize(bmp, maxEdge = 1600).getOrNull()
+            val ocr = container.localOcrEngine.recognize(
+                bitmap = bmp,
+                maxEdge = 2048,
+                engineType = latestConfig.ocrEngineType,
+                enableTiling = true,
+            ).getOrNull()
             val text = ocr?.fullText.orEmpty()
             if (text.isBlank()) {
                 Toast.makeText(ctx, "当前画面未识别到文字", Toast.LENGTH_SHORT).show()
@@ -1247,6 +1283,7 @@ object FloatingLensController {
         isFromOcr: Boolean = false,
         ocrConfidence: Float? = null,
         lowConfidenceTokens: List<String> = emptyList(),
+        showPaddleOcrDownloadNudge: Boolean = false,
     ) {
         val ctx = hostContext ?: return
         val container = (ctx.applicationContext as YorozuyaApplication).container
@@ -1273,6 +1310,7 @@ object FloatingLensController {
             trustLevel = trustLevel,
             ocrConfidence = ocrConfidence,
             lowConfidenceTokens = lowConfidenceTokens,
+            showPaddleOcrDownloadNudge = showPaddleOcrDownloadNudge,
         )
         // 未钉住阅读译卡时自动隐藏右侧耳标，彻底根治耳标半压在译卡边框后的重叠问题
         mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, hideDockWhileStageOpen = true)
@@ -1362,6 +1400,7 @@ object FloatingLensController {
         trustLevel: LensTextTrustLevel = LensTextTrustLevel.ACCESSIBILITY_EXACT,
         ocrConfidence: Float? = null,
         lowConfidenceTokens: List<String> = emptyList(),
+        showPaddleOcrDownloadNudge: Boolean = false,
     ): FloatingResultUiState = FloatingResultUiState(
         sourceLabel = sourceLabel,
         sourceText = sourceText,
@@ -1380,6 +1419,7 @@ object FloatingLensController {
         showTrustBadge = latestConfig.showSourceTrustBadge,
         ocrConfidence = ocrConfidence,
         lowConfidenceTokens = lowConfidenceTokens,
+        showPaddleOcrDownloadNudge = showPaddleOcrDownloadNudge,
     )
 
     private suspend fun captureFrameCleanly(): Result<CapturedFrame> {
@@ -1579,9 +1619,29 @@ object FloatingLensController {
                         QuickSettingsOverlay(
                             config = configState.value,
                             packStatus = offlinePackState.value,
+                            ocrModelState = ocrModelState.value,
                             cacheCount = cacheCountState.intValue,
                             onUpdateConfig = { transform ->
                                 scope.launch { container.screenLensPreferences.update(transform) }
+                            },
+                            onDownloadPaddleOcr = {
+                                Toast.makeText(ctx, "开始后台下载 PP-OCRv5 高精度识字包…", Toast.LENGTH_SHORT).show()
+                                container.ocrModelManager.download {
+                                    mainHandler.post {
+                                        Toast.makeText(ctx, "PP-OCRv5 高精度识字包已就绪", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            onCancelPaddleOcrDownload = {
+                                container.ocrModelManager.cancelDownload()
+                            },
+                            onDeletePaddleOcr = {
+                                scope.launch { container.paddleOcrEngine.reset() }
+                                container.ocrModelManager.deleteModel {
+                                    mainHandler.post {
+                                        Toast.makeText(ctx, "已移除 PP-OCRv5 识字包", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
                             },
                             onDownloadOfflinePacks = {
                                 scope.launch {
@@ -1796,6 +1856,15 @@ object FloatingLensController {
                                         }
                                     }
                                 },
+                                onDownloadPaddleOcr = {
+                                    resultUiState.value = resultUiState.value?.copy(showPaddleOcrDownloadNudge = false)
+                                    Toast.makeText(ctx, "开始后台下载 PP-OCRv5 高精度识字包…", Toast.LENGTH_SHORT).show()
+                                    container.ocrModelManager.download {
+                                        mainHandler.post {
+                                            Toast.makeText(ctx, "PP-OCRv5 高精度识字包已就绪，下次识字自动启用", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                },
                                 onDismiss = { dismissStage() },
                             )
                         }
@@ -1842,6 +1911,7 @@ object FloatingLensController {
                                         val ocr = container.localOcrEngine.recognizeRegion(
                                             bitmap = cropped,
                                             qualityMode = latestConfig.ocrQualityMode,
+                                            engineType = latestConfig.ocrEngineType,
                                         ).getOrNull()
                                         val text = ocr?.fullText.orEmpty()
                                         if (text.isBlank()) {
@@ -1862,6 +1932,7 @@ object FloatingLensController {
                                         val ocr = container.localOcrEngine.recognizeRegion(
                                             bitmap = cropped,
                                             qualityMode = LensOcrQualityMode.FAST,
+                                            engineType = latestConfig.ocrEngineType,
                                         ).getOrNull()
                                         startDeepReadCard(cropped, ocr?.fullText, placement, targetRect = screenRect, resultStyle = style)
                                     }

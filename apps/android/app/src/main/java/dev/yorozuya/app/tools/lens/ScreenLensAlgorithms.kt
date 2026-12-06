@@ -644,22 +644,42 @@ object FullScreenBlockSelector {
         safeTopPx: Int,
         safeBottomPx: Int,
         targetLanguage: String,
-        maxBlocks: Int = 10,
+        maxBlocks: Int = 28,
     ): List<ScreenTextNode> {
         val cleanA11y = filterBlocks(accessibilityBlocks, screenBounds, safeTopPx, safeBottomPx, targetLanguage)
         val cleanOcr = filterBlocks(ocrBlocks, screenBounds, safeTopPx, safeBottomPx, targetLanguage)
 
-        // 按有效字符总量择优：看截图/图片/WebView 时 OCR 文本量远超零星无障碍控件，直接切 OCR 段落
         val a11yScore = cleanA11y.sumOf { it.text.length }
         val ocrScore = cleanOcr.sumOf { it.text.length }
-        val chosen = when {
-            cleanOcr.isNotEmpty() && (cleanA11y.size <= 2 || ocrScore > a11yScore * 1.25) -> cleanOcr
-            cleanA11y.isNotEmpty() -> cleanA11y
-            else -> cleanOcr
+
+        // 空间融合：无障碍控件直读与 OCR 段落不再互斥二选一，而是以信息更全的一侧为主、用另一侧补齐未覆盖区域
+        val (primary, secondary) = when {
+            cleanOcr.isNotEmpty() && (cleanA11y.size <= 2 || ocrScore > a11yScore * 1.35) -> cleanOcr to cleanA11y
+            cleanA11y.isNotEmpty() -> cleanA11y to cleanOcr
+            else -> cleanOcr to emptyList()
         }
-        return chosen
+
+        val fused = mutableListOf<ScreenTextNode>()
+        fused.addAll(primary)
+        for (candidate in secondary) {
+            val overlapped = fused.any { existing ->
+                val ratio = rectOverlapRatio(existing.rect, candidate.rect)
+                ratio >= 0.35 || (ratio >= 0.18 && (existing.text.contains(candidate.text) || candidate.text.contains(existing.text)))
+            }
+            if (!overlapped) {
+                fused += candidate
+            }
+        }
+
+        return fused
             .sortedWith(compareBy<ScreenTextNode> { it.rect.top / 28 }.thenBy { it.rect.left })
             .take(maxBlocks)
+    }
+
+    private fun rectOverlapRatio(a: ScreenRect, b: ScreenRect): Double {
+        val inter = a.intersectWith(b) ?: return 0.0
+        val minArea = min(a.area, b.area).coerceAtLeast(1L)
+        return inter.area.toDouble() / minArea.toDouble()
     }
 
     internal fun isLikelyTranslatable(text: String, targetLanguage: String): Boolean {

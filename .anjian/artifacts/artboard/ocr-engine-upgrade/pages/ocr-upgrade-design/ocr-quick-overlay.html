@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="anjian-icons" content="1" />
+<title>可交互原型 · 悬浮快捷设置 & 首次未下载无感降级</title>
+<style>
+  :root {
+    --host-bg: #101216;
+    --host-bar: #171A20;
+    --lens-bg: rgba(24, 21, 18, 0.96);
+    --lens-recessed: #13110F;
+    --lens-surface: rgba(244, 239, 230, 0.08);
+    --lens-hairline: rgba(244, 239, 230, 0.10);
+    --lens-text: #F4EFE6;
+    --lens-muted: #A69D91;
+    --lens-amber: #D9A773;
+    --lens-amber-soft: rgba(217, 167, 115, 0.14);
+    --lens-amber-border: rgba(217, 167, 115, 0.42);
+    --lens-green: #88B397;
+    --lens-ivory: #EFE9DE;
+    --lens-ivory-fg: #161412;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: var(--host-bg); color: var(--lens-text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .host { width: 100%; height: 100%; position: relative; display: flex; flex-direction: column; }
+  .sysbar { height: 32px; padding: 0 18px; background: var(--host-bar); display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: #8E97A8; }
+  .mock-app {
+    flex: 1; padding: 18px; display: flex; flex-direction: column; gap: 12px;
+    background: linear-gradient(180deg, #13161C 0%, #0E1015 100%);
+    opacity: 0.45;
+  }
+  .mock-card {
+    background: #1B2029; border-radius: 14px; padding: 14px;
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+  .mock-t { font-size: 14px; font-weight: 700; color: #ECEEF2; }
+  .mock-s { font-size: 12px; color: #9BA5B6; margin-top: 6px; line-height: 1.55; }
+
+  /* Top comparison banner showing the result card fallback hint */
+  .top-card {
+    position: absolute; left: 32px; right: 32px; top: 54px;
+    background: var(--lens-bg); border: 1.2px solid var(--lens-amber-border);
+    border-radius: 16px; padding: 13px 15px;
+    box-shadow: 0 18px 44px rgba(0,0,0,0.58);
+    display: flex; flex-direction: column; gap: 9px;
+  }
+  .tc-head { display: flex; align-items: center; justify-content: space-between; }
+  .tc-meta { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; color: var(--lens-amber); }
+  .tc-tag {
+    padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 700;
+    background: var(--lens-surface); color: var(--lens-muted); border: 1px solid var(--lens-hairline);
+  }
+  .tc-tag.ok { background: rgba(136,179,151,0.14); color: var(--lens-green); border-color: rgba(136,179,151,0.3); }
+  .tc-body { font-size: 14px; line-height: 1.55; color: var(--lens-text); }
+  .tc-nudge {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 8px 10px; border-radius: 10px;
+    background: var(--lens-amber-soft); border: 1px solid rgba(217,167,115,0.30);
+    font-size: 11px; color: #ECD0AC;
+  }
+  .tc-nudge-btn {
+    height: 24px; padding: 0 10px; border-radius: 7px; border: none;
+    background: var(--lens-ivory); color: var(--lens-ivory-fg);
+    font-size: 10.5px; font-weight: 700; cursor: pointer; flex-shrink: 0;
+  }
+
+  /* Floating Quick Settings overlay */
+  .quick-sheet {
+    position: absolute; left: 32px; right: 32px; bottom: 44px;
+    background: var(--lens-bg); border: 1px solid var(--lens-hairline);
+    border-radius: 18px; padding: 16px;
+    box-shadow: 0 22px 54px rgba(0,0,0,0.65);
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .qs-head { display: flex; align-items: center; justify-content: space-between; }
+  .qs-title { font-size: 14.5px; font-weight: 700; }
+  .qs-close {
+    width: 26px; height: 26px; border-radius: 50%;
+    background: var(--lens-surface); color: var(--lens-muted);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .qs-label { font-size: 11px; font-weight: 700; color: var(--lens-muted); letter-spacing: 0.03em; }
+  .qs-seg {
+    display: grid; gap: 5px; padding: 4px; border-radius: 11px;
+    background: var(--lens-recessed); border: 1px solid var(--lens-hairline);
+  }
+  .qs-seg.two { grid-template-columns: repeat(2, 1fr); }
+  .qs-seg.three { grid-template-columns: repeat(3, 1fr); }
+  .qs-btn {
+    height: 32px; border-radius: 8px; border: none; background: transparent;
+    color: var(--lens-muted); font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .qs-btn.active { background: var(--lens-ivory); color: var(--lens-ivory-fg); font-weight: 700; }
+
+  .pack-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 11px; border-radius: 11px;
+    background: var(--lens-recessed); border: 1px solid var(--lens-hairline);
+  }
+  .pk-t { font-size: 12px; font-weight: 600; color: var(--lens-text); }
+  .pk-t.ok { color: var(--lens-green); }
+  .pk-s { font-size: 10.5px; color: var(--lens-muted); margin-top: 2px; }
+  .pk-btn {
+    height: 28px; padding: 0 11px; border-radius: 8px; border: none;
+    background: var(--lens-ivory); color: var(--lens-ivory-fg);
+    font-size: 11px; font-weight: 700; cursor: pointer; flex-shrink: 0;
+  }
+  .pk-btn.ghost {
+    background: var(--lens-surface); color: var(--lens-text); border: 1px solid var(--lens-hairline);
+  }
+</style>
+</head>
+<body>
+<div class="host">
+  <div class="sysbar"><span class="mono">22:25</span><span class="mono">5G · 83%</span></div>
+  <div class="mock-app">
+    <div class="mock-card">
+      <div class="mock-t">新着お知らせ · 配送状況</div>
+      <div class="mock-s">お荷物は現在、東京ベース店を通過しました。本日18:00〜20:00のお届け予定です。</div>
+    </div>
+    <div class="mock-card">
+      <div class="mock-t">クーポン適用条件</div>
+      <div class="mock-s">対象商品を税込3,000円以上ご購入で500円OFF（一部店舗を除く）</div>
+    </div>
+  </div>
+
+  <!-- Top: Result card demonstrating non-blocking fallback -->
+  <div class="top-card">
+    <div class="tc-head">
+      <div class="tc-meta">
+        <span>原位贴译 · AI 译文</span>
+        <span id="cardEngineTag" class="tc-tag">识图 · 内置轻量兜底</span>
+      </div>
+      <span style="font-size:10.5px;color:#A69D91;">演示：默认选高精度但未下载时不阻塞</span>
+    </div>
+    <div class="tc-body">
+      您的包裹目前已通过东京中转站，预计今日 18:00–20:00 送达。
+    </div>
+    <div id="cardNudge" class="tc-nudge">
+      <span>漏字或小字不清？下载 PP-OCRv5 高精度包（18.4 MB）可显著提升机器字召回</span>
+      <button class="tc-nudge-btn" onclick="quickDownload()">一键下载</button>
+    </div>
+  </div>
+
+  <!-- Bottom: Quick Settings Overlay -->
+  <div class="quick-sheet">
+    <div class="qs-head">
+      <div class="qs-title">浮镜译 · 快捷设置</div>
+      <div class="qs-close"><anjian-icon name="x" size="13"></anjian-icon></div>
+    </div>
+
+    <div class="qs-label">端侧识字引擎</div>
+    <div class="qs-seg two">
+      <button id="qPaddle" class="qs-btn active" onclick="setQEngine('paddle')">高精度 (PP-OCRv5)</button>
+      <button id="qMlkit" class="qs-btn" onclick="setQEngine('mlkit')">内置轻量 (ML Kit)</button>
+    </div>
+
+    <div class="qs-label">识图精度</div>
+    <div class="qs-seg three">
+      <button class="qs-btn" onclick="setQMode(this)">快速</button>
+      <button class="qs-btn active" onclick="setQMode(this)">增强</button>
+      <button class="qs-btn" onclick="setQMode(this)">看图直译</button>
+    </div>
+
+    <div class="qs-label">离线模型包</div>
+    <div class="pack-row">
+      <div>
+        <div id="ocrPkTitle" class="pk-t">PP-OCRv5 高精度识字包未下载</div>
+        <div id="ocrPkSub" class="pk-s">约 18.4 MB · 下载前自动用内置轻量引擎兜底</div>
+      </div>
+      <button id="ocrPkBtn" class="pk-btn" onclick="quickDownload()">下载</button>
+    </div>
+
+    <div class="pack-row">
+      <div>
+        <div class="pk-t ok">日 / 中 离线翻译包已就绪</div>
+        <div class="pk-s">本地优先与仅离线模式可秒出大意</div>
+      </div>
+      <span style="font-size:11px;color:#88B397;font-weight:600;">已安装</span>
+    </div>
+  </div>
+</div>
+
+<script>
+  let qEngine = 'paddle';
+  let ocrReady = false;
+  let downloading = false;
+
+  function renderQuick() {
+    document.getElementById('qPaddle').classList.toggle('active', qEngine === 'paddle');
+    document.getElementById('qMlkit').classList.toggle('active', qEngine === 'mlkit');
+
+    const tag = document.getElementById('cardEngineTag');
+    const nudge = document.getElementById('cardNudge');
+    const pkT = document.getElementById('ocrPkTitle');
+    const pkS = document.getElementById('ocrPkSub');
+    const pkB = document.getElementById('ocrPkBtn');
+
+    if (qEngine === 'mlkit') {
+      tag.className = 'tc-tag';
+      tag.textContent = '识图 · 内置轻量 (ML Kit)';
+      nudge.style.display = 'none';
+    } else if (ocrReady) {
+      tag.className = 'tc-tag ok';
+      tag.textContent = '识图 · PP-OCRv5 高精度';
+      nudge.style.display = 'none';
+    } else {
+      tag.className = 'tc-tag';
+      tag.textContent = '识图 · 内置轻量兜底';
+      nudge.style.display = 'flex';
+    }
+
+    if (ocrReady) {
+      pkT.className = 'pk-t ok';
+      pkT.textContent = 'PP-OCRv5 高精度识字包已就绪';
+      pkS.textContent = '18.4 MB · 已接管拖拽、框选与全屏双语识字';
+      pkB.className = 'pk-btn ghost';
+      pkB.textContent = '移除';
+    } else if (downloading) {
+      pkT.className = 'pk-t';
+      pkT.textContent = '正在下载 PP-OCRv5 识字包…';
+      pkS.textContent = '后台下载中，不中断当前翻译';
+      pkB.className = 'pk-btn ghost';
+      pkB.textContent = '下载中…';
+    } else {
+      pkT.className = 'pk-t';
+      pkT.textContent = 'PP-OCRv5 高精度识字包未下载';
+      pkS.textContent = '约 18.4 MB · 下载前自动用内置轻量引擎兜底';
+      pkB.className = 'pk-btn';
+      pkB.textContent = '下载';
+    }
+  }
+
+  function setQEngine(e) { qEngine = e; renderQuick(); }
+  function setQMode(btn) {
+    btn.parentElement.querySelectorAll('.qs-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+  }
+  function quickDownload() {
+    if (ocrReady) { ocrReady = false; renderQuick(); return; }
+    if (downloading) return;
+    downloading = true;
+    renderQuick();
+    setTimeout(() => { downloading = false; ocrReady = true; renderQuick(); }, 900);
+  }
+  renderQuick();
+</script>
+</body>
+</html>

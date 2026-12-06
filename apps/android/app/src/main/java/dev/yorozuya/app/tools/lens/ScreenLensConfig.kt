@@ -42,6 +42,17 @@ enum class LensTranslationMode(val label: String, val shortLabel: String, val su
 }
 
 /**
+ * 端侧离线识字（OCR）引擎选型：
+ * - [PADDLE_PP_OCR_V5]：默认推荐，按需下载约 18.4MB ONNX 模型包（DBNet++ 检测 + PP-OCRv5 日/中/英多语种识别），
+ *   未下载完成前自动无感降级到内置轻量引擎；
+ * - [MLKIT_LIGHT]：随应用内置、免下载的轻量引擎，零额外存储占用。
+ */
+enum class LensOcrEngineType(val label: String, val shortLabel: String) {
+    PADDLE_PP_OCR_V5("高精度 (PP-OCRv5)", "PP-OCRv5"),
+    MLKIT_LIGHT("内置轻量 (ML Kit)", "ML Kit"),
+}
+
+/**
  * 屏幕识图的速度/精度档位（面向无法直接读取原生文字的图片/漫画/游戏区域）。
  */
 enum class LensOcrQualityMode(val label: String, val shortLabel: String) {
@@ -96,6 +107,7 @@ enum class LensResultStyle(val label: String, val shortLabel: String) {
 data class ScreenLensConfig(
     val capturePreference: CapturePreference = CapturePreference.AUTO_HYBRID,
     val translationMode: LensTranslationMode = LensTranslationMode.LOCAL_FIRST_THEN_AI,
+    val ocrEngineType: LensOcrEngineType = LensOcrEngineType.PADDLE_PP_OCR_V5,
     val ocrQualityMode: LensOcrQualityMode = LensOcrQualityMode.ENHANCED,
     val autoVisualOnLowConfidence: Boolean = true,
     val showSourceTrustBadge: Boolean = true,
@@ -129,6 +141,7 @@ class ScreenLensPreferencesRepository(private val context: Context) {
     private object Keys {
         val CAPTURE_PREF = stringPreferencesKey("capture_preference")
         val TRANS_MODE = stringPreferencesKey("translation_mode")
+        val OCR_ENGINE = stringPreferencesKey("ocr_engine_type")
         val OCR_QUALITY = stringPreferencesKey("ocr_quality_mode")
         val AUTO_VISUAL_LOW_CONF = booleanPreferencesKey("auto_visual_low_conf")
         val SHOW_TRUST_BADGE = booleanPreferencesKey("show_source_trust_badge")
@@ -170,6 +183,9 @@ class ScreenLensPreferencesRepository(private val context: Context) {
                 CapturePreference.valueOf(p[Keys.CAPTURE_PREF] ?: CapturePreference.AUTO_HYBRID.name)
             }.getOrDefault(CapturePreference.AUTO_HYBRID),
             translationMode = parseMode(p[Keys.TRANS_MODE]),
+            ocrEngineType = runCatching {
+                LensOcrEngineType.valueOf(p[Keys.OCR_ENGINE] ?: LensOcrEngineType.PADDLE_PP_OCR_V5.name)
+            }.getOrDefault(LensOcrEngineType.PADDLE_PP_OCR_V5),
             ocrQualityMode = runCatching {
                 LensOcrQualityMode.valueOf(p[Keys.OCR_QUALITY] ?: LensOcrQualityMode.ENHANCED.name)
             }.getOrDefault(LensOcrQualityMode.ENHANCED),
@@ -224,6 +240,7 @@ class ScreenLensPreferencesRepository(private val context: Context) {
             val next = transform(current)
             p[Keys.CAPTURE_PREF] = next.capturePreference.name
             p[Keys.TRANS_MODE] = next.translationMode.name
+            p[Keys.OCR_ENGINE] = next.ocrEngineType.name
             p[Keys.OCR_QUALITY] = next.ocrQualityMode.name
             p[Keys.AUTO_VISUAL_LOW_CONF] = next.autoVisualOnLowConfidence
             p[Keys.SHOW_TRUST_BADGE] = next.showSourceTrustBadge

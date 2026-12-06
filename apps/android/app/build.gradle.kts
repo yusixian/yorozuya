@@ -99,8 +99,8 @@ android {
         applicationId = "dev.yorozuya.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 57
-        versionName = "0.1.56"
+        versionCode = 58
+        versionName = "0.1.57"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
         buildConfigField("String", "REPO_SLUG", "\"$gitRepoSlug\"")
@@ -126,6 +126,8 @@ android {
         jniLibs {
             // minSdk 26 默认以 STORED 未压缩方式打包 .so；开启压缩打包可显著降低 APK 体积，安装时系统自动解压
             useLegacyPackaging = true
+            // 仅打包 arm64-v8a 与 x86_64，排除未启用 ABI 避免与 sherpa-onnx x86 内置 libonnxruntime.so 冲突
+            excludes += setOf("lib/x86/**", "lib/armeabi-v7a/**")
         }
         resources {
             excludes += setOf(
@@ -230,6 +232,7 @@ dependencies {
     implementation(libs.commons.compress)
     implementation(libs.mlkit.text.recognition.japanese)
     implementation(libs.mlkit.translate)
+    implementation(libs.onnxruntime.android)
     implementation(files("libs/sherpa-onnx-static-link-onnxruntime-2.0.3.aar"))
 
     debugImplementation(libs.androidx.ui.tooling)

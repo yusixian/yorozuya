@@ -713,6 +713,7 @@ data class FloatingResultUiState(
     val showTrustBadge: Boolean = true,
     val ocrConfidence: Float? = null,
     val lowConfidenceTokens: List<String> = emptyList(),
+    val showPaddleOcrDownloadNudge: Boolean = false,
 )
 
 /**
@@ -742,6 +743,7 @@ internal fun FloatingResultCardOverlay(
     onRetranslateSource: (String) -> Unit,
     onRequestUnpinForEdit: () -> Unit,
     onSaveRecord: () -> Unit,
+    onDownloadPaddleOcr: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -1186,6 +1188,41 @@ internal fun FloatingResultCardOverlay(
                                     fontSize = 11.sp,
                                     lineHeight = 16.sp,
                                 )
+                            }
+                        }
+
+                        if (state.showPaddleOcrDownloadNudge) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(LensAmber.copy(alpha = 0.14f))
+                                    .border(1.dp, LensAmber.copy(alpha = 0.34f), RoundedCornerShape(9.dp))
+                                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "暂用轻量识字 · 下载 PP-OCRv5（${OcrModelManager.APPROX_TOTAL_MB_TEXT}）更准",
+                                    color = Color(0xFFECD0AC),
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 14.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(LensIvory)
+                                        .clickable(onClick = onDownloadPaddleOcr)
+                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                ) {
+                                    Text(
+                                        text = "一键下载",
+                                        color = LensInk,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
                             }
                         }
 
@@ -2780,8 +2817,12 @@ internal fun FullScreenBilingualOverlay(
 internal fun QuickSettingsOverlay(
     config: ScreenLensConfig,
     packStatus: OfflinePackStatus,
+    ocrModelState: OcrModelInstallState = OcrModelInstallState.NotInstalled,
     cacheCount: Int,
     onUpdateConfig: ((ScreenLensConfig) -> ScreenLensConfig) -> Unit,
+    onDownloadPaddleOcr: () -> Unit = {},
+    onCancelPaddleOcrDownload: () -> Unit = {},
+    onDeletePaddleOcr: () -> Unit = {},
     onDownloadOfflinePacks: () -> Unit,
     onClearCache: () -> Unit,
     onOpenFullHub: () -> Unit,
@@ -2911,6 +2952,89 @@ internal fun QuickSettingsOverlay(
                         onUpdateConfig { it.copy(translationMode = LensTranslationMode.entries[idx]) }
                     },
                 )
+
+                // 端侧识字引擎切换
+                QuickSectionLabel("端侧识字引擎")
+                QuickSegmentRow(
+                    options = LensOcrEngineType.entries.map { it.label },
+                    selectedIndex = LensOcrEngineType.entries.indexOf(config.ocrEngineType).coerceAtLeast(0),
+                    onSelect = { idx ->
+                        onUpdateConfig { it.copy(ocrEngineType = LensOcrEngineType.entries[idx]) }
+                    },
+                )
+
+                // PP-OCRv5 高精度识字包状态条
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(LensRecessed)
+                        .border(1.dp, LensHairline, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = when (ocrModelState) {
+                                is OcrModelInstallState.Installed -> "PP-OCRv5 高精度识字包已就绪"
+                                is OcrModelInstallState.Downloading -> "正在下载 PP-OCRv5 (${(ocrModelState.progress * 100).roundToInt()}%)"
+                                is OcrModelInstallState.Error -> "PP-OCRv5 下载失败"
+                                OcrModelInstallState.NotInstalled -> "PP-OCRv5 高精度识字包未下载"
+                            },
+                            color = if (ocrModelState is OcrModelInstallState.Installed) LensSuccess else LensTextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = when (ocrModelState) {
+                                is OcrModelInstallState.Installed -> "约 ${String.format(java.util.Locale.US, "%.1f", ocrModelState.sizeBytes / (1024f * 1024f))} MB · 支持日/中/英混排强召回"
+                                is OcrModelInstallState.Downloading -> ocrModelState.stepLabel
+                                is OcrModelInstallState.Error -> ocrModelState.message
+                                OcrModelInstallState.NotInstalled -> "约 ${OcrModelManager.APPROX_TOTAL_MB_TEXT} · 下载前自动用轻量引擎兜底"
+                            },
+                            color = LensTextSecondary,
+                            fontSize = 10.5.sp,
+                        )
+                    }
+                    when (ocrModelState) {
+                        is OcrModelInstallState.Installed -> {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(LensCardBg)
+                                    .border(1.dp, LensHairline, RoundedCornerShape(8.dp))
+                                    .clickable(onClick = onDeletePaddleOcr)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Text("移除", color = LensTextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        is OcrModelInstallState.Downloading -> {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(LensCardBg)
+                                    .border(1.dp, LensHairline, RoundedCornerShape(8.dp))
+                                    .clickable(onClick = onCancelPaddleOcrDownload)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Text("取消", color = LensTextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        else -> {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(LensIvory)
+                                    .clickable(onClick = onDownloadPaddleOcr)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Text("下载", color = LensInk, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
 
                 // 识图速度与精度三档自选
                 QuickSectionLabel("识图精度")

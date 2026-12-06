@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="anjian-icons" content="1" />
+<title>方案 B · 顶部分段切换 + 下方独立下载条</title>
+<style>
+  :root {
+    --bg: #141210; --card: #1C1916; --recessed: #13110F;
+    --hairline: rgba(244, 239, 230, 0.08);
+    --text: #F4EFE6; --text-2: #CFC6BA; --muted: #9C9387;
+    --amber: #D9A773; --amber-soft: rgba(217, 167, 115, 0.14); --amber-border: rgba(217, 167, 115, 0.40);
+    --green: #88B397; --ivory: #EFE9DE; --ivory-fg: #161412;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell { height: 100%; display: flex; flex-direction: column; padding: 22px 24px; gap: 16px; }
+  .head { display: flex; align-items: center; justify-content: space-between; }
+  .h-title { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+  .h-badge {
+    font-size: 11px; font-weight: 700; padding: 4px 11px; border-radius: 999px;
+    background: rgba(244,239,230,0.07); color: var(--text-2); border: 1px solid var(--hairline);
+  }
+  .sec-label { font-size: 11.5px; font-weight: 700; color: var(--muted); letter-spacing: 0.04em; }
+  .card {
+    background: var(--card); border: 1px solid var(--hairline);
+    border-radius: 16px; padding: 15px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .sub-h { font-size: 13px; font-weight: 600; color: var(--text); }
+  .seg {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px;
+    padding: 4px; border-radius: 11px; background: var(--recessed); border: 1px solid var(--hairline);
+  }
+  .seg.three { grid-template-columns: repeat(3, 1fr); }
+  .seg-item {
+    height: 34px; border-radius: 8px; display: flex; align-items: center; justify-content: center;
+    font-size: 12.5px; font-weight: 600; color: var(--muted);
+  }
+  .seg-item.active { background: var(--ivory); color: var(--ivory-fg); font-weight: 700; }
+  .desc { font-size: 11.5px; color: var(--muted); line-height: 1.5; margin-top: -3px; }
+  .divider { height: 1px; background: var(--hairline); }
+
+  .dl-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 12px; border-radius: 11px; background: var(--recessed); border: 1px solid var(--hairline);
+  }
+  .dl-t { font-size: 12.5px; font-weight: 600; }
+  .dl-s { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .btn-ivory {
+    height: 30px; padding: 0 13px; border-radius: 9px; background: var(--ivory); color: var(--ivory-fg);
+    font-size: 11.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
+  }
+
+  .notes-card {
+    margin-top: auto;
+    background: #1B1815; border: 1px solid var(--hairline);
+    border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 7px;
+  }
+  .nc-h { font-size: 13px; font-weight: 700; color: var(--text); }
+  .nc-li { font-size: 12px; color: var(--muted); line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="head">
+    <div class="h-title">方案 B · 分段切换 + 独立下载条</div>
+    <div class="h-badge">极简紧凑</div>
+  </div>
+
+  <div class="sec-label">识图与精读（所有设置压缩在单张卡片内）</div>
+  <div class="card">
+    <div class="sub-h">端侧识字引擎</div>
+    <div class="seg">
+      <div class="seg-item active">高精度 (PP-OCRv5)</div>
+      <div class="seg-item">内置轻量 (ML Kit)</div>
+    </div>
+    <div class="desc">推荐默认：针对屏幕机器字、UI 按钮与小字强化召回；未下载模型包前自动使用内置轻量引擎兜底。</div>
+
+    <div class="dl-row">
+      <div>
+        <div class="dl-t">PP-OCRv5 离线识字包 · 未下载</div>
+        <div class="dl-s">约 18.4 MB · 支持日 / 中 / 英混排</div>
+      </div>
+      <div class="btn-ivory"><anjian-icon name="download" size="13"></anjian-icon>下载</div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="sub-h">识图速度与精度</div>
+    <div class="seg three">
+      <div class="seg-item">快速</div>
+      <div class="seg-item active">增强</div>
+      <div class="seg-item">看图直译</div>
+    </div>
+    <div class="desc">第一路原图干净放大直出，漏字或低信心时自动反色二路精校。</div>
+  </div>
+
+  <div class="notes-card">
+    <div class="nc-h">方案 B 权衡</div>
+    <div class="nc-li">• 优点：垂直空间最省，完全复用现有的 `YorozuyaSegmentedBar` 与离线包行样式，改动量最小。</div>
+    <div class="nc-li">• 缺点：两个引擎的差异只靠一行小字解释，新用户需要点切换才能看到另一项的特点；切回「内置轻量」时下方下载条需要折叠或弱化。</div>
+    <div class="nc-li">• 适用场景：如果你更偏好「屏幕翻译中心」页面越短越好，且悬浮快捷设置里也保持同样分段样式。</div>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="anjian-icons" content="1" />
+<title>可交互原型 · 屏幕翻译中心「识图引擎」设置</title>
+<style>
+  :root {
+    --bg: #141210;
+    --bg-right: #161411;
+    --card: #1C1916;
+    --card-2: #221E1A;
+    --recessed: #13110F;
+    --hairline: rgba(244, 239, 230, 0.08);
+    --text: #F4EFE6;
+    --text-2: #CFC6BA;
+    --muted: #9C9387;
+    --amber: #D9A773;
+    --amber-soft: rgba(217, 167, 115, 0.14);
+    --amber-border: rgba(217, 167, 115, 0.42);
+    --green: #88B397;
+    --green-soft: rgba(136, 179, 151, 0.13);
+    --green-border: rgba(136, 179, 151, 0.30);
+    --ivory: #EFE9DE;
+    --ivory-fg: #161412;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .shell { height: 100%; display: flex; flex-direction: column; }
+  .sysbar {
+    height: 32px; padding: 0 20px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 600; color: #8E857A;
+  }
+  .topbar {
+    height: 52px; padding: 0 18px;
+    border-top: 1px solid var(--hairline);
+    border-bottom: 1px solid var(--hairline);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .tb-left { display: flex; align-items: center; gap: 10px; }
+  .back-btn {
+    width: 32px; height: 32px; border-radius: 10px;
+    background: #1E1B18; border: 1px solid var(--hairline);
+    display: flex; align-items: center; justify-content: center; color: var(--text-2);
+  }
+  .tb-title { font-size: 15.5px; font-weight: 700; letter-spacing: -0.02em; }
+  .tb-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11px; font-weight: 600;
+    padding: 5px 10px; border-radius: 999px;
+    background: var(--green-soft); border: 1px solid var(--green-border); color: var(--green);
+  }
+  .tb-pill.warn {
+    background: var(--amber-soft); border-color: var(--amber-border); color: var(--amber);
+  }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+  .content {
+    flex: 1; padding: 16px 20px 18px;
+    display: flex; flex-direction: column; gap: 13px;
+    overflow: hidden;
+  }
+
+  .sec-row { display: flex; align-items: center; justify-content: space-between; }
+  .sec-label { font-size: 11.5px; font-weight: 700; color: var(--muted); letter-spacing: 0.04em; }
+  .demo-bar { display: flex; align-items: center; gap: 6px; }
+  .demo-btn {
+    height: 22px; padding: 0 9px; border-radius: 999px;
+    background: #231F1B; border: 1px solid var(--hairline);
+    color: var(--text-2); font-size: 10.5px; font-weight: 600; cursor: pointer;
+  }
+  .demo-btn:hover { border-color: var(--amber-border); color: var(--amber); }
+
+  .card {
+    background: var(--card); border: 1px solid var(--hairline);
+    border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 12px;
+  }
+
+  .engine-grid { display: flex; flex-direction: column; gap: 10px; }
+  .eng-opt {
+    background: var(--recessed); border: 1.2px solid var(--hairline);
+    border-radius: 13px; padding: 12px 13px; cursor: pointer;
+    display: flex; flex-direction: column; gap: 9px;
+    transition: border-color .15s, background .15s;
+  }
+  .eng-opt.active {
+    background: rgba(217, 167, 115, 0.07);
+    border-color: var(--amber-border);
+  }
+  .eng-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .eng-left { display: flex; align-items: flex-start; gap: 10px; flex: 1; min-width: 0; }
+  .radio {
+    width: 18px; height: 18px; border-radius: 50%; margin-top: 1px; flex-shrink: 0;
+    border: 1.5px solid #5B534B; display: flex; align-items: center; justify-content: center;
+  }
+  .eng-opt.active .radio { border-color: var(--amber); }
+  .radio-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--amber); display: none; }
+  .eng-opt.active .radio-dot { display: block; }
+
+  .eng-title-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .eng-title { font-size: 14px; font-weight: 700; color: var(--text); }
+  .badge {
+    font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+    background: var(--amber-soft); color: var(--amber); border: 1px solid rgba(217,167,115,0.28);
+  }
+  .badge.neutral {
+    background: rgba(244,239,230,0.07); color: var(--text-2); border-color: var(--hairline);
+  }
+  .badge.ok {
+    background: var(--green-soft); color: var(--green); border-color: var(--green-border);
+  }
+  .eng-desc { font-size: 11.5px; color: var(--muted); line-height: 1.45; margin-top: 3px; }
+
+  .model-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 11px; border-radius: 10px;
+    background: #1A1714; border: 1px solid var(--hairline);
+  }
+  .mb-info { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+  .mb-title { font-size: 12px; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 6px; }
+  .mb-sub { font-size: 10.5px; color: var(--muted); }
+  .prog-track {
+    height: 4px; border-radius: 99px; background: rgba(244,239,230,0.09); overflow: hidden; margin-top: 3px;
+  }
+  .prog-fill { height: 100%; background: var(--amber); border-radius: 99px; transition: width .12s linear; }
+
+  .btn-primary {
+    height: 30px; padding: 0 12px; border-radius: 9px; border: none;
+    background: var(--ivory); color: var(--ivory-fg);
+    font-size: 11.5px; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
+  }
+  .btn-ghost {
+    height: 30px; padding: 0 11px; border-radius: 9px;
+    background: rgba(244,239,230,0.06); border: 1px solid var(--hairline);
+    color: var(--text-2); font-size: 11.5px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
+  }
+
+  .fallback-note {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 11px; border-radius: 10px;
+    background: rgba(217, 167, 115, 0.09); border: 1px solid rgba(217, 167, 115, 0.25);
+    font-size: 11px; color: #E8C59B; line-height: 1.4;
+  }
+
+  .seg {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px;
+    padding: 4px; border-radius: 11px; background: var(--recessed); border: 1px solid var(--hairline);
+  }
+  .seg-item {
+    height: 32px; border-radius: 8px; border: none; background: transparent;
+    color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .seg-item.active { background: var(--ivory); color: var(--ivory-fg); font-weight: 700; }
+
+  .divider { height: 1px; background: var(--hairline); }
+
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .row-t { font-size: 13px; font-weight: 600; color: var(--text); }
+  .row-s { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+  .switch {
+    width: 40px; height: 22px; border-radius: 999px; background: #2D2823;
+    border: 1px solid var(--hairline); position: relative; cursor: pointer; flex-shrink: 0;
+    transition: background .15s;
+  }
+  .switch.on { background: var(--amber); border-color: var(--amber); }
+  .switch::after {
+    content: ""; position: absolute; top: 2px; left: 2px;
+    width: 16px; height: 16px; border-radius: 50%; background: #F4EFE6;
+    transition: transform .15s;
+  }
+  .switch.on::after { transform: translateX(18px); background: #161412; }
+
+  .pipeline-strip {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+  }
+  .pipe-chip {
+    background: var(--recessed); border: 1px solid var(--hairline);
+    border-radius: 11px; padding: 9px 10px;
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .pipe-k { font-size: 10.5px; font-weight: 700; color: var(--green); }
+  .pipe-v { font-size: 10.5px; color: var(--muted); line-height: 1.35; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="sysbar">
+    <span class="mono">22:24</span>
+    <span>万事屋 · 屏幕翻译设置</span>
+    <span class="mono">5G · 84%</span>
+  </div>
+  <div class="topbar">
+    <div class="tb-left">
+      <div class="back-btn"><anjian-icon name="arrow-left" size="15"></anjian-icon></div>
+      <div class="tb-title">浮镜译 · 识图与精读</div>
+    </div>
+    <div id="topStatus" class="tb-pill warn"><span class="dot"></span><span id="topStatusText">高精度未下载 · 暂用内置兜底</span></div>
+  </div>
+
+  <div class="content">
+    <div class="sec-row">
+      <span class="sec-label">端侧识字引擎（OCR）</span>
+      <div class="demo-bar">
+        <button class="demo-btn" onclick="setModelState('missing')">模拟未下载</button>
+        <button class="demo-btn" onclick="startDownload()">模拟下载</button>
+        <button class="demo-btn" onclick="setModelState('ready')">模拟已就绪</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="engine-grid">
+        <!-- Option 1: PaddleOCR -->
+        <div id="optPaddle" class="eng-opt active" onclick="selectEngine('paddle')">
+          <div class="eng-top">
+            <div class="eng-left">
+              <div class="radio"><div class="radio-dot"></div></div>
+              <div>
+                <div class="eng-title-row">
+                  <span class="eng-title">高精度引擎（PP-OCRv5）</span>
+                  <span class="badge">推荐 · 默认</span>
+                  <span id="paddleReadyBadge" class="badge ok" style="display:none;">已就绪</span>
+                </div>
+                <div class="eng-desc">针对屏幕机器字、UI 按钮、暗底白字与密排小字优化，日 / 中 / 英混排一次精准召回。</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="model-bar" onclick="event.stopPropagation()">
+            <div class="mb-info">
+              <div class="mb-title" id="mbTitle">PP-OCRv5 离线识字包 · 约 18.4 MB</div>
+              <div class="mb-sub" id="mbSub">按需下载到本地，不占 APK 体积，全程离线运行</div>
+              <div id="progWrap" class="prog-track" style="display:none;">
+                <div id="progFill" class="prog-fill" style="width:0%"></div>
+              </div>
+            </div>
+            <button id="mbAction" class="btn-primary" onclick="handleModelAction()">
+              <anjian-icon name="download" size="13"></anjian-icon><span>下载</span>
+            </button>
+          </div>
+
+          <div id="fallbackNote" class="fallback-note">
+            <anjian-icon name="info" size="14"></anjian-icon>
+            <span>当前模型包尚未下载：拖拽/全屏翻译仍可立即使用，会自动临时回退到「内置轻量引擎」，下载完成后自动切换。</span>
+          </div>
+        </div>
+
+        <!-- Option 2: ML Kit -->
+        <div id="optMlkit" class="eng-opt" onclick="selectEngine('mlkit')">
+          <div class="eng-top">
+            <div class="eng-left">
+              <div class="radio"><div class="radio-dot"></div></div>
+              <div>
+                <div class="eng-title-row">
+                  <span class="eng-title">内置轻量引擎（ML Kit）</span>
+                  <span class="badge neutral">免下载</span>
+                </div>
+                <div class="eng-desc">随应用内置，零额外存储占用；适合常规大字，小号 UI 字与低反差画面召回率较弱。</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sec-label">识图策略与自动升级</div>
+    <div class="card">
+      <div class="seg">
+        <button class="seg-item" data-q="fast" onclick="selectQuality('fast')">快速</button>
+        <button class="seg-item active" data-q="enhanced" onclick="selectQuality('enhanced')">增强</button>
+        <button class="seg-item" data-q="visual" onclick="selectQuality('visual')">看图直译</button>
+      </div>
+      <div id="qDesc" class="row-s" style="margin-top:-4px;">第一路原图干净放大直出，漏字或低信心时自动反色二路精校</div>
+
+      <div class="divider"></div>
+
+      <div class="row">
+        <div>
+          <div class="row-t">把握低或漏字时自动看图直译</div>
+          <div class="row-s">花体字、模糊截图或大选区仅识出极少字时自动交由视觉模型</div>
+        </div>
+        <div id="swAutoVisual" class="switch on" onclick="this.classList.toggle('on')"></div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="row">
+        <div>
+          <div class="row-t">全屏双语：无障碍与 OCR 空间融合</div>
+          <div class="row-s">原生控件直读 + 图片/海报区域 OCR 自动补齐，单屏上限提升至 28 块</div>
+        </div>
+        <div id="swFusion" class="switch on" onclick="this.classList.toggle('on')"></div>
+      </div>
+    </div>
+
+    <div class="sec-label">方案 B 管线修复（两款引擎同步受益）</div>
+    <div class="pipeline-strip">
+      <div class="pipe-chip">
+        <div class="pipe-k">① 全屏高清分块</div>
+        <div class="pipe-v">告别 1280px 压糊，长屏重叠双块扫描救回小字</div>
+      </div>
+      <div class="pipe-chip">
+        <div class="pipe-k">② 取消盲目锐化</div>
+        <div class="pipe-v">第一路干净原图直出，反色高对比留作二路补救</div>
+      </div>
+      <div class="pipe-chip">
+        <div class="pipe-k">③ 召回优先择优</div>
+        <div class="pipe-v">按有效字数×置信度择优，杜绝“保少弃多”</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  let engine = 'paddle';
+  let modelState = 'missing'; // missing | downloading | ready
+  let dlTimer = null;
+
+  function render() {
+    document.getElementById('optPaddle').classList.toggle('active', engine === 'paddle');
+    document.getElementById('optMlkit').classList.toggle('active', engine === 'mlkit');
+
+    const topPill = document.getElementById('topStatus');
+    const topText = document.getElementById('topStatusText');
+    const badge = document.getElementById('paddleReadyBadge');
+    const mbTitle = document.getElementById('mbTitle');
+    const mbSub = document.getElementById('mbSub');
+    const progWrap = document.getElementById('progWrap');
+    const mbAction = document.getElementById('mbAction');
+    const fallback = document.getElementById('fallbackNote');
+
+    if (engine === 'mlkit') {
+      topPill.className = 'tb-pill';
+      topText.textContent = '当前生效：内置轻量 (ML Kit)';
+      fallback.style.display = 'none';
+    } else if (modelState === 'ready') {
+      topPill.className = 'tb-pill';
+      topText.textContent = '当前生效：PP-OCRv5 高精度';
+      fallback.style.display = 'none';
+    } else if (modelState === 'downloading') {
+      topPill.className = 'tb-pill warn';
+      topText.textContent = '高精度包下载中 · 暂用内置兜底';
+      fallback.style.display = 'flex';
+    } else {
+      topPill.className = 'tb-pill warn';
+      topText.textContent = '高精度未下载 · 暂用内置兜底';
+      fallback.style.display = 'flex';
+    }
+
+    badge.style.display = modelState === 'ready' ? 'inline-flex' : 'none';
+    if (modelState === 'missing') {
+      mbTitle.textContent = 'PP-OCRv5 离线识字包 · 约 18.4 MB';
+      mbSub.textContent = '按需下载到本地，不占 APK 体积，全程离线运行';
+      progWrap.style.display = 'none';
+      mbAction.className = 'btn-primary';
+      mbAction.innerHTML = '<anjian-icon name="download" size="13"></anjian-icon><span>下载</span>';
+    } else if (modelState === 'downloading') {
+      mbTitle.textContent = '正在下载 PP-OCRv5 识字包…';
+      progWrap.style.display = 'block';
+      mbAction.className = 'btn-ghost';
+      mbAction.innerHTML = '<span>取消</span>';
+    } else {
+      mbTitle.textContent = 'PP-OCRv5 离线识字包已就绪（18.4 MB）';
+      mbSub.textContent = '包含 DBNet 检测 + 多语种识别模型（日 / 中 / 英）';
+      progWrap.style.display = 'none';
+      mbAction.className = 'btn-ghost';
+      mbAction.innerHTML = '<anjian-icon name="trash-2" size="13"></anjian-icon><span>移除</span>';
+    }
+  }
+
+  function selectEngine(e) {
+    engine = e;
+    render();
+  }
+
+  function setModelState(s) {
+    if (dlTimer) { clearInterval(dlTimer); dlTimer = null; }
+    modelState = s;
+    render();
+  }
+
+  function startDownload() {
+    if (dlTimer) clearInterval(dlTimer);
+    modelState = 'downloading';
+    let pct = 8;
+    render();
+    const fill = document.getElementById('progFill');
+    const sub = document.getElementById('mbSub');
+    fill.style.width = pct + '%';
+    sub.textContent = `已下载 ${(18.4 * pct / 100).toFixed(1)} / 18.4 MB（${pct}%）`;
+    dlTimer = setInterval(() => {
+      pct += 16;
+      if (pct >= 100) {
+        clearInterval(dlTimer);
+        dlTimer = null;
+        modelState = 'ready';
+        render();
+      } else {
+        fill.style.width = pct + '%';
+        sub.textContent = `已下载 ${(18.4 * pct / 100).toFixed(1)} / 18.4 MB（${pct}%）`;
+      }
+    }, 240);
+  }
+
+  function handleModelAction() {
+    if (modelState === 'missing') startDownload();
+    else if (modelState === 'downloading') setModelState('missing');
+    else setModelState('missing');
+  }
+
+  const qDescriptions = {
+    fast: '单路极速识别，省电低延迟，适合清晰大号正文',
+    enhanced: '第一路原图干净放大直出，漏字或低信心时自动反色二路精校',
+    visual: '图片区域直接交由视觉模型直译，断网自动回退离线引擎'
+  };
+  function selectQuality(q) {
+    document.querySelectorAll('.seg-item').forEach(el => {
+      el.classList.toggle('active', el.dataset.q === q);
+    });
+    document.getElementById('qDesc').textContent = qDescriptions[q];
+  }
+
+  render();
+</script>
+</body>
+</html>

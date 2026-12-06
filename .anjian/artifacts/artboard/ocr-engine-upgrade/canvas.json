@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "title": "端侧 OCR 引擎升级（PP-OCRv5 默认按需下载 + ML Kit 可选 + 管线召回修复）",
+  "activePage": "ocr-upgrade-design",
+  "pages": [
+    {
+      "id": "ocr-upgrade-design",
+      "name": "OCR 引擎升级 · 交互原型与设置形态对比"
+    }
+  ],
+  "boards": {
+    "ocr-hub-proto": {
+      "file": "pages/ocr-upgrade-design/ocr-hub-proto.html",
+      "page": "ocr-upgrade-design",
+      "x": 0,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "可交互原型 · 屏幕翻译中心「端侧识字引擎」设置（点 PLAY 体验下载 / 切换 / 自动兜底）",
+      "interactive": true
+    },
+    "ocr-quick-overlay": {
+      "file": "pages/ocr-upgrade-design/ocr-quick-overlay.html",
+      "page": "ocr-upgrade-design",
+      "x": 760,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "可交互原型 · 悬浮快捷设置 & 首次未下载无感兜底引导",
+      "interactive": true
+    },
+    "ocr-opt-a-unified": {
+      "file": "pages/ocr-upgrade-design/ocr-opt-a-unified.html",
+      "page": "ocr-upgrade-design",
+      "x": 0,
+      "y": 1240,
+      "w": 680,
+      "h": 960,
+      "title": "方案 A（推荐）· 引擎与模型包一体化卡片（同源离线语音）"
+    },
+    "ocr-opt-b-segmented": {
+      "file": "pages/ocr-upgrade-design/ocr-opt-b-segmented.html",
+      "page": "ocr-upgrade-design",
+      "x": 760,
+      "y": 1240,
+      "w": 680,
+      "h": 960,
+      "title": "方案 B · 顶部分段切换 + 下方独立下载条（极简紧凑）"
+    }
+  },
+  "groups": {
+    "ocr-proto-g": {
+      "title": "可交互原型（点 PLAY 体验默认选中 PP-OCRv5 → 未下载自动用 ML Kit 兜底 → 一键下载 → 无缝切换高精度）",
+      "boards": [
+        "ocr-hub-proto",
+        "ocr-quick-overlay"
+      ]
+    },
+    "ocr-layout-choose": {
+      "title": "屏幕翻译中心「识字引擎」设置形态选择（2 选 1）",
+      "boards": [
+        "ocr-opt-a-unified",
+        "ocr-opt-b-segmented"
+      ],
+      "choose": true,
+      "recommend": "ocr-opt-a-unified"
+    }
+  },
+  "notes": {
+    "ocr-title": {
+      "page": "ocr-upgrade-design",
+      "kind": "title",
+      "x": 0,
+      "y": -320,
+      "size": 60,
+      "text": "端侧 OCR 升级 — PP-OCRv5 高精度按需下载 + 管线召回修复"
+    },
+    "ocr-arch-sticky": {
+      "page": "ocr-upgrade-design",
+      "kind": "sticky",
+      "x": 1540,
+      "y": 0,
+      "w": 400,
+      "color": "#cce8df",
+      "text": "方案 A（引擎层）核心设计：\n1. 默认选中「高精度引擎（PP-OCRv5 ONNX）」，模型包约 18MB，按需下载到本地，不膨胀 APK。\n2. 保留「内置轻量引擎（ML Kit）」作为可选项（免下载、零额外占用）。\n3. 零阻塞降级策略：用户首次打开尚未下载 PP-OCRv5 包时，拖拽/全屏翻译照常秒出（自动临时回退 ML Kit），仅在设置页和译卡底部给出轻量化「一键下载」入口；下载完成即自动切回高精度。\n4. 工程复用：沿用 SpeechModelManager 相同的下载、校验、解压与移除体验，底层通过 ONNX Runtime Android 跑 DBNet++ 检测 + PP-OCRv5 多语种（日/中/英）识别。"
+    },
+    "ocr-pipe-sticky": {
+      "page": "ocr-upgrade-design",
+      "kind": "sticky",
+      "x": 1540,
+      "y": 1240,
+      "w": 400,
+      "color": "#f6e5d0",
+      "text": "方案 B（管线层）同步落地 5 项修复（PP-OCRv5 与 ML Kit 共同受益）：\n1. 全屏高分辨率 / 长屏重叠分块：告别 1280px 压糊小字，折叠屏与长屏按纵向 10% 重叠切块识别再合并。\n2. 第一路干净原图直出：去掉对清晰机器字的盲目 Unsharp 锐化，反色高对比留作第二路兜底。\n3. 召回优先择优：改写 pickBetterOcrResult，综合「有效字符数 × 置信度」，杜绝“保少弃多”；大选区极少字时强制触发二路校验或自动看图。\n4. 全屏双语空间融合：无障碍控件直读 + 未覆盖区域 OCR 自动补齐，单屏上限从 10 放宽到 28 块。\n5. 盲点落点扩容：未吸附节点时扩大默认裁剪区，避免拦腰切断长行。"
+    }
+  },
+  "focus": {
+    "target": "ocr-proto-g",
+    "at": "2026-12-06T14:25:00Z"
+  }
+}

@@ -22,6 +22,8 @@ import dev.yorozuya.app.core.translate.LocalTranslateEngine
 import dev.yorozuya.app.core.update.AppUpdateManager
 import dev.yorozuya.app.core.update.AppUpdater
 import dev.yorozuya.app.tools.lens.LocalOcrEngine
+import dev.yorozuya.app.tools.lens.OcrModelManager
+import dev.yorozuya.app.tools.lens.PaddleOcrEngine
 import dev.yorozuya.app.tools.lens.ScreenLensPreferencesRepository
 import dev.yorozuya.app.tools.lens.ScreenTranslationEngine
 import dev.yorozuya.app.tools.pocket.FxRateRepository
@@ -108,7 +110,21 @@ class AppContainer(context: Context) {
         ScreenLensPreferencesRepository(appContext)
     }
 
-    val localOcrEngine: LocalOcrEngine by lazy { LocalOcrEngine() }
+    val ocrModelsDir: File by lazy {
+        File(appContext.filesDir, "ocr_models").apply { mkdirs() }
+    }
+
+    val ocrModelManager: OcrModelManager by lazy {
+        OcrModelManager(ocrModelsDir)
+    }
+
+    val paddleOcrEngine: PaddleOcrEngine by lazy {
+        PaddleOcrEngine(ocrModelManager)
+    }
+
+    val localOcrEngine: LocalOcrEngine by lazy {
+        LocalOcrEngine(paddleOcrEngine = paddleOcrEngine)
+    }
 
     val localTranslateEngine: LocalTranslateEngine by lazy { LocalTranslateEngine() }
 
