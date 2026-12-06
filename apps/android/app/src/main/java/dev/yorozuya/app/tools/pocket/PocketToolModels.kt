@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
 object PocketToolIds {
     const val PHRASE_CARD = "phrase_card"
     const val ADDRESS_CARD = "address_card"
+    const val DOCUMENT_VAULT = "document_vault"
     const val TAX_FX = "tax_fx"
     const val ERA_CONVERTER = "era_converter"
     const val GOJUON = "gojuon"
@@ -29,6 +30,7 @@ object PocketToolIds {
         TAX_FX,
         QUICK_AUDIO,
         ADDRESS_CARD,
+        DOCUMENT_VAULT,
         ERA_CONVERTER,
         GOJUON,
         UNIT_SIZE,

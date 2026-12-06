@@ -309,6 +309,15 @@ object PocketToolRegistry {
             group = BuiltinToolGroup.OFFLINE_NATIVE,
         ),
         PocketToolDescriptor(
+            id = PocketToolIds.DOCUMENT_VAULT,
+            title = "证件夹",
+            shortTitle = "证件夹",
+            subtitle = "纯本机收纳在留卡/合同/PDF原件，支持下载与端侧 AI 识别",
+            badge = "仅存本机",
+            iconKey = "vault",
+            group = BuiltinToolGroup.OFFLINE_NATIVE,
+        ),
+        PocketToolDescriptor(
             id = PocketToolIds.TAX_FX,
             title = "汇率 & 走势",
             shortTitle = "汇率走势",

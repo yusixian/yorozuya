@@ -4,6 +4,9 @@
         name="media"
         path="media/" />
     <files-path
+        name="document_vault"
+        path="document_vault/" />
+    <files-path
         name="updates_files"
         path="updates/" />
     <cache-path

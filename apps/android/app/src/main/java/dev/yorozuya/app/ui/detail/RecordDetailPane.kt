@@ -46,6 +46,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
@@ -128,6 +129,7 @@ fun RecordDetailPane(
     onSendFollowUp: suspend (CaptureRecord, String, String, ProviderProfile?) -> Result<Unit>,
     onAutoRename: suspend (String) -> Result<String> = { Result.failure(UnsupportedOperationException()) },
     onManualRename: (String, String) -> Unit = { _, _ -> },
+    onArchiveToVault: (suspend (CaptureRecord) -> Result<Unit>)? = null,
     onDeleteRecord: (String) -> Unit,
     leadingHeaderAction: (@Composable () -> Unit)? = null,
     audioPlaybackSlot: (@Composable (CaptureRecord) -> Unit)? = null,
@@ -277,6 +279,24 @@ fun RecordDetailPane(
                         expanded = moreMenuExpanded,
                         onDismissRequest = { moreMenuExpanded = false },
                     ) {
+                        if (onArchiveToVault != null && images.isNotEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("存进证件夹") },
+                                leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null) },
+                                onClick = {
+                                    moreMenuExpanded = false
+                                    scope.launch {
+                                        onArchiveToVault(record)
+                                            .onSuccess {
+                                                actionFeedback = "已归档到本机「证件夹」"
+                                            }
+                                            .onFailure { err ->
+                                                actionFeedback = "归档失败：${err.message}"
+                                            }
+                                    }
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             enabled = !isRenaming,
                             text = { Text(if (isRenaming) "正在生成标题..." else "AI 智能重命名") },

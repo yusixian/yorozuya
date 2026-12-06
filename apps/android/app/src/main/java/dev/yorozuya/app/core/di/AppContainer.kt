@@ -28,6 +28,7 @@ import dev.yorozuya.app.tools.lens.ScreenLensPreferencesRepository
 import dev.yorozuya.app.tools.lens.ScreenTranslationEngine
 import dev.yorozuya.app.tools.pocket.FxRateRepository
 import dev.yorozuya.app.tools.pocket.PocketToolConfigStore
+import dev.yorozuya.app.tools.vault.DocumentVaultStore
 import dev.yorozuya.app.tools.vision.ImagePreprocessor
 import java.io.File
 
@@ -139,6 +140,10 @@ class AppContainer(context: Context) {
 
     val pocketToolConfigStore: PocketToolConfigStore by lazy {
         PocketToolConfigStore(appContext)
+    }
+
+    val documentVaultStore: DocumentVaultStore by lazy {
+        DocumentVaultStore(appContext)
     }
 
     val fxRateRepository: FxRateRepository by lazy {

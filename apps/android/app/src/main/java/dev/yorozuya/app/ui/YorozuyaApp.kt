@@ -544,6 +544,12 @@ fun YorozuyaApp(
                                     container.repository.updateRecordTitle(recId, newTitle)
                                 }
                             },
+                            onArchiveToVault = { rec ->
+                                container.documentVaultStore.archiveFromCaptureRecord(
+                                    record = rec,
+                                    mediaRootDir = container.mediaRootDir,
+                                ).map { Unit }
+                            },
                             onDeleteRecord = { recId ->
                                 scope.launch {
                                     container.repository.softDeleteRecord(recId)
@@ -865,6 +871,7 @@ fun YorozuyaApp(
                     PocketToolsHubScreen(
                         config = pocketConfig,
                         configStore = container.pocketToolConfigStore,
+                        documentVaultStore = container.documentVaultStore,
                         fxRateRepository = container.fxRateRepository,
                         providers = providers,
                         modelCatalog = container.providerModelCatalog,

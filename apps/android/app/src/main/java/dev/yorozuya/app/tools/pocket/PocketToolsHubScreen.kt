@@ -89,6 +89,8 @@ import dev.yorozuya.app.core.model.FollowUpMessage
 import dev.yorozuya.app.core.model.ProviderProfile
 import dev.yorozuya.app.core.speech.JapaneseTtsPlayer
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
+import dev.yorozuya.app.tools.vault.DocumentVaultPane
+import dev.yorozuya.app.tools.vault.DocumentVaultStore
 import dev.yorozuya.app.tools.vision.ImagePreprocessor
 import dev.yorozuya.app.ui.components.YorozuyaCard
 import dev.yorozuya.app.ui.components.YorozuyaDialog
@@ -110,6 +112,7 @@ import kotlinx.coroutines.launch
 fun PocketToolsHubScreen(
     config: PocketToolsConfig,
     configStore: PocketToolConfigStore,
+    documentVaultStore: DocumentVaultStore? = null,
     fxRateRepository: FxRateRepository,
     providers: List<ProviderProfile>,
     modelCatalog: ProviderModelCatalog,
@@ -317,6 +320,16 @@ fun PocketToolsHubScreen(
                             onShowFullScreen = { fullScreenPayload = it },
                             assistRuntime = assistRuntime,
                         )
+
+                        PocketToolIds.DOCUMENT_VAULT -> {
+                            val vault = documentVaultStore ?: remember(context) { DocumentVaultStore(context.applicationContext) }
+                            DocumentVaultPane(
+                                vaultStore = vault,
+                                personalCard = config.personalCard,
+                                onSavePersonalCard = { card -> scope.launch { configStore.savePersonalCard(card) } },
+                                assistRuntime = assistRuntime,
+                            )
+                        }
 
                         PocketToolIds.TAX_FX -> FxStudioPane(
                             config = config,

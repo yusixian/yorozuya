@@ -75,7 +75,7 @@ internal fun pocketToolIcon(iconKey: String): ImageVector = when (iconKey.lowerc
     "ruler", "unit" -> Icons.Outlined.Straighten
     "emergency", "hospital" -> Icons.Outlined.LocalHospital
     "mic", "audio" -> Icons.Outlined.Mic
-    "doc", "document" -> Icons.Outlined.Description
+    "doc", "document", "vault" -> Icons.Outlined.Description
     "med", "medical" -> Icons.Outlined.MedicalServices
     "home", "rent" -> Icons.Outlined.HomeWork
     "delete", "trash" -> Icons.Outlined.DeleteOutline
