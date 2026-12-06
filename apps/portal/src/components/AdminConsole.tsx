@@ -124,6 +124,17 @@ interface ReleaseRow {
   downloadPath: string;
 }
 
+interface GithubSyncSettingsView {
+  enabled: boolean;
+  repoSlug: string;
+  hasToken: boolean;
+  tokenHint: string;
+  autoSyncIntervalMin: number;
+  lastSyncedAt: string | null;
+  lastSyncStatus: string;
+  lastSyncMessage: string;
+}
+
 interface BugRow {
   id: string;
   userId: string | null;
@@ -197,6 +208,14 @@ export function AdminConsole({
   const [storageSettings, setStorageSettings] = useState<StorageSettingsView | null>(null);
   const [storageUsage, setStorageUsage] = useState<StorageUsageSummary | null>(null);
   const [releases, setReleases] = useState<ReleaseRow[]>([]);
+  const [githubSync, setGithubSync] = useState<GithubSyncSettingsView | null>(null);
+  const [githubForm, setGithubForm] = useState({
+    enabled: true,
+    repoSlug: "",
+    token: "",
+    autoSyncIntervalMin: 10,
+  });
+  const [syncingGithub, setSyncingGithub] = useState(false);
   const [bugs, setBugs] = useState<BugRow[]>([]);
   const [bugFilter, setBugFilter] = useState<string>("all");
 
@@ -274,24 +293,26 @@ export function AdminConsole({
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [uRes, invRes, aiRes, stRes, relRes, bugRes] = await Promise.all([
+      const [uRes, invRes, aiRes, stRes, relRes, ghRes, bugRes] = await Promise.all([
         fetch("/api/admin/users"),
         fetch("/api/admin/invites"),
         fetch("/api/admin/ai-configs"),
         fetch("/api/admin/storage"),
         fetch("/api/admin/releases"),
+        fetch("/api/admin/github-sync"),
         fetch(`/api/admin/bugs?status=${encodeURIComponent(bugFilter)}`),
       ]);
       if (uRes.status === 401 || uRes.status === 403) {
         router.push("/login");
         return;
       }
-      const [uData, invData, aiData, stData, relData, bugData] = await Promise.all([
+      const [uData, invData, aiData, stData, relData, ghData, bugData] = await Promise.all([
         uRes.json(),
         invRes.json(),
         aiRes.json(),
         stRes.json(),
         relRes.json(),
+        ghRes.json(),
         bugRes.json(),
       ]);
       setUsers(uData.users || []);
@@ -314,6 +335,15 @@ export function AdminConsole({
       }
       setStorageUsage(stData.usage || null);
       setReleases(relData.releases || []);
+      if (ghData.settings) {
+        setGithubSync(ghData.settings);
+        setGithubForm((prev) => ({
+          enabled: ghData.settings.enabled,
+          repoSlug: ghData.settings.repoSlug || "",
+          token: prev.token,
+          autoSyncIntervalMin: ghData.settings.autoSyncIntervalMin || 10,
+        }));
+      }
       setBugs(bugData.reports || []);
     } catch (err) {
       showToast("err", err instanceof Error ? err.message : "加载后台数据失败");
@@ -544,6 +574,45 @@ export function AdminConsole({
       showToast("err", err instanceof Error ? err.message : "上传失败");
     } finally {
       setUploadingApk(false);
+    }
+  }
+
+  async function handleSaveGithubSync(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch("/api/admin/github-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "save",
+        enabled: githubForm.enabled,
+        repoSlug: githubForm.repoSlug,
+        token: githubForm.token || undefined,
+        autoSyncIntervalMin: githubForm.autoSyncIntervalMin,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) return showToast("err", data.error || "保存 GitHub 同步设置失败");
+    setGithubForm((prev) => ({ ...prev, token: "" }));
+    showToast("ok", "GitHub Release 同步设置已加密保存");
+    loadAll();
+  }
+
+  async function handleTriggerGithubSync() {
+    setSyncingGithub(true);
+    try {
+      const res = await fetch("/api/admin/github-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "sync" }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "同步失败");
+      showToast("ok", data?.summary?.message || "GitHub Releases 同步完成");
+      loadAll();
+    } catch (err) {
+      showToast("err", err instanceof Error ? err.message : "同步失败");
+    } finally {
+      setSyncingGithub(false);
     }
   }
 
@@ -1407,6 +1476,104 @@ export function AdminConsole({
 
         {/* ======================== TAB 4: RELEASES ======================== */}
         {tab === "releases" && (
+          <div className="space-y-6">
+            {/* GitHub Release 自动跟随同步 */}
+            <form
+              onSubmit={handleSaveGithubSync}
+              className="rounded-2xl border border-[#F4EFE6]/10 bg-[#1F1C18] p-5 space-y-3.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-semibold">GitHub Release 自动跟随同步（推荐）</h2>
+                  <p className="mt-0.5 text-xs text-[#9C9387]">
+                    只需在服务端配置一次只读 PAT：最新 N 个版本的 APK 会自动拉取并转存到 R2（亲友手机免配 Token），更早的历史 Release 仅同步更新说明到官网 /changelog，零空间浪费。
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-[#D9A773]">
+                  <input
+                    type="checkbox"
+                    checked={githubForm.enabled}
+                    onChange={(e) => setGithubForm({ ...githubForm, enabled: e.target.checked })}
+                  />
+                  启用自动跟随
+                </label>
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-[1.1fr_1.2fr_0.6fr]">
+                <div>
+                  <label className="mb-1 block text-xs text-[#9C9387]">GitHub 仓库（owner/repo）</label>
+                  <input
+                    placeholder="owner/yorozuya"
+                    value={githubForm.repoSlug}
+                    onChange={(e) => setGithubForm({ ...githubForm, repoSlug: e.target.value })}
+                    className="w-full rounded-xl border border-[#F4EFE6]/15 bg-[#141210] px-3 py-2 font-mono text-xs outline-none focus:border-[#D9A773]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-[#9C9387]">
+                    只读 GitHub Token（Contents: Read）
+                    {githubSync?.hasToken ? ` · 已存 ${githubSync.tokenHint}` : ""}
+                  </label>
+                  <input
+                    type="password"
+                    placeholder={githubSync?.hasToken ? "留空保持现有 Token" : "github_pat_..."}
+                    value={githubForm.token}
+                    onChange={(e) => setGithubForm({ ...githubForm, token: e.target.value })}
+                    className="w-full rounded-xl border border-[#F4EFE6]/15 bg-[#141210] px-3 py-2 font-mono text-xs outline-none focus:border-[#D9A773]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-[#9C9387]">自动检查间隔（分钟）</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={1440}
+                    value={githubForm.autoSyncIntervalMin}
+                    onChange={(e) =>
+                      setGithubForm({
+                        ...githubForm,
+                        autoSyncIntervalMin: Math.max(1, Number(e.target.value) || 10),
+                      })
+                    }
+                    className="w-full rounded-xl border border-[#F4EFE6]/15 bg-[#141210] px-3 py-2 font-mono text-xs outline-none focus:border-[#D9A773]"
+                  />
+                </div>
+              </div>
+
+              {githubSync?.lastSyncMessage && (
+                <div
+                  className={`rounded-xl border px-3.5 py-2 text-xs ${
+                    githubSync.lastSyncStatus === "error"
+                      ? "border-[#E05263]/40 bg-[#E05263]/10 text-[#E05263]"
+                      : "border-[#88B397]/40 bg-[#88B397]/10 text-[#88B397]"
+                  }`}
+                >
+                  {githubSync.lastSyncMessage}
+                  {githubSync.lastSyncedAt
+                    ? `（${new Date(githubSync.lastSyncedAt).toLocaleString("zh-CN")}）`
+                    : ""}
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-2.5">
+                <button
+                  type="submit"
+                  className="rounded-xl border border-[#F4EFE6]/15 px-4 py-2 text-xs font-medium text-[#F4EFE6] hover:border-[#D9A773]"
+                >
+                  保存同步配置
+                </button>
+                <button
+                  type="button"
+                  disabled={syncingGithub || !githubSync?.repoSlug}
+                  onClick={handleTriggerGithubSync}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#EFE9DE] px-4 py-2 text-xs font-semibold text-[#161412] disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${syncingGithub ? "animate-spin" : ""}`} />
+                  {syncingGithub ? "正在拉取 GitHub Releases 并转存 R2..." : "立即从 GitHub 同步"}
+                </button>
+              </div>
+            </form>
+
           <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
             <form
               onSubmit={handleUploadRelease}
@@ -1635,6 +1802,7 @@ export function AdminConsole({
                 </button>
               </form>
             </div>
+          </div>
           </div>
         )}
 

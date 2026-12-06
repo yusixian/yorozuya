@@ -259,11 +259,19 @@ class CloudApiClient(
     }
 
     private fun baseRequestBuilder(url: String, token: String? = null): Request.Builder {
+        val origin = runCatching {
+            val uri = java.net.URI(url)
+            val portPart = if (uri.port != -1 && uri.port != 80 && uri.port != 443) ":${uri.port}" else ""
+            "${uri.scheme}://${uri.host}$portPart"
+        }.getOrNull()
         val builder = Request.Builder()
             .url(url)
             .header("User-Agent", "Yorozuya-Android/${BuildConfig.VERSION_NAME}")
             .header("X-App-Version", BuildConfig.VERSION_NAME)
             .header("X-Device-Model", "${Build.MANUFACTURER} ${Build.MODEL}")
+        if (!origin.isNullOrBlank()) {
+            builder.header("Origin", origin)
+        }
         if (!token.isNullOrBlank()) {
             builder.header("Authorization", "Bearer ${token.trim()}")
         }

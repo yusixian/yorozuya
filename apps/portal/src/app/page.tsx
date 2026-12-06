@@ -11,6 +11,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { formatBytes } from "@/lib/format";
+import { maybeTriggerBackgroundGithubSync } from "@/lib/github-sync";
 import { getLatestPublishedRelease, type PublicReleaseDto } from "@/lib/releases";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +21,7 @@ async function loadLandingData(): Promise<{
   qrDataUrl: string | null;
 }> {
   try {
+    maybeTriggerBackgroundGithubSync();
     const latest = await getLatestPublishedRelease("stable");
     if (!latest) return { latest: null, qrDataUrl: null };
     const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || "").trim().replace(/\/+$/, "");

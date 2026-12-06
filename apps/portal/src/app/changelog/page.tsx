@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { ArrowLeft, Archive, Download } from "lucide-react";
 import { formatBytes } from "@/lib/format";
+import { maybeTriggerBackgroundGithubSync } from "@/lib/github-sync";
 import { listPublishedReleases } from "@/lib/releases";
 
 export const dynamic = "force-dynamic";
 
 export default async function ChangelogPage() {
+  maybeTriggerBackgroundGithubSync();
   const releases = await listPublishedReleases(60).catch(() => []);
 
   return (
