@@ -26,6 +26,8 @@ import dev.yorozuya.app.core.model.ProviderAudioMode
 import dev.yorozuya.app.core.model.ProviderCapabilities
 import dev.yorozuya.app.core.model.ProviderProfile
 import dev.yorozuya.app.core.model.ProviderProtocol
+import dev.yorozuya.app.core.model.ProviderSource
+import dev.yorozuya.app.core.util.UuidV7
 import dev.yorozuya.app.core.model.RecordMark
 import dev.yorozuya.app.core.model.RecordStatus
 import dev.yorozuya.app.core.model.RecordToolType
@@ -168,6 +170,91 @@ class YorozuyaRepository(
 
     fun hasProviderApiKey(profile: ProviderProfile): Boolean =
         secretStore.hasSecret(profile.secretRef)
+
+    /**
+     * 按 cloudProfileId 增量同步云端托管 AI 配置：
+     * - 仅增删改 source == CLOUD_MANAGED 的记录，绝不触碰用户本地自建 BYOK 配置
+     * - API Key 加密写入 KeystoreSecretStore，不落明文数据库
+     */
+    suspend fun syncCloudManagedProviders(
+        remoteProfiles: List<dev.yorozuya.app.core.cloud.CloudAiProfileDto>,
+    ): Int {
+        val allExisting = getProviders()
+        val existingCloudByRemoteId = allExisting
+            .filter { it.isCloudManaged && !it.cloudProfileId.isNullOrBlank() }
+            .associateBy { it.cloudProfileId!! }
+        val hasLocalDefault = allExisting.any { !it.isCloudManaged && it.isDefault }
+        val remoteIds = remoteProfiles.map { it.cloudProfileId }.toSet()
+
+        // 清理服务端已取消分配或停用的云端配置
+        for ((remoteId, localCopy) in existingCloudByRemoteId) {
+            if (remoteId !in remoteIds) {
+                secretStore.deleteSecret(localCopy.secretRef)
+                db.providerProfileDao().deleteById(localCopy.id)
+            }
+        }
+
+        val now = TimeUtil.nowIsoUtc()
+        var syncedDefaultId: String? = null
+
+        for (remote in remoteProfiles) {
+            val prev = existingCloudByRemoteId[remote.cloudProfileId]
+            val localId = prev?.id ?: UuidV7.generate()
+            val secretRef = prev?.secretRef ?: "ks:cloud_${remote.cloudProfileId.replace(Regex("[^a-zA-Z0-9._-]"), "_")}"
+            if (remote.apiKey.isNotBlank()) {
+                secretStore.putSecret(secretRef, remote.apiKey.trim())
+            }
+            val shouldDefault = !hasLocalDefault && (remote.isDefault || remoteProfiles.size == 1)
+            if (shouldDefault) {
+                syncedDefaultId = localId
+            }
+            val profile = ProviderProfile(
+                id = localId,
+                name = remote.name,
+                protocol = enumByWire(remote.protocol, ProviderProtocol.OPENAI_COMPATIBLE),
+                baseUrl = remote.baseUrl.trim().trimEnd('/'),
+                defaultModel = remote.defaultModel.trim(),
+                secretRef = secretRef,
+                capabilities = ProviderCapabilities(
+                    vision = remote.capabilities.vision,
+                    audio = remote.capabilities.audio,
+                    streaming = remote.capabilities.streaming,
+                    stt = remote.capabilities.stt,
+                ),
+                audioMode = enumByWire(remote.audioMode, ProviderAudioMode.OPENAI_INPUT_AUDIO),
+                sttModel = remote.sttModel,
+                extraHeaders = remote.extraHeaders,
+                isDefault = prev?.isDefault ?: shouldDefault,
+                source = ProviderSource.CLOUD_MANAGED,
+                cloudProfileId = remote.cloudProfileId,
+                createdAt = prev?.createdAt ?: now,
+                updatedAt = now,
+            )
+            db.providerProfileDao().upsert(profile.toEntity())
+        }
+
+        val afterAll = getProviders()
+        if (afterAll.none { it.isDefault } && afterAll.isNotEmpty()) {
+            val pickId = syncedDefaultId ?: afterAll.first().id
+            setDefaultProvider(pickId)
+        }
+        return remoteProfiles.size
+    }
+
+    suspend fun clearCloudManagedProviders() {
+        val cloudProfiles = getProviders().filter { it.isCloudManaged }
+        for (p in cloudProfiles) {
+            secretStore.deleteSecret(p.secretRef)
+            db.providerProfileDao().deleteById(p.id)
+        }
+        val remaining = getProviders()
+        if (remaining.none { it.isDefault } && remaining.isNotEmpty()) {
+            setDefaultProvider(remaining.first().id)
+        }
+    }
+
+    suspend fun getRecentRequestLogs(limit: Int = 10): List<RequestLogEntity> =
+        db.requestLogDao().getRecent(limit)
 
     // --- Prompt Presets (内置 SSOT 6 套 + 本地自定义) ---
 
@@ -356,6 +443,8 @@ class YorozuyaRepository(
         extraHeaders = runCatching { json.decodeFromString<Map<String, String>>(entity.extraHeadersJson) }
             .getOrDefault(emptyMap()),
         isDefault = entity.isDefault,
+        source = enumByWire(entity.source, ProviderSource.LOCAL),
+        cloudProfileId = entity.cloudProfileId,
         createdAt = entity.createdAt,
         updatedAt = entity.updatedAt,
     )
@@ -375,6 +464,8 @@ class YorozuyaRepository(
         sttModel = sttModel,
         extraHeadersJson = json.encodeToString(extraHeaders),
         isDefault = isDefault,
+        source = source.wireName(),
+        cloudProfileId = cloudProfileId,
         createdAt = createdAt,
         updatedAt = updatedAt,
     )
@@ -418,6 +509,7 @@ class YorozuyaRepository(
     private fun FollowUpRole.wireName() = name.lowercase()
     private fun ProviderProtocol.wireName() = name.lowercase()
     private fun ProviderAudioMode.wireName() = name.lowercase()
+    private fun ProviderSource.wireName() = name.lowercase()
     private fun PromptCategory.wireName() = name.lowercase()
     private fun ToolKind.wireName() = name.lowercase()
 

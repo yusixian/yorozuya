@@ -236,6 +236,10 @@ fun YorozuyaApp(
 
     val isRecordingNow = recState.phase == RecordingPhase.RECORDING || recState.phase == RecordingPhase.PAUSED
 
+    LaunchedEffect(Unit) {
+        container.cloudSessionManager.syncNow(silent = true)
+    }
+
     LaunchedEffect(openScreenLensRequest) {
         if (openScreenLensRequest) {
             showScreenLensHub = true
@@ -400,6 +404,7 @@ fun YorozuyaApp(
                         aiClient = container.aiClient,
                         appUpdateManager = container.appUpdateManager,
                         speechModelManager = container.speechModelManager,
+                        cloudSessionManager = container.cloudSessionManager,
                         onRestoreTrashRecord = { id ->
                             scope.launch { container.repository.restoreRecord(id) }
                         },

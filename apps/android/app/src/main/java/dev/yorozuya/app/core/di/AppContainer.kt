@@ -7,6 +7,8 @@ import dev.yorozuya.app.core.ai.AnalysisOrchestrator
 import dev.yorozuya.app.core.ai.GeminiNativeClient
 import dev.yorozuya.app.core.ai.LoggingAiClient
 import dev.yorozuya.app.core.ai.OpenAiCompatibleClient
+import dev.yorozuya.app.core.cloud.CloudApiClient
+import dev.yorozuya.app.core.cloud.CloudSessionManager
 import dev.yorozuya.app.core.data.db.YorozuyaDatabase
 import dev.yorozuya.app.core.data.prefs.UserPreferencesRepository
 import dev.yorozuya.app.core.data.repository.YorozuyaRepository
@@ -117,5 +119,17 @@ class AppContainer(context: Context) {
 
     val pocketToolConfigStore: PocketToolConfigStore by lazy {
         PocketToolConfigStore(appContext)
+    }
+
+    val cloudApiClient: CloudApiClient by lazy { CloudApiClient() }
+
+    val cloudSessionManager: CloudSessionManager by lazy {
+        CloudSessionManager(
+            context = appContext,
+            apiClient = cloudApiClient,
+            secretStore = secretStore,
+            repository = repository,
+            userPreferences = userPreferences,
+        )
     }
 }

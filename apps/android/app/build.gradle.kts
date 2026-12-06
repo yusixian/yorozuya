@@ -1,4 +1,6 @@
+import java.io.FileInputStream
 import java.net.URI
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -44,6 +46,51 @@ val gitRepoSlug: String = providers.exec {
     Regex("github\\.com[:/]([^/]+/[^/]+)$").find(trimmed)?.groupValues?.get(1).orEmpty()
 }.orElse("").get()
 
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        FileInputStream(file).use { load(it) }
+    }
+}
+
+val keystoreProps = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) {
+        FileInputStream(file).use { load(it) }
+    }
+}
+
+val cloudBaseUrl: String = (
+    System.getenv("YOROZUYA_CLOUD_BASE_URL")
+        ?: localProps.getProperty("yorozuya.cloudBaseUrl")
+        ?: ""
+    ).trim().trimEnd('/')
+
+val releaseStoreFilePath: String = (
+    System.getenv("YOROZUYA_KEYSTORE_PATH")
+        ?: keystoreProps.getProperty("storeFile")
+        ?: ""
+    ).trim()
+val releaseStorePassword: String = (
+    System.getenv("YOROZUYA_KEYSTORE_PASSWORD")
+        ?: keystoreProps.getProperty("storePassword")
+        ?: ""
+    ).trim()
+val releaseKeyAlias: String = (
+    System.getenv("YOROZUYA_KEY_ALIAS")
+        ?: keystoreProps.getProperty("keyAlias")
+        ?: ""
+    ).trim()
+val releaseKeyPassword: String = (
+    System.getenv("YOROZUYA_KEY_PASSWORD")
+        ?: keystoreProps.getProperty("keyPassword")
+        ?: ""
+    ).trim()
+val hasReleaseSigning = releaseStoreFilePath.isNotEmpty() &&
+    releaseStorePassword.isNotEmpty() &&
+    releaseKeyAlias.isNotEmpty() &&
+    releaseKeyPassword.isNotEmpty()
+
 android {
     namespace = "dev.yorozuya.app"
     compileSdk = 35
@@ -57,6 +104,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
         buildConfigField("String", "REPO_SLUG", "\"$gitRepoSlug\"")
+        buildConfigField("String", "CLOUD_BASE_URL", "\"$cloudBaseUrl\"")
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -67,9 +115,23 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFilePath)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

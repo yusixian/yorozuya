@@ -20,9 +20,23 @@ data class ProviderProfile(
     val sttModel: String? = null,
     val extraHeaders: Map<String, String> = emptyMap(),
     val isDefault: Boolean = false,
+    val source: ProviderSource = ProviderSource.LOCAL,
+    val cloudProfileId: String? = null,
     val createdAt: String,
     val updatedAt: String,
-)
+) {
+    val isCloudManaged: Boolean
+        get() = source == ProviderSource.CLOUD_MANAGED
+}
+
+@Serializable
+enum class ProviderSource {
+    @SerialName("local")
+    LOCAL,
+
+    @SerialName("cloud_managed")
+    CLOUD_MANAGED,
+}
 
 @Serializable
 enum class ProviderProtocol {

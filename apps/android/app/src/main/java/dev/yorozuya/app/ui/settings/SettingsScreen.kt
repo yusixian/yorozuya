@@ -43,7 +43,9 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.DeleteOutline
+import dev.yorozuya.app.core.cloud.CloudSessionManager
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Info
@@ -132,6 +134,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private enum class SettingsCategory(val label: String, val icon: ImageVector) {
+    CLOUD("云端与反馈", Icons.Outlined.Cloud),
     APPEARANCE("外观与显示", Icons.Outlined.Tune),
     PROVIDERS("接口与重命名", Icons.Outlined.VpnKey),
     SPEECH("离线语音字幕", Icons.Outlined.GraphicEq),
@@ -151,6 +154,7 @@ fun SettingsScreen(
     aiClient: AiClient,
     appUpdateManager: AppUpdateManager? = null,
     speechModelManager: SpeechModelManager? = null,
+    cloudSessionManager: CloudSessionManager? = null,
     onRestoreTrashRecord: (String) -> Unit = {},
     onPermanentlyDeleteTrashRecord: (String) -> Unit = {},
     onEmptyTrash: () -> Unit = {},
@@ -195,8 +199,15 @@ fun SettingsScreen(
 
     var showUpdateConfigDialog by remember { mutableStateOf(false) }
     var showRenameConfigDialog by remember { mutableStateOf(false) }
+    var showBugReportDialog by remember { mutableStateOf(false) }
     var localHasToken by remember(hasGithubToken) { mutableStateOf(hasGithubToken) }
     val effectiveRepoSlug = preferences.updateRepoSlug.ifBlank { BuildConfig.REPO_SLUG }
+    val cloudState by (cloudSessionManager?.state?.collectAsState() ?: remember {
+        mutableStateOf(dev.yorozuya.app.core.cloud.CloudSessionUiState())
+    })
+    val effectiveCloudBaseUrl = cloudState.baseUrl.ifBlank {
+        preferences.cloudBaseUrl.ifBlank { BuildConfig.CLOUD_BASE_URL }
+    }.trim().trimEnd('/')
     fun openExternalUrl(url: String) {
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -215,6 +226,7 @@ fun SettingsScreen(
     var confirmEmptyTrash by remember { mutableStateOf(false) }
 
     fun categoryBadge(cat: SettingsCategory): String? = when (cat) {
+        SettingsCategory.CLOUD -> if (cloudState.loggedIn) "已连" else null
         SettingsCategory.PROVIDERS -> providers.size.takeIf { it > 0 }?.toString()
         SettingsCategory.PRESETS -> presets.size.takeIf { it > 0 }?.toString()
         SettingsCategory.TRASH -> trashRecords.size.takeIf { it > 0 }?.toString()
@@ -230,6 +242,13 @@ fun SettingsScreen(
 
     fun triggerUpdateCheck() {
         val manager = appUpdateManager ?: return
+        if (effectiveCloudBaseUrl.isNotBlank()) {
+            manager.checkForSelfHostedUpdate(
+                cloudBaseUrl = effectiveCloudBaseUrl,
+                currentVersionName = BuildConfig.VERSION_NAME,
+            )
+            return
+        }
         if (effectiveRepoSlug.isBlank()) {
             showUpdateConfigDialog = true
             return
@@ -329,6 +348,15 @@ fun SettingsScreen(
         }
 
         // 0. 应用内更新（GitHub Release · App 级后台下载 + HTTP Range 断点续传 + 自动重连）
+        if (category == SettingsCategory.CLOUD && cloudSessionManager != null) {
+            item {
+                CloudAccountAndFeedbackSection(
+                    cloudSessionManager = cloudSessionManager,
+                    onOpenBugReport = { showBugReportDialog = true },
+                )
+            }
+        }
+
         if (category == SettingsCategory.ABOUT && appUpdateManager != null) {
             item {
                 SettingsCard(title = "应用更新") {
@@ -972,10 +1000,14 @@ fun SettingsScreen(
                                             if (profile.isDefault) {
                                                 YorozuyaStatusPill(text = "默认", color = extColors.brandWarm)
                                             }
-                                            YorozuyaStatusPill(
-                                                text = if (hasSecret(profile)) "Key 已加密" else "未填 Key",
-                                                color = if (hasSecret(profile)) extColors.success else extColors.warning,
-                                            )
+                                            if (profile.isCloudManaged) {
+                                                YorozuyaStatusPill(text = "云端托管", color = extColors.success)
+                                            } else {
+                                                YorozuyaStatusPill(
+                                                    text = if (hasSecret(profile)) "Key 已加密" else "未填 Key",
+                                                    color = if (hasSecret(profile)) extColors.success else extColors.warning,
+                                                )
+                                            }
                                         }
                                         Text(
                                             text = "${if (profile.protocol == ProviderProtocol.OPENAI_COMPATIBLE) "OpenAI 兼容" else "Gemini 原生"} · ${profile.defaultModel}",
@@ -983,27 +1015,29 @@ fun SettingsScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                         Text(
-                                            text = profile.baseUrl,
+                                            text = if (profile.isCloudManaged) "由云端控制台下发 · 密钥硬件加密隐藏" else profile.baseUrl,
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        YorozuyaGhostIconButton(
-                                            icon = Icons.Outlined.Edit,
-                                            contentDescription = "编辑提供商",
-                                            size = 30.dp,
-                                            onClick = { editingProvider = profile },
-                                        )
-                                        YorozuyaGhostIconButton(
-                                            icon = Icons.Outlined.DeleteOutline,
-                                            contentDescription = "删除提供商",
-                                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
-                                            size = 30.dp,
-                                            onClick = { onDeleteProvider(profile) },
-                                        )
+                                    if (!profile.isCloudManaged) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            YorozuyaGhostIconButton(
+                                                icon = Icons.Outlined.Edit,
+                                                contentDescription = "编辑提供商",
+                                                size = 30.dp,
+                                                onClick = { editingProvider = profile },
+                                            )
+                                            YorozuyaGhostIconButton(
+                                                icon = Icons.Outlined.DeleteOutline,
+                                                contentDescription = "删除提供商",
+                                                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
+                                                size = 30.dp,
+                                                onClick = { onDeleteProvider(profile) },
+                                            )
+                                        }
                                     }
                                 }
 
@@ -1318,6 +1352,125 @@ fun SettingsScreen(
                 }
 
                 HorizontalDivider(color = extColors.hairline)
+
+                if (cloudSessionManager != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .yorozuyaClickable(pressedScale = 0.985f) { showBugReportDialog = true }
+                            .padding(horizontal = 4.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("反馈 Bug / 提建议", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                            Text(
+                                text = "一键附带脱敏诊断日志与截图发给开发者",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        YorozuyaGhostButton(
+                            text = "反馈",
+                            height = 28.dp,
+                            onClick = { showBugReportDialog = true },
+                        )
+                    }
+
+                    HorizontalDivider(color = extColors.hairline)
+                }
+
+                if (effectiveCloudBaseUrl.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .yorozuyaClickable(pressedScale = 0.985f) {
+                                openExternalUrl(effectiveCloudBaseUrl)
+                            }
+                            .padding(horizontal = 4.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("万事屋官网与 APK 下载", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                            Text(
+                                text = effectiveCloudBaseUrl,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                            contentDescription = "打开万事屋官网",
+                            tint = extColors.brandWarm,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+
+                    HorizontalDivider(color = extColors.hairline)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .yorozuyaClickable(pressedScale = 0.985f) {
+                                openExternalUrl("$effectiveCloudBaseUrl/changelog")
+                            }
+                            .padding(horizontal = 4.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("更新说明与历史版本", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = "查看各版本更新亮点与历史记录",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                            contentDescription = "打开更新说明",
+                            tint = extColors.brandWarm,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+
+                    HorizontalDivider(color = extColors.hairline)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .yorozuyaClickable(pressedScale = 0.985f) {
+                                openExternalUrl("$effectiveCloudBaseUrl/faq")
+                            }
+                            .padding(horizontal = 4.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("使用指南与常见问题（FAQ）", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = "安装升级、配对登录、隐私与排障解答",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                            contentDescription = "打开常见问题",
+                            tint = extColors.brandWarm,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+
+                    HorizontalDivider(color = extColors.hairline)
+                }
 
                 Row(
                     modifier = Modifier
@@ -1915,6 +2068,13 @@ fun SettingsScreen(
                 singleLine = true,
             )
         }
+    }
+
+    if (showBugReportDialog && cloudSessionManager != null) {
+        BugReportDialog(
+            cloudSessionManager = cloudSessionManager,
+            onDismiss = { showBugReportDialog = false },
+        )
     }
 
     if (showUpdateConfigDialog) {

@@ -101,6 +101,40 @@ class AppUpdateManager(
         updatesDir.mkdirs()
     }
 
+    fun checkForSelfHostedUpdate(
+        cloudBaseUrl: String,
+        currentVersionName: String,
+    ) {
+        if (_state.value.checking) return
+        checkJob?.cancel()
+        checkJob = scope.launch {
+            _state.update {
+                it.copy(
+                    checking = true,
+                    statusMessage = null,
+                    statusKind = UpdateStatusKind.NEUTRAL,
+                )
+            }
+            try {
+                val res = updater.checkLatestSelfHostedRelease(
+                    cloudBaseUrl = cloudBaseUrl,
+                    currentVersionName = currentVersionName,
+                )
+                applyCheckResult(res)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        checking = false,
+                        statusMessage = "检查失败：${e.message ?: "未知异常"}",
+                        statusKind = UpdateStatusKind.ERROR,
+                    )
+                }
+            }
+        }
+    }
+
     fun checkForUpdate(
         repoSlug: String,
         currentVersionName: String,
@@ -122,39 +156,7 @@ class AppUpdateManager(
                     currentVersionName = currentVersionName,
                     githubToken = githubToken,
                 )
-                res.fold(
-                    onSuccess = { info ->
-                        _state.update { cur ->
-                            val keepCurrentDownload = cur.isDownloadingOrRetrying &&
-                                cur.releaseInfo?.tagName == info.tagName
-                            val resolvedDownloadState = if (keepCurrentDownload) {
-                                cur.downloadState
-                            } else {
-                                detectLocalDownloadState(info)
-                            }
-                            cur.copy(
-                                checking = false,
-                                releaseInfo = info,
-                                statusMessage = if (info.isNewer) {
-                                    "发现新版本 ${info.tagName}"
-                                } else {
-                                    "已是最新（${info.tagName}）"
-                                },
-                                statusKind = if (info.isNewer) UpdateStatusKind.NEW_VERSION else UpdateStatusKind.UP_TO_DATE,
-                                downloadState = resolvedDownloadState,
-                            )
-                        }
-                    },
-                    onFailure = { e ->
-                        _state.update {
-                            it.copy(
-                                checking = false,
-                                statusMessage = "检查失败：${e.message ?: "网络超时或配置有误"}",
-                                statusKind = UpdateStatusKind.ERROR,
-                            )
-                        }
-                    },
-                )
+                applyCheckResult(res)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -167,6 +169,42 @@ class AppUpdateManager(
                 }
             }
         }
+    }
+
+    private fun applyCheckResult(res: Result<ReleaseUpdateInfo>) {
+        res.fold(
+            onSuccess = { info ->
+                _state.update { cur ->
+                    val keepCurrentDownload = cur.isDownloadingOrRetrying &&
+                        cur.releaseInfo?.tagName == info.tagName
+                    val resolvedDownloadState = if (keepCurrentDownload) {
+                        cur.downloadState
+                    } else {
+                        detectLocalDownloadState(info)
+                    }
+                    cur.copy(
+                        checking = false,
+                        releaseInfo = info,
+                        statusMessage = if (info.isNewer) {
+                            "发现新版本 ${info.tagName}"
+                        } else {
+                            "已是最新（${info.tagName}）"
+                        },
+                        statusKind = if (info.isNewer) UpdateStatusKind.NEW_VERSION else UpdateStatusKind.UP_TO_DATE,
+                        downloadState = resolvedDownloadState,
+                    )
+                }
+            },
+            onFailure = { e ->
+                _state.update {
+                    it.copy(
+                        checking = false,
+                        statusMessage = "检查失败：${e.message ?: "网络超时或配置有误"}",
+                        statusKind = UpdateStatusKind.ERROR,
+                    )
+                }
+            },
+        )
     }
 
     /**

@@ -1,0 +1,354 @@
+package dev.yorozuya.app.core.cloud
+
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import dev.yorozuya.app.BuildConfig
+import dev.yorozuya.app.core.data.prefs.UserPreferencesRepository
+import dev.yorozuya.app.core.data.repository.YorozuyaRepository
+import dev.yorozuya.app.core.security.SecretStore
+import dev.yorozuya.app.core.util.CrashDiagnostics
+import dev.yorozuya.app.core.util.TimeUtil
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class CloudSessionUiState(
+    val busy: Boolean = false,
+    val baseUrl: String = "",
+    val loggedIn: Boolean = false,
+    val userName: String = "",
+    val userEmail: String = "",
+    val userRole: String = "user",
+    val syncedProviderCount: Int = 0,
+    val usedStorageBytes: Long = 0L,
+    val quotaStorageBytes: Long = 200L * 1024L * 1024L,
+    val lastSyncAt: String = "",
+    val statusMessage: String? = null,
+    val isError: Boolean = false,
+)
+
+/**
+ * 进程级云端账号、AI 配置同步与一键报 Bug 管理器：
+ * - 会话 Token 与云端下发的 API Key 全部存入 KeystoreSecretStore，绝不落盘明文
+ * - 未登录时完全不影响本地 BYOK 与离线使用（守住 Local-First 原则）
+ */
+class CloudSessionManager(
+    private val context: Context,
+    private val apiClient: CloudApiClient,
+    private val secretStore: SecretStore,
+    private val repository: YorozuyaRepository,
+    private val userPreferences: UserPreferencesRepository,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _state = MutableStateFlow(CloudSessionUiState())
+    val state: StateFlow<CloudSessionUiState> = _state.asStateFlow()
+
+    init {
+        scope.launch {
+            val prefs = userPreferences.preferencesFlow.first()
+            val effectiveBase = prefs.cloudBaseUrl.ifBlank { BuildConfig.CLOUD_BASE_URL }
+            val hasToken = !secretStore.getSecret(SESSION_TOKEN_SECRET_REF).isNullOrBlank()
+            val cloudCount = repository.getProviders().count { it.isCloudManaged }
+            _state.update {
+                it.copy(
+                    baseUrl = effectiveBase,
+                    loggedIn = hasToken && prefs.cloudUserEmail.isNotBlank(),
+                    userName = prefs.cloudUserName,
+                    userEmail = prefs.cloudUserEmail,
+                    userRole = prefs.cloudUserRole.ifBlank { "user" },
+                    syncedProviderCount = cloudCount,
+                    lastSyncAt = prefs.lastCloudSyncAt,
+                )
+            }
+        }
+    }
+
+    fun getEffectiveBaseUrl(): String =
+        _state.value.baseUrl.ifBlank { BuildConfig.CLOUD_BASE_URL }.trim().trimEnd('/')
+
+    fun getSessionToken(): String? = secretStore.getSecret(SESSION_TOKEN_SECRET_REF)
+
+    suspend fun saveBaseUrl(url: String) {
+        val cleaned = url.trim().trimEnd('/')
+        userPreferences.setCloudBaseUrl(cleaned)
+        _state.update { it.copy(baseUrl = cleaned) }
+    }
+
+    suspend fun pairWithCode(baseUrl: String, code: String): Result<Unit> {
+        val normalized = baseUrl.trim().trimEnd('/')
+        _state.update { it.copy(busy = true, statusMessage = null, isError = false) }
+        val res = apiClient.pairExchange(normalized, code)
+        return res.fold(
+            onSuccess = { auth ->
+                persistAuthAndSync(normalized, auth)
+            },
+            onFailure = { e ->
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        statusMessage = e.message ?: "配对失败",
+                        isError = true,
+                    )
+                }
+                Result.failure(e)
+            },
+        )
+    }
+
+    suspend fun signInWithEmail(baseUrl: String, email: String, password: String): Result<Unit> {
+        val normalized = baseUrl.trim().trimEnd('/')
+        _state.update { it.copy(busy = true, statusMessage = null, isError = false) }
+        val res = apiClient.signInEmail(normalized, email, password)
+        return res.fold(
+            onSuccess = { auth ->
+                persistAuthAndSync(normalized, auth)
+            },
+            onFailure = { e ->
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        statusMessage = e.message ?: "登录失败",
+                        isError = true,
+                    )
+                }
+                Result.failure(e)
+            },
+        )
+    }
+
+    suspend fun registerWithInvite(
+        baseUrl: String,
+        name: String,
+        email: String,
+        password: String,
+        inviteCode: String,
+    ): Result<Unit> {
+        val normalized = baseUrl.trim().trimEnd('/')
+        _state.update { it.copy(busy = true, statusMessage = null, isError = false) }
+        val res = apiClient.registerWithInvite(normalized, name, email, password, inviteCode)
+        return res.fold(
+            onSuccess = { auth ->
+                persistAuthAndSync(normalized, auth)
+            },
+            onFailure = { e ->
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        statusMessage = e.message ?: "注册失败",
+                        isError = true,
+                    )
+                }
+                Result.failure(e)
+            },
+        )
+    }
+
+    suspend fun syncNow(silent: Boolean = false): Result<CloudBootstrapResponse> {
+        val baseUrl = getEffectiveBaseUrl()
+        val token = getSessionToken()
+        if (baseUrl.isBlank() || token.isNullOrBlank()) {
+            return Result.failure(IllegalStateException("尚未登录云端账号"))
+        }
+        if (!silent) {
+            _state.update { it.copy(busy = true, statusMessage = null, isError = false) }
+        }
+        val res = apiClient.fetchBootstrap(baseUrl, token)
+        return res.fold(
+            onSuccess = { bootstrap ->
+                val syncedCount = repository.syncCloudManagedProviders(bootstrap.aiProfiles)
+                val now = TimeUtil.nowIsoUtc()
+                userPreferences.setCloudUserProfile(
+                    name = bootstrap.user.name,
+                    email = bootstrap.user.email,
+                    role = bootstrap.user.role,
+                    lastSyncAt = now,
+                )
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        baseUrl = baseUrl,
+                        loggedIn = true,
+                        userName = bootstrap.user.name,
+                        userEmail = bootstrap.user.email,
+                        userRole = bootstrap.user.role,
+                        syncedProviderCount = syncedCount,
+                        usedStorageBytes = bootstrap.storage.usedBytes,
+                        quotaStorageBytes = bootstrap.storage.quotaBytes,
+                        lastSyncAt = now,
+                        statusMessage = if (silent) null else "同步成功 · 已更新 $syncedCount 个云端 AI 配置",
+                        isError = false,
+                    )
+                }
+                Result.success(bootstrap)
+            },
+            onFailure = { e ->
+                if (e is CloudUnauthorizedException) {
+                    clearLocalCloudSession()
+                }
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        statusMessage = if (silent) it.statusMessage else (e.message ?: "同步失败"),
+                        isError = !silent,
+                    )
+                }
+                Result.failure(e)
+            },
+        )
+    }
+
+    suspend fun signOut() {
+        val baseUrl = getEffectiveBaseUrl()
+        val token = getSessionToken()
+        if (baseUrl.isNotBlank() && !token.isNullOrBlank()) {
+            apiClient.signOut(baseUrl, token)
+        }
+        clearLocalCloudSession()
+        _state.update {
+            it.copy(
+                busy = false,
+                loggedIn = false,
+                userName = "",
+                userEmail = "",
+                userRole = "user",
+                syncedProviderCount = 0,
+                usedStorageBytes = 0L,
+                statusMessage = "已退出登录并清理云端托管密钥（本地记录和本地自建 Key 完整保留）",
+                isError = false,
+            )
+        }
+    }
+
+    suspend fun submitBugReport(
+        baseUrlOverride: String? = null,
+        category: String,
+        description: String,
+        includeDiagnostics: Boolean,
+        screenshotUris: List<Uri>,
+        currentRoute: String = "settings",
+    ): Result<CloudBugReportResponse> {
+        val baseUrl = baseUrlOverride?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
+            ?: getEffectiveBaseUrl()
+        if (baseUrl.isBlank()) {
+            return Result.failure(IllegalStateException("请先填写云端服务地址"))
+        }
+        val token = getSessionToken()
+
+        val uploadedScreenshotIds = mutableListOf<String>()
+        for (uri in screenshotUris.take(3)) {
+            val bytes = readUriBytesLimited(uri, maxBytes = 5 * 1024 * 1024) ?: continue
+            val mime = context.contentResolver.getType(uri)?.takeIf {
+                it in setOf("image/jpeg", "image/png", "image/webp")
+            } ?: "image/jpeg"
+            val ext = when (mime) {
+                "image/png" -> "png"
+                "image/webp" -> "webp"
+                else -> "jpg"
+            }
+            val uploadRes = apiClient.uploadBugScreenshot(
+                baseUrl = baseUrl,
+                token = token,
+                bytes = bytes,
+                fileName = "bug_${System.currentTimeMillis()}.$ext",
+                mimeType = mime,
+            )
+            uploadRes.getOrNull()?.let { uploadedScreenshotIds += it.objectId }
+        }
+
+        val crashText = if (includeDiagnostics) {
+            sanitizeLocalDiagnostic(CrashDiagnostics.buildReport(context))
+        } else {
+            ""
+        }
+
+        val recentLogs = if (includeDiagnostics) {
+            repository.getRecentRequestLogs(limit = 10).map { log ->
+                CloudBugRequestLogDto(
+                    operation = log.operation,
+                    protocol = log.protocol,
+                    model = log.model,
+                    httpStatus = log.httpStatus,
+                    success = log.success,
+                    latencyMs = log.latencyMs,
+                    summary = sanitizeLocalDiagnostic(log.responseSummary).take(400),
+                    createdAt = log.createdAt,
+                )
+            }
+        } else {
+            emptyList()
+        }
+
+        val deviceInfo =
+            "${Build.MANUFACTURER} ${Build.MODEL} / Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})"
+
+        return apiClient.submitBugReport(
+            baseUrl = baseUrl,
+            token = token,
+            payload = CloudBugReportPayload(
+                category = category,
+                description = description.trim(),
+                appVersion = BuildConfig.VERSION_NAME,
+                versionCode = BuildConfig.VERSION_CODE,
+                gitSha = BuildConfig.GIT_SHA,
+                deviceInfo = deviceInfo,
+                currentRoute = currentRoute,
+                crashReport = crashText,
+                recentRequestLogs = recentLogs,
+                screenshotObjectIds = uploadedScreenshotIds,
+            ),
+        )
+    }
+
+    private suspend fun persistAuthAndSync(baseUrl: String, auth: CloudAuthResult): Result<Unit> {
+        secretStore.putSecret(SESSION_TOKEN_SECRET_REF, auth.token)
+        userPreferences.setCloudBaseUrl(baseUrl)
+        userPreferences.setCloudUserProfile(
+            name = auth.user.name,
+            email = auth.user.email,
+            role = auth.user.role,
+            lastSyncAt = TimeUtil.nowIsoUtc(),
+        )
+        _state.update {
+            it.copy(
+                baseUrl = baseUrl,
+                loggedIn = true,
+                userName = auth.user.name,
+                userEmail = auth.user.email,
+                userRole = auth.user.role,
+            )
+        }
+        return syncNow(silent = false).map { Unit }
+    }
+
+    private suspend fun clearLocalCloudSession() {
+        secretStore.deleteSecret(SESSION_TOKEN_SECRET_REF)
+        repository.clearCloudManagedProviders()
+        userPreferences.clearCloudUserProfile()
+    }
+
+    private fun readUriBytesLimited(uri: Uri, maxBytes: Int): ByteArray? = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val data = input.readBytes()
+            if (data.size in 1..maxBytes) data else null
+        }
+    }.getOrNull()
+
+    companion object {
+        const val SESSION_TOKEN_SECRET_REF = "ks:cloud_session_token"
+
+        private val SECRET_SANITIZE_REGEX = Regex(
+            "(Bearer\\s+[A-Za-z0-9._~+/=-]{8,}|sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|ghp_[A-Za-z0-9]{20,})",
+            RegexOption.IGNORE_CASE,
+        )
+
+        fun sanitizeLocalDiagnostic(raw: String): String =
+            SECRET_SANITIZE_REGEX.replace(raw, "***")
+    }
+}
