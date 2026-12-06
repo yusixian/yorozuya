@@ -2,6 +2,7 @@ package dev.yorozuya.app.ui.settings
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -53,6 +54,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VpnKey
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -61,6 +63,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,15 +87,19 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.mlkit.nl.translate.TranslateLanguage
 import dev.yorozuya.app.BuildConfig
 import dev.yorozuya.app.core.ai.AiClient
 import dev.yorozuya.app.core.ai.AiConnectionTestResult
 import dev.yorozuya.app.core.data.db.RequestLogEntity
+import dev.yorozuya.app.core.data.prefs.LiveTranslateMode
 import dev.yorozuya.app.core.data.prefs.UiDensity
 import dev.yorozuya.app.core.data.prefs.UserPreferences
 import dev.yorozuya.app.core.speech.ModelInstallState
 import dev.yorozuya.app.core.speech.SpeechModelCatalog
 import dev.yorozuya.app.core.speech.SpeechModelManager
+import dev.yorozuya.app.core.translate.LocalTranslateEngine
+import dev.yorozuya.app.core.translate.OfflinePackStatus
 import dev.yorozuya.app.core.update.ApkDownloadState
 import dev.yorozuya.app.core.update.AppUpdateManager
 import dev.yorozuya.app.core.update.AppUpdateUiState
@@ -154,6 +161,7 @@ fun SettingsScreen(
     aiClient: AiClient,
     appUpdateManager: AppUpdateManager? = null,
     speechModelManager: SpeechModelManager? = null,
+    localTranslateEngine: LocalTranslateEngine? = null,
     cloudSessionManager: CloudSessionManager? = null,
     onRestoreTrashRecord: (String) -> Unit = {},
     onPermanentlyDeleteTrashRecord: (String) -> Unit = {},
@@ -161,6 +169,7 @@ fun SettingsScreen(
     onSetActiveAsrModel: (String) -> Unit = {},
     onSetLiveSubtitlesEnabled: (Boolean) -> Unit = {},
     onSetLiveTranslateEnabled: (Boolean) -> Unit = {},
+    onSetLiveTranslateMode: (LiveTranslateMode) -> Unit = {},
     onSetAutoRenameEnabled: (Boolean) -> Unit = {},
     onSaveRenameModelConfig: (String, String) -> Unit = { _, _ -> },
     hasGithubToken: Boolean = false,
@@ -662,6 +671,11 @@ fun SettingsScreen(
         // 0.5 离线语音与实时字幕（拆为两张平铺卡片，彻底消除套娃边框与白色大开关）
         if (category == SettingsCategory.SPEECH && speechModelManager != null) {
             item {
+                val packStatus by (localTranslateEngine?.packStatus?.collectAsState()
+                    ?: remember { mutableStateOf(OfflinePackStatus()) })
+                LaunchedEffect(localTranslateEngine) {
+                    localTranslateEngine?.refreshDownloadedModels()
+                }
                 SettingsCard(title = "实时字幕") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -697,6 +711,154 @@ fun SettingsScreen(
                             checked = preferences.liveTranslateEnabled,
                             onCheckedChange = onSetLiveTranslateEnabled,
                         )
+                    }
+
+                    AnimatedVisibility(
+                        visible = preferences.liveTranslateEnabled,
+                        enter = YorozuyaMotion.drawerEnter,
+                        exit = YorozuyaMotion.drawerExit,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            HorizontalDivider(color = extColors.hairline)
+                            val modes = LiveTranslateMode.entries
+                            YorozuyaSegmentedBar(
+                                options = modes.map { it.shortLabel },
+                                selectedIndex = modes.indexOf(preferences.liveTranslateMode).coerceAtLeast(0),
+                                onSelect = { idx -> onSetLiveTranslateMode(modes[idx]) },
+                            )
+                            Text(
+                                text = preferences.liveTranslateMode.summary,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+
+                            if (preferences.liveTranslateMode != LiveTranslateMode.AI_ONLY && localTranslateEngine != null) {
+                                val jaZhReady = packStatus.isJaZhReady()
+                                val jaZhDownloading = packStatus.isAnyDownloading(
+                                    TranslateLanguage.JAPANESE,
+                                    TranslateLanguage.CHINESE,
+                                )
+                                HorizontalDivider(color = extColors.hairline)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = "离线翻译语言包",
+                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                            )
+                                            YorozuyaStatusPill(
+                                                text = if (jaZhReady) "✓ 中日就绪" else "需下载",
+                                                color = if (jaZhReady) extColors.success else extColors.brandWarm,
+                                            )
+                                        }
+                                        Text(
+                                            text = "约 30 MB/语种 · 与屏幕翻译共用，支持实时半句预览",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    when {
+                                        jaZhDownloading -> {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(14.dp),
+                                                    strokeWidth = 1.8.dp,
+                                                    color = extColors.brandWarm,
+                                                )
+                                                Text(
+                                                    text = "下载中",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = extColors.brandWarm,
+                                                )
+                                            }
+                                        }
+                                        !jaZhReady -> {
+                                            YorozuyaGhostButton(
+                                                text = "一键下载",
+                                                height = 30.dp,
+                                                onClick = {
+                                                    scope.launch {
+                                                        val res = localTranslateEngine.ensureLanguagePacks(
+                                                            TranslateLanguage.JAPANESE,
+                                                            TranslateLanguage.CHINESE,
+                                                        )
+                                                        if (res.isFailure) {
+                                                            Toast.makeText(
+                                                                context,
+                                                                "语言包下载失败：${res.exceptionOrNull()?.message}",
+                                                                Toast.LENGTH_SHORT,
+                                                            ).show()
+                                                        } else {
+                                                            Toast.makeText(context, "中日离线翻译包已就绪", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+
+                                val langItems = listOf(
+                                    TranslateLanguage.JAPANESE to "日语",
+                                    TranslateLanguage.CHINESE to "中文",
+                                    TranslateLanguage.ENGLISH to "英语",
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    langItems.forEach { (code, label) ->
+                                        val installed = code in packStatus.downloadedLanguages
+                                        val busy = code in packStatus.downloadingLanguages
+                                        val chipLabel = when {
+                                            busy -> "$label 下载中…"
+                                            installed -> "✓ $label"
+                                            else -> "+ $label"
+                                        }
+                                        YorozuyaChoiceChip(
+                                            label = chipLabel,
+                                            selected = installed,
+                                            onClick = {
+                                                if (!busy && !installed) {
+                                                    scope.launch {
+                                                        val res = localTranslateEngine.ensureLanguagePack(code)
+                                                        if (res.isFailure) {
+                                                            Toast.makeText(
+                                                                context,
+                                                                "$label 下载失败：${res.exceptionOrNull()?.message}",
+                                                                Toast.LENGTH_SHORT,
+                                                            ).show()
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+
+                                packStatus.lastError?.takeIf { it.isNotBlank() }?.let { err ->
+                                    Text(
+                                        text = "语言包异常：$err",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

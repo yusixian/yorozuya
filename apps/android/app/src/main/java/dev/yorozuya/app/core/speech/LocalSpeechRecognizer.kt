@@ -28,20 +28,39 @@ interface LiveAsrSession {
 }
 
 interface LiveAsrCallbacks {
-    fun onPartial(text: String)
-    fun onFinal(text: String, offsetMs: Long)
+    fun onPartial(text: String) = Unit
+    fun onFinal(text: String, offsetMs: Long) = Unit
+
+    fun onPartial(text: String, detectedLang: String?) {
+        onPartial(text)
+    }
+
+    fun onFinal(text: String, offsetMs: Long, detectedLang: String?) {
+        onFinal(text, offsetMs)
+    }
 }
 
 object LocalSpeechRecognizerFactory {
     private const val SAMPLE_RATE = 16_000
     private val SENSE_VOICE_TAG_REGEX = Regex("<\\|[^|>]+\\|>")
+    private val SENSE_VOICE_LANG_REGEX = Regex("<\\|(ja|zh|en|ko|yue)\\|>", RegexOption.IGNORE_CASE)
     private val CJK_INNER_SPACE_REGEX = Regex("(?<=[\\u3040-\\u30FF\\u4E00-\\u9FFF0-9])\\s+(?=[\\u3040-\\u30FF\\u4E00-\\u9FFF0-9])")
+
+    fun extractLanguageTag(raw: String): String? {
+        val rawTag = SENSE_VOICE_LANG_REGEX.find(raw)?.groupValues?.getOrNull(1)?.lowercase() ?: return null
+        return if (rawTag == "yue") "zh" else rawTag
+    }
 
     fun cleanTranscript(raw: String): String {
         return raw.replace(SENSE_VOICE_TAG_REGEX, "")
             .replace(Regex("\\s+"), " ")
             .replace(CJK_INNER_SPACE_REGEX, "")
             .trim()
+    }
+
+    fun parseTranscriptAndLang(raw: String, fallbackLang: String? = null): Pair<String, String?> {
+        val detected = extractLanguageTag(raw) ?: fallbackLang
+        return cleanTranscript(raw) to detected
     }
 
     fun createSession(
@@ -187,7 +206,8 @@ object LocalSpeechRecognizerFactory {
                 debug = false,
             ),
         )
-        return VadOfflineAsrSession(recognizer, vad, callbacks)
+        val fallbackLang = if (spec.kind == SpeechModelKind.ASR_MOONSHINE) "ja" else null
+        return VadOfflineAsrSession(recognizer, vad, callbacks, fallbackLang)
     }
 
     private fun findPreferredOnnx(files: List<File>, names: List<String>): String? {
@@ -220,17 +240,17 @@ object LocalSpeechRecognizerFactory {
             while (recognizer.isReady(stream)) {
                 recognizer.decode(stream)
             }
-            val text = cleanTranscript(recognizer.getResult(stream).text)
+            val (text, lang) = parseTranscriptAndLang(recognizer.getResult(stream).text)
             if (text.isNotEmpty() && text != lastPartial) {
                 lastPartial = text
-                callbacks.onPartial(text)
+                callbacks.onPartial(text, lang)
             }
             if (recognizer.isEndpoint(stream)) {
                 if (text.isNotEmpty()) {
-                    callbacks.onFinal(text, elapsedMs)
+                    callbacks.onFinal(text, elapsedMs, lang)
                 }
                 lastPartial = ""
-                callbacks.onPartial("")
+                callbacks.onPartial("", null)
                 recognizer.reset(stream)
             }
         }
@@ -240,12 +260,12 @@ object LocalSpeechRecognizerFactory {
             while (recognizer.isReady(stream)) {
                 recognizer.decode(stream)
             }
-            val text = cleanTranscript(recognizer.getResult(stream).text)
+            val (text, lang) = parseTranscriptAndLang(recognizer.getResult(stream).text)
             if (text.isNotEmpty()) {
-                callbacks.onFinal(text, elapsedMs)
+                callbacks.onFinal(text, elapsedMs, lang)
             }
             lastPartial = ""
-            callbacks.onPartial("")
+            callbacks.onPartial("", null)
         }
 
         override fun release() {
@@ -263,6 +283,7 @@ object LocalSpeechRecognizerFactory {
         private val recognizer: OfflineRecognizer,
         private val vad: Vad,
         private val callbacks: LiveAsrCallbacks,
+        private val fallbackLang: String? = null,
     ) : LiveAsrSession {
         private val pendingSpeech = ArrayList<Float>(SAMPLE_RATE * 6)
         private var lastPartialDecodeAtMs: Long = 0L
@@ -278,10 +299,10 @@ object LocalSpeechRecognizerFactory {
                 val now = System.currentTimeMillis()
                 if (pendingSpeech.size >= SAMPLE_RATE / 2 && now - lastPartialDecodeAtMs >= 900L) {
                     lastPartialDecodeAtMs = now
-                    val preview = decodeFloatBuffer(pendingSpeech.toFloatArray())
+                    val (preview, lang) = decodeFloatBuffer(pendingSpeech.toFloatArray())
                     if (preview.isNotEmpty() && preview != lastPartialText) {
                         lastPartialText = preview
-                        callbacks.onPartial(preview)
+                        callbacks.onPartial(preview, lang)
                     }
                 }
             }
@@ -293,14 +314,14 @@ object LocalSpeechRecognizerFactory {
             vad.flush()
             drainCompletedSegments(elapsedMs)
             if (pendingSpeech.size >= SAMPLE_RATE / 3) {
-                val tail = decodeFloatBuffer(pendingSpeech.toFloatArray())
+                val (tail, lang) = decodeFloatBuffer(pendingSpeech.toFloatArray())
                 if (tail.isNotEmpty()) {
-                    callbacks.onFinal(tail, elapsedMs)
+                    callbacks.onFinal(tail, elapsedMs, lang)
                 }
             }
             pendingSpeech.clear()
             lastPartialText = ""
-            callbacks.onPartial("")
+            callbacks.onPartial("", null)
         }
 
         private fun drainCompletedSegments(elapsedMs: Long) {
@@ -309,22 +330,22 @@ object LocalSpeechRecognizerFactory {
                 vad.pop()
                 pendingSpeech.clear()
                 lastPartialText = ""
-                callbacks.onPartial("")
+                callbacks.onPartial("", null)
                 if (segment.samples.size >= SAMPLE_RATE / 5) {
-                    val text = decodeFloatBuffer(segment.samples)
+                    val (text, lang) = decodeFloatBuffer(segment.samples)
                     if (text.isNotEmpty()) {
-                        callbacks.onFinal(text, elapsedMs)
+                        callbacks.onFinal(text, elapsedMs, lang)
                     }
                 }
             }
         }
 
-        private fun decodeFloatBuffer(samples: FloatArray): String {
+        private fun decodeFloatBuffer(samples: FloatArray): Pair<String, String?> {
             val stream = recognizer.createStream()
             return try {
                 stream.acceptWaveform(samples, SAMPLE_RATE)
                 recognizer.decode(stream)
-                cleanTranscript(recognizer.getResult(stream).text)
+                parseTranscriptAndLang(recognizer.getResult(stream).text, fallbackLang)
             } finally {
                 stream.release()
             }

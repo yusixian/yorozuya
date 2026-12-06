@@ -104,6 +104,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.yorozuya.app.core.speech.JapaneseTtsPlayer
 import androidx.compose.ui.unit.sp
+import dev.yorozuya.app.core.translate.OfflinePackStatus
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max

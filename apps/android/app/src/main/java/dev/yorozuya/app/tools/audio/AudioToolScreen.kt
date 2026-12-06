@@ -3,6 +3,7 @@ package dev.yorozuya.app.tools.audio
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -56,6 +57,7 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +70,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,7 +87,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.google.mlkit.nl.translate.TranslateLanguage
 import dev.yorozuya.app.R
+import dev.yorozuya.app.core.data.prefs.LiveTranslateMode
 import dev.yorozuya.app.core.data.prefs.UserPreferences
 import dev.yorozuya.app.core.model.PromptPreset
 import dev.yorozuya.app.core.model.ProviderProfile
@@ -94,16 +99,21 @@ import dev.yorozuya.app.core.speech.SpeechModelCatalog
 import dev.yorozuya.app.core.speech.SpeechModelManager
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.core.theme.LocalYorozuyaSpacing
+import dev.yorozuya.app.core.translate.LocalTranslateEngine
+import dev.yorozuya.app.core.translate.OfflinePackStatus
 import dev.yorozuya.app.core.util.TimeUtil
 import dev.yorozuya.app.ui.components.YorozuyaCard
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
 import dev.yorozuya.app.ui.components.YorozuyaSectionLabel
+import dev.yorozuya.app.ui.components.YorozuyaSegmentedBar
+import dev.yorozuya.app.ui.components.YorozuyaStatusPill
 import dev.yorozuya.app.ui.components.YorozuyaMotion
 import dev.yorozuya.app.ui.components.YorozuyaSwitch
 import dev.yorozuya.app.ui.components.YorozuyaTextField
 import dev.yorozuya.app.ui.components.yorozuyaClickable
 import dev.yorozuya.app.ui.components.yorozuyaPressScale
+import kotlinx.coroutines.launch
 
 @Composable
 fun AudioToolScreen(
@@ -112,8 +122,10 @@ fun AudioToolScreen(
     isTabletop: Boolean = false,
     preferences: UserPreferences = UserPreferences(),
     speechModelManager: SpeechModelManager? = null,
+    localTranslateEngine: LocalTranslateEngine? = null,
     onSetLiveSubtitlesEnabled: (Boolean) -> Unit = {},
     onSetLiveTranslateEnabled: (Boolean) -> Unit = {},
+    onSetLiveTranslateMode: (LiveTranslateMode) -> Unit = {},
     onOpenSpeechModelsSettings: () -> Unit = {},
     onFinishSaveOnly: (String) -> Unit = {},
     onFinishAnalyzeNow: (String, PromptPreset, ProviderProfile?) -> Unit = { _, _, _ -> },
@@ -122,9 +134,15 @@ fun AudioToolScreen(
     val context = LocalContext.current
     val spacing = LocalYorozuyaSpacing.current
     val extColors = LocalYorozuyaColors.current
+    val scope = rememberCoroutineScope()
 
     val recState by AudioRecordingService.state.collectAsState()
     val modelStates by (speechModelManager?.states?.collectAsState() ?: remember { mutableStateOf(emptyMap()) })
+    val packStatus by (localTranslateEngine?.packStatus?.collectAsState()
+        ?: remember { mutableStateOf(OfflinePackStatus()) })
+    LaunchedEffect(localTranslateEngine) {
+        localTranslateEngine?.refreshDownloadedModels()
+    }
 
     val activeInstalledModel = remember(preferences.activeAsrModelId, modelStates) {
         val preferred = SpeechModelCatalog.findById(preferences.activeAsrModelId)
@@ -231,8 +249,10 @@ fun AudioToolScreen(
                     LiveSubtitleFeed(
                         subtitles = recState.subtitles,
                         partialTranscript = recState.partialTranscript,
+                        partialTranslatedText = recState.partialTranslatedText,
                         modelTitle = recState.activeAsrModelTitle,
                         translateEnabled = recState.liveTranslateEnabled,
+                        translateMode = recState.liveTranslateMode,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
@@ -734,6 +754,83 @@ fun AudioToolScreen(
                             onCheckedChange = onSetLiveTranslateEnabled,
                         )
                     }
+                    if (preferences.liveTranslateEnabled) {
+                        val modes = LiveTranslateMode.entries
+                        YorozuyaSegmentedBar(
+                            options = modes.map { it.shortLabel },
+                            selectedIndex = modes.indexOf(preferences.liveTranslateMode).coerceAtLeast(0),
+                            onSelect = { idx -> onSetLiveTranslateMode(modes[idx]) },
+                        )
+                        Text(
+                            text = preferences.liveTranslateMode.summary,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (preferences.liveTranslateMode != LiveTranslateMode.AI_ONLY && localTranslateEngine != null) {
+                            val jaZhReady = packStatus.isJaZhReady()
+                            val jaZhDownloading = packStatus.isAnyDownloading(
+                                TranslateLanguage.JAPANESE,
+                                TranslateLanguage.CHINESE,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (jaZhReady) {
+                                        "离线语言包：日语 · 中文已就绪"
+                                    } else {
+                                        "未下载中日离线语言包（共约 60 MB）"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (jaZhReady) extColors.success else extColors.brandWarm,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (jaZhDownloading) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(13.dp),
+                                            strokeWidth = 1.8.dp,
+                                            color = extColors.brandWarm,
+                                        )
+                                        Text(
+                                            text = "下载中",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = extColors.brandWarm,
+                                        )
+                                    }
+                                } else if (!jaZhReady) {
+                                    Spacer(Modifier.width(8.dp))
+                                    YorozuyaGhostButton(
+                                        text = "一键下载",
+                                        height = 28.dp,
+                                        onClick = {
+                                            scope.launch {
+                                                val res = localTranslateEngine.ensureLanguagePacks(
+                                                    TranslateLanguage.JAPANESE,
+                                                    TranslateLanguage.CHINESE,
+                                                )
+                                                if (res.isFailure) {
+                                                    Toast.makeText(
+                                                        context,
+                                                        "下载失败：${res.exceptionOrNull()?.message}",
+                                                        Toast.LENGTH_SHORT,
+                                                    ).show()
+                                                } else {
+                                                    Toast.makeText(context, "中日离线翻译包已就绪", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                     HorizontalDivider(color = extColors.hairline)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -852,8 +949,10 @@ fun AudioToolScreen(
                         LiveSubtitleFeed(
                             subtitles = recState.subtitles,
                             partialTranscript = recState.partialTranscript,
+                            partialTranslatedText = recState.partialTranslatedText,
                             modelTitle = recState.activeAsrModelTitle ?: activeInstalledModel?.title,
                             translateEnabled = recState.liveTranslateEnabled,
+                            translateMode = recState.liveTranslateMode,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
@@ -885,8 +984,10 @@ fun AudioToolScreen(
                         "subtitles" -> LiveSubtitleFeed(
                             subtitles = recState.subtitles,
                             partialTranscript = recState.partialTranscript,
+                            partialTranslatedText = recState.partialTranslatedText,
                             modelTitle = recState.activeAsrModelTitle ?: activeInstalledModel?.title,
                             translateEnabled = recState.liveTranslateEnabled,
+                            translateMode = recState.liveTranslateMode,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(320.dp),
@@ -904,14 +1005,16 @@ fun AudioToolScreen(
 private fun LiveSubtitleFeed(
     subtitles: List<LiveSubtitleLine>,
     partialTranscript: String,
+    partialTranslatedText: String = "",
     modelTitle: String?,
     translateEnabled: Boolean,
+    translateMode: LiveTranslateMode = LiveTranslateMode.OFFLINE_FIRST_THEN_AI,
     modifier: Modifier = Modifier,
 ) {
     val extColors = LocalYorozuyaColors.current
     val scrollState = rememberScrollState()
 
-    LaunchedEffect(subtitles.size, subtitles.lastOrNull()?.translatedText, partialTranscript) {
+    LaunchedEffect(subtitles.size, subtitles.lastOrNull()?.translatedText, partialTranscript, partialTranslatedText) {
         scrollState.animateScrollTo(scrollState.maxValue)
     }
 
@@ -937,7 +1040,16 @@ private fun LiveSubtitleFeed(
             ) {
                 val badge = buildString {
                     append(modelTitle ?: "本地识别")
-                    if (translateEnabled) append(" · 实时翻译")
+                    if (translateEnabled) {
+                        append(" · ")
+                        append(
+                            when (translateMode) {
+                                LiveTranslateMode.OFFLINE_FIRST_THEN_AI -> "离线+AI"
+                                LiveTranslateMode.OFFLINE_ONLY -> "离线翻译"
+                                LiveTranslateMode.AI_ONLY -> "AI 翻译"
+                            },
+                        )
+                    }
                 }
                 Text(
                     text = badge,
@@ -980,11 +1092,34 @@ private fun LiveSubtitleFeed(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
-                        Text(
-                            text = "[${TimeUtil.formatDurationMs(line.offsetMs)}] ${line.sourceText}",
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "[${TimeUtil.formatDurationMs(line.offsetMs)}] ${line.sourceText}",
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            val stageBadge = when (line.status) {
+                                SubtitleTranslateStatus.OFFLINE_READY -> "离线"
+                                SubtitleTranslateStatus.AI_REFINING -> "润色中"
+                                else -> null
+                            }
+                            if (stageBadge != null && line.translatedText.isNotBlank()) {
+                                Spacer(Modifier.width(6.dp))
+                                YorozuyaStatusPill(
+                                    text = stageBadge,
+                                    color = if (line.status == SubtitleTranslateStatus.AI_REFINING) {
+                                        extColors.brandWarm
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                        }
                         val translated = line.translatedText
                         if (translated.isNotBlank()) {
                             Text(
@@ -995,7 +1130,10 @@ private fun LiveSubtitleFeed(
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
-                        } else if (line.status == SubtitleTranslateStatus.TRANSLATING) {
+                        } else if (
+                            line.status == SubtitleTranslateStatus.TRANSLATING ||
+                            line.status == SubtitleTranslateStatus.AI_REFINING
+                        ) {
                             Text(
                                 text = "翻译中...",
                                 style = MaterialTheme.typography.labelSmall,
@@ -1022,20 +1160,33 @@ private fun LiveSubtitleFeed(
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Box(
                         modifier = Modifier
+                            .padding(top = 5.dp)
                             .size(7.dp)
                             .clip(CircleShape)
                             .background(extColors.brandWarm),
                     )
-                    Text(
-                        text = "… $partialTranscript",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                        color = extColors.brandWarm,
-                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            text = "… $partialTranscript",
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                            color = extColors.brandWarm,
+                        )
+                        if (partialTranslatedText.isNotBlank()) {
+                            Text(
+                                text = partialTranslatedText,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                            )
+                        }
+                    }
                 }
             }
         }

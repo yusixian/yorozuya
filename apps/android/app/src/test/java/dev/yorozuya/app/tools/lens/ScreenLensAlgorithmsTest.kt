@@ -2,6 +2,8 @@ package dev.yorozuya.app.tools.lens
 
 import androidx.compose.ui.unit.dp
 import com.google.mlkit.nl.translate.TranslateLanguage
+import dev.yorozuya.app.core.translate.LocalTranslateEngine
+import dev.yorozuya.app.core.translate.OfflinePackStatus
 import dev.yorozuya.app.ui.adaptive.resolveEffectiveTopInsetDp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

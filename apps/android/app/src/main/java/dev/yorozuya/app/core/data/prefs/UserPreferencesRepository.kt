@@ -15,6 +15,28 @@ enum class UiDensity(val label: String) {
     COMFORTABLE("宽松"),
 }
 
+enum class LiveTranslateMode(
+    val label: String,
+    val shortLabel: String,
+    val summary: String,
+) {
+    OFFLINE_FIRST_THEN_AI(
+        label = "离线优先 + AI",
+        shortLabel = "离线优先",
+        summary = "本地秒出大意，联网再用 AI 润色，断网自动保留离线译文",
+    ),
+    OFFLINE_ONLY(
+        label = "仅离线",
+        shortLabel = "仅离线",
+        summary = "全程本地端侧翻译，零流量零额度，无网环境照常可用",
+    ),
+    AI_ONLY(
+        label = "仅联网 AI",
+        shortLabel = "仅 AI",
+        summary = "直接联网调用默认接口流式翻译，保留上下文连贯性",
+    ),
+}
+
 data class UserPreferences(
     val darkTheme: Boolean = true,
     val density: UiDensity = UiDensity.COMPACT,
@@ -24,6 +46,7 @@ data class UserPreferences(
     val activeAsrModelId: String = "",
     val liveSubtitlesEnabled: Boolean = true,
     val liveTranslateEnabled: Boolean = true,
+    val liveTranslateMode: LiveTranslateMode = LiveTranslateMode.OFFLINE_FIRST_THEN_AI,
     val autoRenameEnabled: Boolean = true,
     val renameProviderId: String = "",
     val renameModelOverride: String = "",
@@ -42,6 +65,9 @@ class UserPreferencesRepository(
     val preferencesFlow: Flow<UserPreferences> = context.yorozuyaPrefsDataStore.data.map { prefs ->
         val densityName = prefs[KEY_DENSITY] ?: UiDensity.COMPACT.name
         val density = UiDensity.entries.firstOrNull { it.name == densityName } ?: UiDensity.COMPACT
+        val liveTranslateModeName = prefs[KEY_LIVE_TRANSLATE_MODE] ?: LiveTranslateMode.OFFLINE_FIRST_THEN_AI.name
+        val liveTranslateMode = LiveTranslateMode.entries.firstOrNull { it.name == liveTranslateModeName }
+            ?: LiveTranslateMode.OFFLINE_FIRST_THEN_AI
         UserPreferences(
             darkTheme = prefs[KEY_DARK_THEME] ?: true,
             density = density,
@@ -51,6 +77,7 @@ class UserPreferencesRepository(
             activeAsrModelId = prefs[KEY_ACTIVE_ASR_MODEL_ID].orEmpty(),
             liveSubtitlesEnabled = prefs[KEY_LIVE_SUBTITLES_ENABLED] ?: true,
             liveTranslateEnabled = prefs[KEY_LIVE_TRANSLATE_ENABLED] ?: true,
+            liveTranslateMode = liveTranslateMode,
             autoRenameEnabled = prefs[KEY_AUTO_RENAME_ENABLED] ?: true,
             renameProviderId = prefs[KEY_RENAME_PROVIDER_ID].orEmpty(),
             renameModelOverride = prefs[KEY_RENAME_MODEL_OVERRIDE].orEmpty(),
@@ -92,6 +119,10 @@ class UserPreferencesRepository(
 
     suspend fun setLiveTranslateEnabled(enabled: Boolean) {
         context.yorozuyaPrefsDataStore.edit { it[KEY_LIVE_TRANSLATE_ENABLED] = enabled }
+    }
+
+    suspend fun setLiveTranslateMode(mode: LiveTranslateMode) {
+        context.yorozuyaPrefsDataStore.edit { it[KEY_LIVE_TRANSLATE_MODE] = mode.name }
     }
 
     suspend fun setAutoRenameEnabled(enabled: Boolean) {
@@ -143,6 +174,7 @@ class UserPreferencesRepository(
         val KEY_ACTIVE_ASR_MODEL_ID = stringPreferencesKey("active_asr_model_id")
         val KEY_LIVE_SUBTITLES_ENABLED = booleanPreferencesKey("live_subtitles_enabled")
         val KEY_LIVE_TRANSLATE_ENABLED = booleanPreferencesKey("live_translate_enabled")
+        val KEY_LIVE_TRANSLATE_MODE = stringPreferencesKey("live_translate_mode")
         val KEY_AUTO_RENAME_ENABLED = booleanPreferencesKey("auto_rename_enabled")
         val KEY_RENAME_PROVIDER_ID = stringPreferencesKey("rename_provider_id")
         val KEY_RENAME_MODEL_OVERRIDE = stringPreferencesKey("rename_model_override")

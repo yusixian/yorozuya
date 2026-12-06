@@ -79,6 +79,7 @@ import com.google.mlkit.nl.translate.TranslateLanguage
 import dev.yorozuya.app.core.di.AppContainer
 import dev.yorozuya.app.core.model.ProviderProfile
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
+import dev.yorozuya.app.core.translate.OfflinePackStatus
 import dev.yorozuya.app.ui.components.YorozuyaCard
 import dev.yorozuya.app.ui.components.YorozuyaDialog
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton

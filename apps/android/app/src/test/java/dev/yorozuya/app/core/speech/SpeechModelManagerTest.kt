@@ -21,6 +21,14 @@ class SpeechModelManagerTest {
         val raw = "<|ja|><|NEUTRAL|><|Speech|><|withitn|> 明日の10時に来てください。 "
         assertEquals("明日の10時に来てください。", LocalSpeechRecognizerFactory.cleanTranscript(raw))
 
+        val (parsedJa, langJa) = LocalSpeechRecognizerFactory.parseTranscriptAndLang(raw)
+        assertEquals("明日の10時に来てください。", parsedJa)
+        assertEquals("ja", langJa)
+
+        val (parsedZh, langZh) = LocalSpeechRecognizerFactory.parseTranscriptAndLang("<|zh|><|NEUTRAL|> 请问挂号处在哪里")
+        assertEquals("请问挂号处在哪里", parsedZh)
+        assertEquals("zh", langZh)
+
         val moonshineRaw = "う ち の 中 学 は 5 0 円 の パ ン を 買 う"
         assertEquals("うちの中学は50円のパンを買う", LocalSpeechRecognizerFactory.cleanTranscript(moonshineRaw))
     }
