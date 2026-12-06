@@ -32,6 +32,8 @@ data class ReleaseUpdateInfo(
     val assetApiUrl: String,
     val assetSizeBytes: Long,
     val isNewer: Boolean,
+    val sha256: String? = null,
+    val requiresAuthHeader: Boolean = true,
 )
 
 data class DownloadProgressSnapshot(
@@ -141,6 +143,70 @@ class AppUpdater(
                     )
                 }
                 Result.failure(IOException("Release 中未找到 .apk 安装包"))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 基于自托管万事屋 Portal 的版本检查（无需 GitHub PAT，适配亲友一键更新）：
+     * GET <cloudBaseUrl>/api/v1/releases/latest?channel=stable
+     */
+    suspend fun checkLatestSelfHostedRelease(
+        cloudBaseUrl: String,
+        currentVersionName: String,
+        channel: String = "stable",
+    ): Result<ReleaseUpdateInfo> = withContext(Dispatchers.IO) {
+        try {
+            val cleanBase = cloudBaseUrl.trim().trimEnd('/')
+            if (!cleanBase.startsWith("http://") && !cleanBase.startsWith("https://")) {
+                return@withContext Result.failure(IllegalArgumentException("云端服务地址需以 https:// 或 http:// 开头"))
+            }
+            val url = "$cleanBase/api/v1/releases/latest?channel=$channel"
+            val req = Request.Builder()
+                .url(url)
+                .get()
+                .header("User-Agent", "Yorozuya-Android")
+                .build()
+
+            checkClient.newCall(req).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val hint = if (response.code == 404) "（尚未在后台发布任何 APK）" else ""
+                    return@withContext Result.failure(IOException("HTTP ${response.code}$hint"))
+                }
+                val obj = json.parseToJsonElement(raw).jsonObject
+                val versionName = obj["versionName"]?.jsonPrimitive?.content?.trim().orEmpty()
+                if (versionName.isBlank()) {
+                    return@withContext Result.failure(IOException("版本响应缺少 versionName"))
+                }
+                val tag = if (versionName.startsWith("v", ignoreCase = true)) versionName else "v$versionName"
+                val title = obj["title"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: tag
+                val notes = obj["changelog"]?.jsonPrimitive?.content.orEmpty()
+                val fileName = obj["fileName"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                    ?: "yorozuya-$tag.apk"
+                val downloadPath = obj["downloadPath"]?.jsonPrimitive?.content.orEmpty()
+                val downloadUrl = obj["downloadUrl"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                    ?: "$cleanBase$downloadPath"
+                val size = obj["sizeBytes"]?.jsonPrimitive?.longOrNull ?: 0L
+                val sha256 = obj["sha256"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+
+                Result.success(
+                    ReleaseUpdateInfo(
+                        tagName = tag,
+                        title = title,
+                        notes = notes,
+                        assetName = fileName,
+                        assetApiUrl = downloadUrl,
+                        assetSizeBytes = size,
+                        isNewer = isNewerVersion(tag, currentVersionName),
+                        sha256 = sha256,
+                        requiresAuthHeader = false,
+                    ),
+                )
             }
         } catch (e: CancellationException) {
             throw e
@@ -335,14 +401,14 @@ class AppUpdater(
         existingBytes: Long,
         onProgress: (DownloadProgressSnapshot) -> Unit,
     ): AttemptOutcome {
-        // 第一步：每次都向 GitHub Asset API 换取新鲜的 302 签名直链（避免旧签名 URL 过期）
+        // 第一步：每次都向下载入口换取新鲜的 302 签名直链（避免旧签名 URL 过期）
         val step1Req = Request.Builder()
             .url(info.assetApiUrl)
             .get()
             .header("User-Agent", "Yorozuya-Android")
             .header("Accept", "application/octet-stream")
             .apply {
-                if (cleanToken.isNotEmpty()) {
+                if (info.requiresAuthHeader && cleanToken.isNotEmpty()) {
                     header("Authorization", "Bearer $cleanToken")
                 }
                 if (existingBytes > 0L) {

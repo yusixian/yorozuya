@@ -133,6 +133,8 @@ data class ProviderProfileEntity(
     val sttModel: String?,
     val extraHeadersJson: String,
     val isDefault: Boolean,
+    val source: String = "local",
+    val cloudProfileId: String? = null,
     val createdAt: String,
     val updatedAt: String,
 )

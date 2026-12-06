@@ -27,6 +27,11 @@ data class UserPreferences(
     val autoRenameEnabled: Boolean = true,
     val renameProviderId: String = "",
     val renameModelOverride: String = "",
+    val cloudBaseUrl: String = "",
+    val cloudUserName: String = "",
+    val cloudUserEmail: String = "",
+    val cloudUserRole: String = "",
+    val lastCloudSyncAt: String = "",
 )
 
 private val Context.yorozuyaPrefsDataStore by preferencesDataStore(name = "yorozuya_user_prefs")
@@ -49,6 +54,11 @@ class UserPreferencesRepository(
             autoRenameEnabled = prefs[KEY_AUTO_RENAME_ENABLED] ?: true,
             renameProviderId = prefs[KEY_RENAME_PROVIDER_ID].orEmpty(),
             renameModelOverride = prefs[KEY_RENAME_MODEL_OVERRIDE].orEmpty(),
+            cloudBaseUrl = prefs[KEY_CLOUD_BASE_URL].orEmpty(),
+            cloudUserName = prefs[KEY_CLOUD_USER_NAME].orEmpty(),
+            cloudUserEmail = prefs[KEY_CLOUD_USER_EMAIL].orEmpty(),
+            cloudUserRole = prefs[KEY_CLOUD_USER_ROLE].orEmpty(),
+            lastCloudSyncAt = prefs[KEY_LAST_CLOUD_SYNC_AT].orEmpty(),
         )
     }
 
@@ -95,6 +105,35 @@ class UserPreferencesRepository(
         }
     }
 
+    suspend fun setCloudBaseUrl(baseUrl: String) {
+        context.yorozuyaPrefsDataStore.edit {
+            it[KEY_CLOUD_BASE_URL] = baseUrl.trim().trimEnd('/')
+        }
+    }
+
+    suspend fun setCloudUserProfile(
+        name: String,
+        email: String,
+        role: String,
+        lastSyncAt: String,
+    ) {
+        context.yorozuyaPrefsDataStore.edit {
+            it[KEY_CLOUD_USER_NAME] = name.trim()
+            it[KEY_CLOUD_USER_EMAIL] = email.trim()
+            it[KEY_CLOUD_USER_ROLE] = role.trim()
+            it[KEY_LAST_CLOUD_SYNC_AT] = lastSyncAt.trim()
+        }
+    }
+
+    suspend fun clearCloudUserProfile() {
+        context.yorozuyaPrefsDataStore.edit {
+            it.remove(KEY_CLOUD_USER_NAME)
+            it.remove(KEY_CLOUD_USER_EMAIL)
+            it.remove(KEY_CLOUD_USER_ROLE)
+            it.remove(KEY_LAST_CLOUD_SYNC_AT)
+        }
+    }
+
     private companion object {
         val KEY_DARK_THEME = booleanPreferencesKey("dark_theme")
         val KEY_DENSITY = stringPreferencesKey("ui_density")
@@ -107,5 +146,10 @@ class UserPreferencesRepository(
         val KEY_AUTO_RENAME_ENABLED = booleanPreferencesKey("auto_rename_enabled")
         val KEY_RENAME_PROVIDER_ID = stringPreferencesKey("rename_provider_id")
         val KEY_RENAME_MODEL_OVERRIDE = stringPreferencesKey("rename_model_override")
+        val KEY_CLOUD_BASE_URL = stringPreferencesKey("cloud_base_url")
+        val KEY_CLOUD_USER_NAME = stringPreferencesKey("cloud_user_name")
+        val KEY_CLOUD_USER_EMAIL = stringPreferencesKey("cloud_user_email")
+        val KEY_CLOUD_USER_ROLE = stringPreferencesKey("cloud_user_role")
+        val KEY_LAST_CLOUD_SYNC_AT = stringPreferencesKey("last_cloud_sync_at")
     }
 }

@@ -127,6 +127,9 @@ interface RequestLogDao {
     @Query("SELECT * FROM request_logs ORDER BY createdAt DESC LIMIT :limit")
     fun observeRecent(limit: Int = 200): Flow<List<RequestLogEntity>>
 
+    @Query("SELECT * FROM request_logs ORDER BY createdAt DESC LIMIT :limit")
+    suspend fun getRecent(limit: Int = 20): List<RequestLogEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(log: RequestLogEntity)
 
