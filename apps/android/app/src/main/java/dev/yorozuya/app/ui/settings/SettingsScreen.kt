@@ -136,6 +136,7 @@ import dev.yorozuya.app.ui.components.ProviderModelPickerDialog
 import dev.yorozuya.app.ui.components.YorozuyaChoiceChip
 import dev.yorozuya.app.ui.components.YorozuyaDialog
 import dev.yorozuya.app.ui.components.YorozuyaDropdownMenu
+import dev.yorozuya.app.ui.components.YorozuyaKeepAliveTabHost
 import dev.yorozuya.app.ui.components.YorozuyaMarkdown
 import dev.yorozuya.app.ui.components.YorozuyaMotion
 import dev.yorozuya.app.ui.components.YorozuyaProgressBar
@@ -243,7 +244,7 @@ fun SettingsScreen(
     val displayedLogs = remember(requestLogs, onlyFailedLogs) {
         if (onlyFailedLogs) requestLogs.filter { !it.success } else requestLogs
     }
-    var selectedCategory by rememberSaveable { mutableStateOf(SettingsCategory.APPEARANCE) }
+    val selectedCategoryState = rememberSaveable { mutableStateOf(SettingsCategory.APPEARANCE) }
     var confirmEmptyTrash by remember { mutableStateOf(false) }
 
     fun categoryBadge(cat: SettingsCategory): String? = when (cat) {
@@ -1868,229 +1869,43 @@ fun SettingsScreen(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         if (maxWidth >= 540.dp) {
-            // 1:1 对齐 fold-v2-settings：左侧 216dp #141210 极简图标分类栏 + 右侧 #161411 沉静详情页
             Row(modifier = Modifier.fillMaxSize()) {
-                Column(
-                    modifier = Modifier
-                        .width(216.dp)
-                        .fillMaxHeight()
-                        .background(MaterialTheme.colorScheme.background)
-                        .padding(horizontal = 12.dp, vertical = 16.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Text(
-                        text = "设置",
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(start = 10.dp, bottom = 10.dp),
-                    )
-
-                    val haptic = LocalHapticFeedback.current
-                    SettingsCategory.entries.forEach { cat ->
-                        val active = selectedCategory == cat
-                        val badge = categoryBadge(cat)
-                        val isWarmBadge = cat == SettingsCategory.SPEECH || cat == SettingsCategory.ABOUT
-                        val interaction = remember { MutableInteractionSource() }
-                        val rowBg by animateColorAsState(
-                            targetValue = if (active) extColors.brandWarm.copy(alpha = 0.14f) else Color.Transparent,
-                            animationSpec = tween(150),
-                            label = "settingsCatBg",
-                        )
-                        val iconTint by animateColorAsState(
-                            targetValue = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
-                            animationSpec = tween(150),
-                            label = "settingsCatIcon",
-                        )
-                        val textTint by animateColorAsState(
-                            targetValue = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                            animationSpec = tween(150),
-                            label = "settingsCatText",
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .yorozuyaPressScale(interaction, pressedScale = 0.97f)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(rowBg)
-                                .clickable(
-                                    interactionSource = interaction,
-                                    indication = null,
-                                ) {
-                                    if (!active) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    selectedCategory = cat
-                                }
-                                .padding(horizontal = 11.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(9.dp),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(
-                                    imageVector = cat.icon,
-                                    contentDescription = null,
-                                    tint = iconTint,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = cat.label,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = 12.5.sp,
-                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                    ),
-                                    color = textTint,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (badge != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(
-                                            if (active || isWarmBadge) {
-                                                extColors.brandWarm.copy(alpha = 0.18f)
-                                            } else if (extColors.isDark) {
-                                                Color(0x12F4EFE6)
-                                            } else {
-                                                Color(0x141F1C19)
-                                            },
-                                        )
-                                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                                ) {
-                                    Text(
-                                        text = badge,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                        color = if (active || isWarmBadge) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.weight(1f))
-                    HorizontalDivider(
-                        color = extColors.hairline,
-                        modifier = Modifier.padding(vertical = 10.dp),
-                    )
-                    Column(
-                        modifier = Modifier.padding(horizontal = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = "万事屋 Yorozuya",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
-                        )
-                        Text(
-                            text = "v${BuildConfig.VERSION_NAME}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                        )
-                    }
-                }
+                SettingsWideSidebar(
+                    selectedCategoryProvider = { selectedCategoryState.value },
+                    categoryBadge = ::categoryBadge,
+                    onSelect = { selectedCategoryState.value = it },
+                )
 
                 VerticalDivider(color = extColors.hairline)
 
-                AnimatedContent(
-                    targetState = selectedCategory,
-                    transitionSpec = { YorozuyaMotion.pageTransition() },
+                YorozuyaKeepAliveTabHost(
+                    activeTabProvider = { selectedCategoryState.value },
                     modifier = Modifier
                         .weight(1f)
+                        .fillMaxHeight()
                         .background(extColors.detailCanvas),
-                    label = "settingsCategoryWide",
                 ) { category ->
                     detailListContent(category, Modifier.fillMaxSize())
                 }
             }
         } else {
-            // 手机 / 外屏：无边框顶部胶囊分类栏 + 详情列表
-            val haptic = LocalHapticFeedback.current
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.background),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SettingsCategory.entries.forEach { cat ->
-                        val active = selectedCategory == cat
-                        val badge = categoryBadge(cat)
-                        val interaction = remember { MutableInteractionSource() }
-                        val chipBg by animateColorAsState(
-                            targetValue = if (active) extColors.brandWarm.copy(alpha = 0.16f) else Color.Transparent,
-                            animationSpec = tween(150),
-                            label = "settingsNarrowChipBg",
-                        )
-                        val iconTint by animateColorAsState(
-                            targetValue = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
-                            animationSpec = tween(150),
-                            label = "settingsNarrowChipIcon",
-                        )
-                        val txtTint by animateColorAsState(
-                            targetValue = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                            animationSpec = tween(150),
-                            label = "settingsNarrowChipTxt",
-                        )
-                        Row(
-                            modifier = Modifier
-                                .yorozuyaPressScale(interaction, pressedScale = 0.96f)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(chipBg)
-                                .clickable(
-                                    interactionSource = interaction,
-                                    indication = null,
-                                ) {
-                                    if (!active) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    selectedCategory = cat
-                                }
-                                .padding(horizontal = 11.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = cat.icon,
-                                contentDescription = null,
-                                tint = iconTint,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = cat.label,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                ),
-                                color = txtTint,
-                            )
-                            if (badge != null) {
-                                Text(
-                                    text = badge,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    color = iconTint,
-                                )
-                            }
-                        }
-                    }
-                }
+                SettingsNarrowCategoryBar(
+                    selectedCategoryProvider = { selectedCategoryState.value },
+                    categoryBadge = ::categoryBadge,
+                    onSelect = { selectedCategoryState.value = it },
+                )
                 HorizontalDivider(color = extColors.hairline)
-                AnimatedContent(
-                    targetState = selectedCategory,
-                    transitionSpec = { YorozuyaMotion.pageTransition() },
+                YorozuyaKeepAliveTabHost(
+                    activeTabProvider = { selectedCategoryState.value },
                     modifier = Modifier
                         .weight(1f)
+                        .fillMaxWidth()
                         .background(extColors.detailCanvas),
-                    label = "settingsCategoryNarrow",
                 ) { category ->
                     detailListContent(category, Modifier.fillMaxSize())
                 }
@@ -2806,6 +2621,218 @@ private fun ReleaseNotesEditorialSection(
                     .yorozuyaClickable(pressedScale = 0.95f, haptic = true) { expanded = !expanded }
                     .padding(horizontal = 4.dp, vertical = 4.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun SettingsWideSidebar(
+    selectedCategoryProvider: () -> SettingsCategory,
+    categoryBadge: (SettingsCategory) -> String?,
+    onSelect: (SettingsCategory) -> Unit,
+) {
+    val selectedCategory = selectedCategoryProvider()
+    val extColors = LocalYorozuyaColors.current
+    val haptic = LocalHapticFeedback.current
+    Column(
+        modifier = Modifier
+            .width(216.dp)
+            .fillMaxHeight()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 12.dp, vertical = 16.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Text(
+            text = "设置",
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(start = 10.dp, bottom = 10.dp),
+        )
+
+        SettingsCategory.entries.forEach { cat ->
+            val active = selectedCategory == cat
+            val badge = categoryBadge(cat)
+            val isWarmBadge = cat == SettingsCategory.SPEECH || cat == SettingsCategory.ABOUT
+            val interaction = remember { MutableInteractionSource() }
+            val rowBg by animateColorAsState(
+                targetValue = if (active) extColors.brandWarm.copy(alpha = 0.14f) else Color.Transparent,
+                animationSpec = tween(90),
+                label = "settingsCatBg",
+            )
+            val iconTint by animateColorAsState(
+                targetValue = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                animationSpec = tween(90),
+                label = "settingsCatIcon",
+            )
+            val textTint by animateColorAsState(
+                targetValue = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                animationSpec = tween(90),
+                label = "settingsCatText",
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .yorozuyaPressScale(interaction, pressedScale = 0.97f)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(rowBg)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                    ) {
+                        if (!active) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelect(cat)
+                    }
+                    .padding(horizontal = 11.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = cat.icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = cat.label,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 12.5.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        color = textTint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (badge != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (active || isWarmBadge) {
+                                    extColors.brandWarm.copy(alpha = 0.18f)
+                                } else if (extColors.isDark) {
+                                    Color(0x12F4EFE6)
+                                } else {
+                                    Color(0x141F1C19)
+                                },
+                            )
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = badge,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = if (active || isWarmBadge) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.weight(1f))
+        HorizontalDivider(
+            color = extColors.hairline,
+            modifier = Modifier.padding(vertical = 10.dp),
+        )
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = "万事屋 Yorozuya",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+            )
+            Text(
+                text = "v${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsNarrowCategoryBar(
+    selectedCategoryProvider: () -> SettingsCategory,
+    categoryBadge: (SettingsCategory) -> String?,
+    onSelect: (SettingsCategory) -> Unit,
+) {
+    val selectedCategory = selectedCategoryProvider()
+    val extColors = LocalYorozuyaColors.current
+    val haptic = LocalHapticFeedback.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingsCategory.entries.forEach { cat ->
+            val active = selectedCategory == cat
+            val badge = categoryBadge(cat)
+            val interaction = remember { MutableInteractionSource() }
+            val chipBg by animateColorAsState(
+                targetValue = if (active) extColors.brandWarm.copy(alpha = 0.16f) else Color.Transparent,
+                animationSpec = tween(90),
+                label = "settingsNarrowChipBg",
+            )
+            val iconTint by animateColorAsState(
+                targetValue = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                animationSpec = tween(90),
+                label = "settingsNarrowChipIcon",
+            )
+            val txtTint by animateColorAsState(
+                targetValue = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                animationSpec = tween(90),
+                label = "settingsNarrowChipTxt",
+            )
+            Row(
+                modifier = Modifier
+                    .yorozuyaPressScale(interaction, pressedScale = 0.96f)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(chipBg)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                    ) {
+                        if (!active) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelect(cat)
+                    }
+                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = cat.icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = cat.label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                    ),
+                    color = txtTint,
+                )
+                if (badge != null) {
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = iconTint,
+                    )
+                }
+            }
         }
     }
 }
