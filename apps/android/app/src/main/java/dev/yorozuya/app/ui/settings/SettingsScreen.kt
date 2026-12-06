@@ -241,7 +241,7 @@ fun SettingsScreen(
         )
     }
 
-    val detailListContent: @Composable (Modifier) -> Unit = { listModifier ->
+    val detailListContent: @Composable (SettingsCategory, Modifier) -> Unit = { category, listModifier ->
     LazyColumn(
         modifier = listModifier
             .fillMaxSize()
@@ -257,14 +257,14 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = selectedCategory.label,
+                    text = category.label,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                     ),
                     color = MaterialTheme.colorScheme.onBackground,
                 )
-                when (selectedCategory) {
+                when (category) {
                     SettingsCategory.PROVIDERS -> {
                         YorozuyaIvoryButton(
                             text = "添加接口",
@@ -329,7 +329,7 @@ fun SettingsScreen(
         }
 
         // 0. 应用内更新（GitHub Release · App 级后台下载 + HTTP Range 断点续传 + 自动重连）
-        if (selectedCategory == SettingsCategory.ABOUT && appUpdateManager != null) {
+        if (category == SettingsCategory.ABOUT && appUpdateManager != null) {
             item {
                 SettingsCard(title = "应用更新（GitHub Release）") {
                     Row(
@@ -637,7 +637,7 @@ fun SettingsScreen(
         }
 
         // 0.5 离线语音与实时字幕（拆为两张平铺卡片，彻底消除套娃边框与白色大开关）
-        if (selectedCategory == SettingsCategory.SPEECH && speechModelManager != null) {
+        if (category == SettingsCategory.SPEECH && speechModelManager != null) {
             item {
                 SettingsCard(title = "实时字幕与翻译") {
                     Row(
@@ -838,7 +838,7 @@ fun SettingsScreen(
         }
 
         // 1. 外观与显示（全套象牙白嵌入式分段控制器 + 自定义拨动开关）
-        if (selectedCategory == SettingsCategory.APPEARANCE) item {
+        if (category == SettingsCategory.APPEARANCE) item {
             SettingsCard(title = "主题与信息密度") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
@@ -922,7 +922,7 @@ fun SettingsScreen(
         }
 
         // 2. 接口与重命名（模型接口置顶统一卡片，去除重复添加钮与大按钮）
-        if (selectedCategory == SettingsCategory.PROVIDERS) {
+        if (category == SettingsCategory.PROVIDERS) {
             item {
                 if (providers.isEmpty()) {
                     SettingsCard(title = "BYOK 模型接口（Keystore 加密）") {
@@ -1113,7 +1113,7 @@ fun SettingsScreen(
         }
 
         // 3. 场景预设（单张统一卡片 + 细发丝线分隔 + 30dp 幽灵图标钮）
-        if (selectedCategory == SettingsCategory.PRESETS) {
+        if (category == SettingsCategory.PRESETS) {
             item {
                 SettingsCard(title = "全部场景预设（${presets.size}）") {
                     presets.forEachIndexed { idx, preset ->
@@ -1191,7 +1191,7 @@ fun SettingsScreen(
         }
 
         // 3.5 回收站（1:1 对齐 fold-v2-settings .trash-row：单张主卡 + 内嵌深槽条目）
-        if (selectedCategory == SettingsCategory.TRASH) {
+        if (category == SettingsCategory.TRASH) {
             item {
                 SettingsCard(title = "回收站（30 天后自动清理）") {
                     Text(
@@ -1261,7 +1261,7 @@ fun SettingsScreen(
         }
 
         // 4. 关于与诊断入口
-        if (selectedCategory == SettingsCategory.ABOUT) item {
+        if (category == SettingsCategory.ABOUT) item {
             SettingsCard(title = "诊断与链接") {
                 Row(
                     modifier = Modifier
@@ -1549,10 +1549,12 @@ fun SettingsScreen(
                 AnimatedContent(
                     targetState = selectedCategory,
                     transitionSpec = { YorozuyaMotion.pageTransition() },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(extColors.detailCanvas),
                     label = "settingsCategoryWide",
-                ) { _ ->
-                    detailListContent(Modifier.fillMaxSize())
+                ) { category ->
+                    detailListContent(category, Modifier.fillMaxSize())
                 }
             }
         } else {
@@ -1633,10 +1635,12 @@ fun SettingsScreen(
                 AnimatedContent(
                     targetState = selectedCategory,
                     transitionSpec = { YorozuyaMotion.pageTransition() },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(extColors.detailCanvas),
                     label = "settingsCategoryNarrow",
-                ) { _ ->
-                    detailListContent(Modifier.fillMaxSize())
+                ) { category ->
+                    detailListContent(category, Modifier.fillMaxSize())
                 }
             }
         }

@@ -2082,7 +2082,7 @@ private fun RightWorkspaceContent(
                 Box(modifier = Modifier.weight(1f)) { toolsContent() }
             }
             ActiveSection.RECORDS -> {
-                val slotRecord = findRecordById(recId) ?: selectedRecord
+                val slotRecord = if (recId != null) findRecordById(recId) else null
                 if (slotRecord != null) {
                     detailContent(slotRecord)
                 } else {

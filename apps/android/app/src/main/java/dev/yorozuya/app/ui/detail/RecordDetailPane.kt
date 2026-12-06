@@ -394,22 +394,24 @@ fun RecordDetailPane(
                     }
                 }
 
-                val analysisStage = when {
-                    latestAnalysis == null -> "empty"
-                    latestAnalysis.status == AnalysisStatus.FAILED -> "failed-${latestAnalysis.id}"
-                    else -> "content-${latestAnalysis.id}-${latestAnalysis.status}"
-                }
                 AnimatedContent(
-                    targetState = analysisStage,
+                    targetState = latestAnalysis,
+                    contentKey = { analysis ->
+                        when {
+                            analysis == null -> "empty"
+                            analysis.status == AnalysisStatus.FAILED -> "failed-${analysis.id}"
+                            else -> "content-${analysis.id}"
+                        }
+                    },
                     transitionSpec = { YorozuyaMotion.panelCrossfade() },
                     label = "analysisStageTransition",
-                ) { _ ->
+                ) { analysis ->
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         when {
-                            latestAnalysis == null -> {
+                            analysis == null -> {
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(12.dp),
@@ -424,7 +426,7 @@ fun RecordDetailPane(
                                     )
                                 }
                             }
-                            latestAnalysis.status == AnalysisStatus.FAILED -> {
+                            analysis.status == AnalysisStatus.FAILED -> {
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(12.dp),
@@ -436,7 +438,7 @@ fun RecordDetailPane(
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Text("解读失败", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
-                                        Text(latestAnalysis.errorMessage ?: "未知错误", style = MaterialTheme.typography.bodySmall)
+                                        Text(analysis.errorMessage ?: "未知错误", style = MaterialTheme.typography.bodySmall)
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             if (activePreset != null) {
                                                 YorozuyaIvoryButton(
@@ -465,12 +467,12 @@ fun RecordDetailPane(
                                         }
                                     }
                                 }
-                                if (latestAnalysis.markdown.isNotBlank()) {
-                                    YorozuyaMarkdown(markdown = latestAnalysis.markdown)
+                                if (analysis.markdown.isNotBlank()) {
+                                    YorozuyaMarkdown(markdown = analysis.markdown)
                                 }
                             }
                             else -> {
-                                if (latestAnalysis.status == AnalysisStatus.STREAMING) {
+                                if (analysis.status == AnalysisStatus.STREAMING) {
                                     val pulse = rememberInfiniteTransition(label = "streamPulse")
                                     val dotAlpha by pulse.animateFloat(
                                         initialValue = 0.28f,
@@ -498,8 +500,8 @@ fun RecordDetailPane(
                                         )
                                     }
                                 }
-                                val split = remember(latestAnalysis.markdown) {
-                                    RecordSummaryExtractor.splitCoreSummary(latestAnalysis.markdown)
+                                val split = remember(analysis.markdown) {
+                                    RecordSummaryExtractor.splitCoreSummary(analysis.markdown)
                                 }
                                 if (split.coreTitle != null && !split.coreBody.isNullOrBlank()) {
                                     // 1:1 对齐 fold-v2-workspace .sticky：暖琥珀柔和渐变便利贴卡
@@ -597,7 +599,7 @@ fun RecordDetailPane(
                                         YorozuyaMarkdown(markdown = split.restMarkdown)
                                     }
                                 } else {
-                                    YorozuyaMarkdown(markdown = latestAnalysis.markdown.ifBlank { "等待输出..." })
+                                    YorozuyaMarkdown(markdown = analysis.markdown.ifBlank { "等待输出..." })
                                 }
                             }
                         }
