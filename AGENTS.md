@@ -23,8 +23,8 @@
 
 本仓库使用 Anjian 管理设计稿、评审报告等远程制品（`.anjian/` 目录由工作流自动维护，本地运行状态 `.anjian/.state/` 已加入 `.gitignore`）。
 
-需要发布、同步或查看 Anjian 制品时，使用本地脚本：
+需要发布、同步或查看 Anjian 制品时，使用本地安装的 Anjian CLI 脚本（请通过环境变量或本地路径指定）：
 
 ```bash
-node /Users/nahida/Documents/Programming/open/anjian/skills/artifacts/app/anjian.cjs --help
+node "${ANJIAN_CLI_PATH:-<path-to-anjian>/anjian.cjs}" --help
 ```

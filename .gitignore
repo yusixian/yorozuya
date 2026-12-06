@@ -7,15 +7,18 @@ Thumbs.db
 .idea/
 *.iml
 
-# Anjian local runtime state
+# Anjian & local agent state
 .anjian/.state/
 .anjian/artifacts/.state/
+.lody/
+HANDOFF.md
 
 # Secrets & Environment
 .env
 .env.*
 !.env.example
 local.properties
+keystore.properties
 *.jks
 *.keystore
 *.p12

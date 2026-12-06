@@ -1,0 +1,51 @@
+name: Bug 反馈
+description: 反馈 Android 客户端或自托管门户的问题
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请确保截图和日志中**不包含**个人 API Key、真实手机号、私密聊天记录或私有域名。
+  - type: dropdown
+    id: component
+    attributes:
+      label: 问题所属模块
+      options:
+        - Android · 浮镜译（Screen Lens）
+        - Android · 录音与端侧同传
+        - Android · 图文解读
+        - Android · 便携小工具箱
+        - Android · 设置 / 更新 / 云端配对
+        - Portal · 自托管门户与后端
+        - Spec · Schema / Prompt 预设
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 环境信息
+      description: 设备型号、系统版本、应用版本号（可在应用内「设置 → 关于」查看）或部署环境
+      placeholder: 例如：小米折叠屏 / Android 15 / Yorozuya v0.1.50
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 ...
+        2. 点击 ...
+        3. 出现的问题 ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望表现与实际表现
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 脱敏日志或补充说明（可选）
+      description: 可在应用内「设置 → 关于 → 请求日志与诊断」复制已脱敏诊断信息
