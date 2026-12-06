@@ -2,9 +2,13 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "万事屋 Yorozuya · 在日生活本地优先 Android 工具箱",
+  title: "万事屋 Yorozuya · 在日生活随身工具箱",
   description:
-    "贴边磁吸划译屏幕文字、拍照拆解日文公文、端侧离线日语同传与 7 项断网生活工具。密钥留在本机，家人用 6 位口令 5 秒配好。",
+    "Android 本地优先日语生活工具箱：屏幕贴边划译、全屏日语出示卡、三币种汇率与和历换算、拍照读信与离线录音转写，支持自备模型与 AI 自造小工具。",
+  icons: {
+    icon: "/brand/app-icon.png",
+    apple: "/brand/app-icon.png",
+  },
 };
 
 const THEME_INIT_SCRIPT = `

@@ -40,7 +40,7 @@ export default async function FaqPage() {
   const latest = await getLatestPublishedRelease("stable").catch(() => null);
 
   return (
-    <div className="yoru-grid min-h-screen">
+    <div className="min-h-screen">
       <PortalNav
         active="faq"
         downloadHref={latest?.downloadPath ?? null}
@@ -49,17 +49,14 @@ export default async function FaqPage() {
 
       <main className="mx-auto max-w-3xl px-4 pb-24 pt-10 sm:px-8 sm:pt-14">
         <div className="border-b pb-7" style={{ borderColor: "var(--line)" }}>
-          <div className="font-mono text-xs tracking-widest" style={{ color: "var(--accent)" }}>
-            GUIDE & TROUBLESHOOTING
-          </div>
           <h1
-            className="mt-2 text-2xl font-bold tracking-tight sm:text-4xl"
+            className="text-2xl font-bold tracking-tight sm:text-4xl"
             style={{ color: "var(--ink)" }}
           >
             常见问题与使用指南
           </h1>
           <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--ink-2)" }}>
-            安装覆盖升级、6 位家人配对、隐私存储边界与排障速查。
+            安装覆盖升级、本地隐私边界、离线语音与排障速查。
           </p>
         </div>
 

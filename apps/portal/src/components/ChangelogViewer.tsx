@@ -125,7 +125,7 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
   };
 
   return (
-    <div className="yoru-grid min-h-screen">
+    <div className="min-h-screen">
       <PortalNav
         active="changelog"
         downloadHref={latestDownloadable?.downloadPath ?? null}
@@ -190,17 +190,14 @@ export function ChangelogViewer({ releases }: ChangelogViewerProps) {
       <div className="mx-auto max-w-[1160px] px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
         {/* 页头 */}
         <div className="border-b pb-7" style={{ borderColor: "var(--line)" }}>
-          <div className="font-mono text-xs tracking-widest" style={{ color: "var(--accent)" }}>
-            RELEASE NOTES · {releases.length} VERSIONS
-          </div>
           <h1
-            className="mt-2 text-2xl font-bold tracking-tight sm:text-4xl"
+            className="text-2xl font-bold tracking-tight sm:text-4xl"
             style={{ color: "var(--ink)" }}
           >
             更新说明与版本目录
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed" style={{ color: "var(--ink-2)" }}>
-            完整保留历次迭代记录。服务器滚动保留最新 {downloadableCount || 3} 个版本的 APK 直链安装包，更早版本自动归档为纯说明文档。
+            共记录 {releases.length} 个版本。服务器滚动保留最新 {downloadableCount || 3} 个版本的 APK 直链安装包，更早版本自动归档为纯说明文档。
           </p>
         </div>
 
