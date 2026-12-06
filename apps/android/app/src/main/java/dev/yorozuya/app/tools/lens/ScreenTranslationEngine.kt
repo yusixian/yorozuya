@@ -61,6 +61,7 @@ class ScreenTranslationEngine(
     suspend fun translateWithConfig(
         sourceText: String,
         config: ScreenLensConfig,
+        isFromOcr: Boolean = false,
         onProgress: (translation: String, furiganaLine: String?, engineTag: String) -> Unit,
     ): Result<ScreenTranslationOutcome> = withContext(Dispatchers.IO) {
         val cleaned = sourceText.trim()
@@ -119,6 +120,7 @@ class ScreenTranslationEngine(
             showFuriganaHint = config.showFuriganaHint,
             providerIdOverride = config.providerIdOverride,
             modelOverride = config.fastModelOverride,
+            isFromOcr = isFromOcr,
             onDelta = { delta, furi ->
                 onProgress(delta, furi, "AI 译文")
             },
@@ -146,6 +148,7 @@ class ScreenTranslationEngine(
         showFuriganaHint: Boolean = true,
         providerIdOverride: String? = null,
         modelOverride: String? = null,
+        isFromOcr: Boolean = false,
         onDelta: (translation: String, furiganaLine: String?) -> Unit,
     ): Result<ScreenTranslationOutcome> = withContext(Dispatchers.IO) {
         val cleaned = sourceText.trim()
@@ -173,15 +176,21 @@ class ScreenTranslationEngine(
             else -> "自然简洁的简体中文"
         }
 
+        val ocrToleranceRule = if (isFromOcr) {
+            "\n注意：以下文字来自屏幕截图识字，可能含少量日文浊点、形近字或断行误差（如 は/ば/ぱ、シ/ツ、ソ/ン、ー/一），请先结合上下文默默纠偏再输出准确译文。"
+        } else {
+            ""
+        }
+
         val systemPrompt = if (showFuriganaHint && targetLanguage == "zh-Hans") {
             """
-            你是专业屏幕即时翻译助手。
+            你是专业屏幕即时翻译助手。$ocrToleranceRule
             1. 先直接输出准确、自然的$targetLabel，保留原文数字、日期、金额、专有名词与重点条款。
             2. 如果原文含日文难读汉字，空一行后加一行以「读音：」开头的简短假名注音（例如「读音：完全予約制(かんぜんよやくせい) · 頂戴(ちょうだい)」），最多列 4 个重点词；如不含日文汉字则不要输出读音行。
             3. 严禁输出任何开场白、额外解释或 Markdown 标题。
             """.trimIndent()
         } else {
-            "你是专业屏幕即时翻译助手。只输出准确、自然的$targetLabel，保留关键数字、日期、金额与专有名词。严禁输出任何解释、前缀或引号。"
+            "你是专业屏幕即时翻译助手。$ocrToleranceRule 只输出准确、自然的$targetLabel，保留关键数字、日期、金额与专有名词。严禁输出任何解释、前缀或引号。"
         }
 
         val effectiveModel = modelOverride?.trim()?.takeIf { it.isNotEmpty() }
@@ -363,6 +372,7 @@ class ScreenTranslationEngine(
         bitmap: Bitmap,
         ocrHint: String?,
         providerIdOverride: String? = null,
+        customSystemPrompt: String = "",
         onDelta: (String) -> Unit,
     ): Result<String> = withContext(Dispatchers.IO) {
         val provider = resolveTargetProvider(providerIdOverride)
@@ -372,18 +382,15 @@ class ScreenTranslationEngine(
 
         val jpegBytes = encodeJpeg(bitmap, quality = 86)
         val hintText = ocrHint?.trim()?.takeIf { it.isNotEmpty() }
-            ?.let { "\n\n【离线参考文字】\n$it" }
+            ?.let { "\n\n【离线参考文字（可能有误，请以图片为准）】\n$it" }
             .orEmpty()
+
+        val effectiveSystemPrompt = customSystemPrompt.trim().ifBlank { DEFAULT_DEEP_READ_SYSTEM_PROMPT }
 
         val req = AiRequest(
             profile = provider,
-            systemPrompt = """
-                你是万事屋日本生活助手，请用简洁清晰的简体中文解读这张屏幕截图。
-                输出结构：
-                1. 直接给出准确翻译与关键信息（金额、日期、过敏原/注意事项、截止时间）。
-                2. 如有菜单/表格/条款，用简短条目列出，不写废话。
-            """.trimIndent(),
-            userPrompt = "请帮我精读这张屏幕选区截图并提炼重点。$hintText",
+            systemPrompt = effectiveSystemPrompt,
+            userPrompt = "请直接看图翻译并按要求输出。$hintText",
             attachments = listOf(
                 AiMediaAttachment(
                     mimeType = "image/jpeg",
@@ -496,6 +503,11 @@ class ScreenTranslationEngine(
         }
     }
 
+    suspend fun hasConfiguredAiProvider(providerIdOverride: String?): Boolean = withContext(Dispatchers.IO) {
+        val provider = resolveTargetProvider(providerIdOverride) ?: return@withContext false
+        !repository.getProviderApiKey(provider).isNullOrBlank()
+    }
+
     private suspend fun resolveTargetProvider(providerIdOverride: String?): ProviderProfile? {
         val overrideId = providerIdOverride?.trim().orEmpty()
         if (overrideId.isNotEmpty()) {
@@ -512,6 +524,23 @@ class ScreenTranslationEngine(
     }
 
     companion object {
+        val DEFAULT_DEEP_READ_SYSTEM_PROMPT: String = """
+            直接看图给出准确、自然的简体中文翻译，严禁写开场白或套话。
+            - 纯对话、小说或普通正文：直接输出译文即可，不要硬凑无关要点。
+            - 仅当画面确实含金额、日期、截止时间、过敏原/注意事项、菜单或条款时，另起简短列表补充关键信息。
+        """.trimIndent()
+
+        val DEEP_READ_PROMPT_PRESETS: List<Pair<String, String>> = listOf(
+            "通用直译" to DEFAULT_DEEP_READ_SYSTEM_PROMPT,
+            "小说 / 漫画" to """
+                直接看图将日文对白、旁白或小说段落译为自然传神的简体中文，保留语气与人物称呼。
+                如有梗、双关或文化背景，末尾用一句话简短备注；不要输出金额、日期等无关条目。
+            """.trimIndent(),
+            "账单 / 菜单条款" to """
+                直接看图提炼中文结论与准确翻译，用简短列表标清金额、日期、截止时间、过敏原与必做事项，省略客套废话。
+            """.trimIndent(),
+        )
+
         private val BATCH_ITEM_REGEX = Regex("""(?m)^\s*\[(\d+)]\s*(.+?)(?=(?:\r?\n\s*\[\d+])|\z)""", setOf(RegexOption.DOT_MATCHES_ALL))
 
         internal fun parseBatchNumberedOutput(raw: String, expectedCount: Int): Map<Int, String> {

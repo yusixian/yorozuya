@@ -28,8 +28,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,6 +44,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -55,6 +58,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.School
@@ -88,6 +92,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -98,8 +103,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.yorozuya.app.core.speech.JapaneseTtsPlayer
@@ -113,6 +125,8 @@ import kotlin.math.roundToInt
 
 private val LensDarkBg = Color(0xF5181512)
 private val LensCardBg = Color(0xFF1F1C18)
+private val LensWarnAmber = Color(0xFFE59A52)
+private val LensVisualViolet = Color(0xFFC6A7FF)
 private val LensRecessed = Color(0xFF13110F)
 private val LensAmber = Color(0xFFD9A773)
 private val LensIvory = Color(0xFFEFE9DE)
@@ -273,18 +287,24 @@ internal fun DragHighlightOverlay(
                 val b = t + h
 
                 if (targetRect != null) {
+                    val isOcrSnap = snappedNode.packageName == OcrParagraphClusterer.SOURCE_PACKAGE_OCR
+                    val snapAccent = if (isOcrSnap) LensAmber else LensSuccess
                     drawRoundRect(
-                        color = LensAmber.copy(alpha = 0.14f),
+                        color = snapAccent.copy(alpha = if (isOcrSnap) 0.12f else 0.11f),
                         topLeft = Offset(l, t),
                         size = Size(w, h),
                         cornerRadius = CornerRadius(20f, 20f),
                     )
                     drawRoundRect(
-                        color = LensAmber,
+                        color = snapAccent,
                         topLeft = Offset(l, t),
                         size = Size(w, h),
                         cornerRadius = CornerRadius(20f, 20f),
-                        style = Stroke(width = 4f),
+                        style = if (isOcrSnap) {
+                            Stroke(width = 3.6f, pathEffect = hintDash)
+                        } else {
+                            Stroke(width = 4f)
+                        },
                     )
                     // 四角精致象牙白折角锚标
                     val arm = min(22f, min(w, h) * 0.28f)
@@ -338,26 +358,29 @@ internal fun DragHighlightOverlay(
         }
 
         if (!inStashZone) {
+            val isOcrSnap = snappedNode != null && snappedNode.packageName == OcrParagraphClusterer.SOURCE_PACKAGE_OCR
+            val isExactSnap = snappedNode != null && !isOcrSnap
             val tagText = when {
-                snappedNode != null && snappedNode.packageName == OcrParagraphClusterer.SOURCE_PACKAGE_OCR -> {
-                    val lines = snappedNode.text.count { it == '\n' } + 1
-                    "已自动吸附段落 · ${lines}行 · 松手即译"
+                isOcrSnap -> {
+                    val lines = snappedNode!!.text.count { it == '\n' } + 1
+                    "识图 · ${lines}行"
                 }
-                snappedNode != null -> "已吸附文字块 · 松手即译"
-                ocrScanning -> "正在自动识别画面文字块..."
-                else -> "拖到文字处自动吸附 · 松手识别此处"
+                isExactSnap -> "原字直读"
+                ocrScanning -> "识别中..."
+                else -> "松手译此处"
             }
+            val badgeBorder = if (isExactSnap) LensSuccess.copy(alpha = 0.56f) else LensAmber.copy(alpha = 0.54f)
             val tagY = (animTop.toInt() - with(density) { 34.dp.roundToPx() }).coerceAtLeast(with(density) { 52.dp.roundToPx() })
             val tagX = animLeft.toInt().coerceIn(
                 with(density) { 16.dp.roundToPx() },
-                (maxWPx - with(density) { 210.dp.toPx() }).roundToInt().coerceAtLeast(16),
+                (maxWPx - with(density) { 160.dp.toPx() }).roundToInt().coerceAtLeast(16),
             )
             Row(
                 modifier = Modifier
                     .offset { IntOffset(tagX, tagY) }
                     .clip(RoundedCornerShape(999.dp))
                     .background(LensDarkBg)
-                    .border(1.dp, LensAmber.copy(alpha = 0.54f), RoundedCornerShape(999.dp))
+                    .border(1.dp, badgeBorder, RoundedCornerShape(999.dp))
                     .padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -366,11 +389,21 @@ internal fun DragHighlightOverlay(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(if (snappedNode != null) LensSuccess else LensAmber),
+                        .then(
+                            if (isExactSnap) {
+                                Modifier.background(LensSuccess)
+                            } else {
+                                Modifier.border(1.5.dp, LensAmber, CircleShape)
+                            },
+                        ),
                 )
                 Text(
                     text = tagText,
-                    color = if (snappedNode != null) LensIvory else LensAmber,
+                    color = when {
+                        isExactSnap -> LensSuccess
+                        isOcrSnap -> LensAmber
+                        else -> LensIvory
+                    },
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -583,6 +616,13 @@ internal fun RadialArcMenuOverlay(
     }
 }
 
+enum class LensTextTrustLevel {
+    ACCESSIBILITY_EXACT,
+    OCR_HIGH,
+    OCR_LOW,
+    VISUAL_DIRECT,
+}
+
 data class FloatingResultUiState(
     val sourceLabel: String,
     val sourceText: String,
@@ -601,14 +641,17 @@ data class FloatingResultUiState(
     val fontSizeSp: Float = 14.5f,
     val cardBgAlpha: Float = 0.94f,
     val defaultExpandOriginal: Boolean = false,
+    val trustLevel: LensTextTrustLevel = LensTextTrustLevel.ACCESSIBILITY_EXACT,
+    val showTrustBadge: Boolean = true,
+    val ocrConfidence: Float? = null,
+    val lowConfidenceTokens: List<String> = emptyList(),
 )
 
 /**
  * 深夜咖啡磨砂译文浮卡（支持「正常模式 / 学习模式」与「原位贴译 / 旁侧对照」无缝切换）：
- * - 正常模式：原位极简速读，干净输出中文译文；按住「透视」键或长按正文瞬间淡隐露出底下原图。
+ * - 正常模式：原位极简速读，支持轻量 Markdown 排版（粗体、引用、列表、小标题）；按住「透视」或长按正文瞬时透视原图。
  * - 学习模式：逐句双语对照（日文原句 + 紧贴中文译句）+ 可点击发声的暖琥珀假名词片 + 整段日语朗读。
- * - 未钉住（pinned = false）：全屏透明外框，点空白区立即收起；旁侧模式下在选区绘制淡琥珀虚线锚框；
- * - 已钉住（pinned = true）：窗口收窄为仅包住卡片（FLAG_NOT_TOUCH_MODAL），保留拖动后位置，底层 App 正常可点滑。
+ * - 来源可信度：区分「原字 / 识图 / 识图存疑 / 看图」；识图存疑时提供一键「改原文」与「看图直译」救场。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -625,6 +668,8 @@ internal fun FloatingResultCardOverlay(
     onUnpinnedPositionChanged: (x: Int, y: Int) -> Unit,
     onPinnedWindowDrag: (dx: Float, dy: Float) -> Unit,
     onDeepRead: () -> Unit,
+    onRetranslateSource: (String) -> Unit,
+    onRequestUnpinForEdit: () -> Unit,
     onSaveRecord: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -632,9 +677,11 @@ internal fun FloatingResultCardOverlay(
     val haptic = LocalHapticFeedback.current
     var unpinnedX by remember(state.placement) { mutableFloatStateOf(state.placement.x.toFloat()) }
     var unpinnedY by remember(state.placement) { mutableFloatStateOf(state.placement.y.toFloat()) }
-    var showOriginalInNormal by remember(state.sourceText, state.defaultExpandOriginal) {
-        mutableStateOf(state.defaultExpandOriginal)
+    var showOriginalInNormal by remember(state.sourceText, state.defaultExpandOriginal, state.trustLevel) {
+        mutableStateOf(state.defaultExpandOriginal || state.trustLevel == LensTextTrustLevel.OCR_LOW)
     }
+    var editingSource by remember(state.sourceText) { mutableStateOf(false) }
+    var editedSourceDraft by remember(state.sourceText) { mutableStateOf(state.sourceText) }
     var peekingOriginal by remember { mutableStateOf(false) }
     var resizingAnchor by remember { mutableStateOf(false) }
     var liveAnchorRect by remember(state.targetRect) { mutableStateOf(state.targetRect) }
@@ -728,17 +775,43 @@ internal fun FloatingResultCardOverlay(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.weight(1f, fill = false),
                         ) {
-                            val modeTag = if (state.readingMode == LensReadingMode.LEARNING) "学习双语" else state.resultStyle.shortLabel
+                            if (state.showTrustBadge) {
+                                val (trustText, trustColor) = when (state.trustLevel) {
+                                    LensTextTrustLevel.ACCESSIBILITY_EXACT -> "● 原字" to LensSuccess
+                                    LensTextTrustLevel.OCR_HIGH -> "◌ 识图" to LensAmber
+                                    LensTextTrustLevel.OCR_LOW -> "⚠ 识图存疑" to LensWarnAmber
+                                    LensTextTrustLevel.VISUAL_DIRECT -> "✦ 看图" to LensVisualViolet
+                                }
+                                val isInteractiveOcr = (state.trustLevel == LensTextTrustLevel.OCR_HIGH ||
+                                    state.trustLevel == LensTextTrustLevel.OCR_LOW) &&
+                                    state.sourceText.isNotBlank()
+                                Text(
+                                    text = trustText,
+                                    color = trustColor,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(trustColor.copy(alpha = 0.14f))
+                                        .border(1.dp, trustColor.copy(alpha = 0.34f), RoundedCornerShape(999.dp))
+                                        .then(
+                                            if (isInteractiveOcr && state.readingMode == LensReadingMode.NORMAL) {
+                                                Modifier.clickable { showOriginalInNormal = !showOriginalInNormal }
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
                             Text(
                                 text = buildString {
-                                    append(if (state.pinned) "已钉住 · " else "")
-                                    append(modeTag)
-                                    append(" · ")
+                                    if (state.pinned) append("钉住 · ")
                                     append(state.sourceLabel)
                                 },
-                                color = LensAmber,
+                                color = LensTextSecondary,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -866,14 +939,68 @@ internal fun FloatingResultCardOverlay(
                                 }
                             }
                             else -> {
-                                // 正常模式：原位干净中文速读
-                                Text(
-                                    text = state.translatedText,
-                                    color = LensTextPrimary,
-                                    fontSize = state.fontSizeSp.sp,
-                                    lineHeight = (state.fontSizeSp * 1.52f).sp,
-                                    fontWeight = FontWeight.Medium,
+                                // 正常模式：支持轻量 Markdown（粗体 / 引用 / 列表 / 小标题）渲染，避免精读输出原始符号裸露
+                                FloatingOverlayMarkdown(
+                                    markdown = state.translatedText,
+                                    fontSizeSp = state.fontSizeSp,
                                 )
+                            }
+                        }
+
+                        // 低信心识图精简救场条（可一键改原文或改用看图直译）
+                        if (state.trustLevel == LensTextTrustLevel.OCR_LOW && !state.loading) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(LensWarnAmber.copy(alpha = 0.11f))
+                                    .border(1.dp, LensWarnAmber.copy(alpha = 0.30f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "识图可能有误",
+                                    color = LensWarnAmber,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (state.sourceText.isNotBlank()) {
+                                        Text(
+                                            text = "改原文",
+                                            color = LensTextPrimary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(Color(0x22F4EFE6))
+                                                .clickable {
+                                                    if (state.pinned) onRequestUnpinForEdit()
+                                                    showOriginalInNormal = true
+                                                    editedSourceDraft = state.sourceText
+                                                    editingSource = true
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                                        )
+                                    }
+                                    if (state.canDeepReadImage) {
+                                        Text(
+                                            text = "看图直译",
+                                            color = Color(0xFF1A1612),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(LensIvory)
+                                                .clickable(onClick = onDeepRead)
+                                                .padding(horizontal = 9.dp, vertical = 3.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -939,22 +1066,96 @@ internal fun FloatingResultCardOverlay(
                             }
                         }
 
-                        // 正常模式下手动展开原文对照区
-                        if (state.readingMode == LensReadingMode.NORMAL && showOriginalInNormal && state.sourceText.isNotBlank()) {
-                            Box(
+                        // 正常模式下展开原文对照 / 原地纠错重译区
+                        if (state.readingMode == LensReadingMode.NORMAL && (showOriginalInNormal || editingSource) && state.sourceText.isNotBlank()) {
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(Color(0x0CF4EFE6))
-                                    .border(1.dp, LensHairline, RoundedCornerShape(9.dp))
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0x0EF4EFE6))
+                                    .border(1.dp, LensHairline, RoundedCornerShape(10.dp))
                                     .padding(horizontal = 9.dp, vertical = 7.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Text(
-                                    text = state.sourceText,
-                                    color = LensTextSecondary,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 17.sp,
-                                )
+                                if (editingSource) {
+                                    BasicTextField(
+                                        value = editedSourceDraft,
+                                        onValueChange = { editedSourceDraft = it },
+                                        textStyle = TextStyle(
+                                            color = LensTextPrimary,
+                                            fontSize = 12.sp,
+                                            lineHeight = 18.sp,
+                                        ),
+                                        cursorBrush = SolidColor(LensAmber),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(Color(0x6611100E))
+                                            .border(1.dp, LensAmber.copy(alpha = 0.45f), RoundedCornerShape(7.dp))
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                                    ) {
+                                        Text(
+                                            text = "取消",
+                                            color = LensTextSecondary,
+                                            fontSize = 11.sp,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(7.dp))
+                                                .clickable { editingSource = false }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                        Text(
+                                            text = "重译",
+                                            color = Color(0xFF1A1612),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(7.dp))
+                                                .background(LensIvory)
+                                                .clickable {
+                                                    val trimmed = editedSourceDraft.trim()
+                                                    if (trimmed.isNotEmpty()) {
+                                                        editingSource = false
+                                                        onRetranslateSource(trimmed)
+                                                    }
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = state.sourceText,
+                                            color = LensTextSecondary,
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 17.sp,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (state.trustLevel == LensTextTrustLevel.OCR_HIGH ||
+                                            state.trustLevel == LensTextTrustLevel.OCR_LOW
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Edit,
+                                                contentDescription = "修改原文重译",
+                                                tint = LensAmber.copy(alpha = 0.85f),
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .clickable {
+                                                        if (state.pinned) onRequestUnpinForEdit()
+                                                        editedSourceDraft = state.sourceText
+                                                        editingSource = true
+                                                    },
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -2267,8 +2468,8 @@ internal fun QuickSettingsOverlay(
                     lineHeight = 16.sp,
                 )
 
-                // 翻译引擎策略（支持本地优先！）
-                QuickSectionLabel("翻译模式（支持本地优先）")
+                // 翻译引擎策略
+                QuickSectionLabel("翻译模式")
                 QuickSegmentRow(
                     options = LensTranslationMode.entries.map { it.shortLabel },
                     selectedIndex = LensTranslationMode.entries.indexOf(config.translationMode).coerceAtLeast(0),
@@ -2276,11 +2477,15 @@ internal fun QuickSettingsOverlay(
                         onUpdateConfig { it.copy(translationMode = LensTranslationMode.entries[idx]) }
                     },
                 )
-                Text(
-                    text = config.translationMode.summary,
-                    color = LensTextSecondary,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp,
+
+                // 识图速度与精度三档自选
+                QuickSectionLabel("识图精度")
+                QuickSegmentRow(
+                    options = LensOcrQualityMode.entries.map { it.label },
+                    selectedIndex = LensOcrQualityMode.entries.indexOf(config.ocrQualityMode).coerceAtLeast(0),
+                    onSelect = { idx ->
+                        onUpdateConfig { it.copy(ocrQualityMode = LensOcrQualityMode.entries[idx]) }
+                    },
                 )
 
                 // 离线语言包状态条
@@ -2680,5 +2885,243 @@ private fun CardActionPill(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+private val LENS_ORDERED_LIST_REGEX = Regex("""^(\d+)[.、]\s+(.+)$""")
+private val LENS_HEADING_REGEX = Regex("""^(#{1,4})\s+(.+)$""")
+private val LENS_INLINE_MD_REGEX = Regex("""(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)""")
+
+/**
+ * 悬浮译卡专用深色轻量 Markdown 渲染器：
+ * - 支持标题、连续引用块、无序/有序列表、分隔线以及行内粗体/斜体/代码；
+ * - 不包裹 SelectionContainer，完整保留「长按正文透视原图」手势体验。
+ */
+@Composable
+internal fun FloatingOverlayMarkdown(
+    markdown: String,
+    fontSizeSp: Float,
+    modifier: Modifier = Modifier,
+) {
+    val lines = remember(markdown) { markdown.replace("\r\n", "\n").lines() }
+    val lineHeightSp = fontSizeSp * 1.52f
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        var idx = 0
+        while (idx < lines.size) {
+            val raw = lines[idx]
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) {
+                idx++
+                continue
+            }
+
+            // 连续引用块合并渲染为单个暖琥珀竖条卡片
+            if (trimmed.startsWith(">")) {
+                val quoteLines = mutableListOf<String>()
+                while (idx < lines.size && lines[idx].trim().startsWith(">")) {
+                    val q = lines[idx].trim().removePrefix(">").trim()
+                    if (q.isNotEmpty()) quoteLines += q
+                    idx++
+                }
+                if (quoteLines.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min)
+                            .clip(RoundedCornerShape(topEnd = 9.dp, bottomEnd = 9.dp, topStart = 3.dp, bottomStart = 3.dp))
+                            .background(Color(0x14F4EFE6)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(2.5.dp)
+                                .fillMaxHeight()
+                                .background(LensAmber),
+                        )
+                        Text(
+                            text = parseLensInlineMarkdown(quoteLines.joinToString("\n")),
+                            color = LensTextPrimary,
+                            fontSize = fontSizeSp.sp,
+                            lineHeight = lineHeightSp.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+                continue
+            }
+
+            // 代码块
+            if (trimmed.startsWith("```")) {
+                val codeLines = mutableListOf<String>()
+                idx++
+                while (idx < lines.size && !lines[idx].trim().startsWith("```")) {
+                    codeLines += lines[idx]
+                    idx++
+                }
+                if (idx < lines.size) idx++
+                Text(
+                    text = codeLines.joinToString("\n"),
+                    color = LensIvory,
+                    fontSize = (fontSizeSp - 1.5f).coerceAtLeast(11.5f).sp,
+                    lineHeight = ((fontSizeSp - 1.5f).coerceAtLeast(11.5f) * 1.45f).sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0x22000000))
+                        .border(1.dp, LensHairline, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 9.dp, vertical = 7.dp),
+                )
+                continue
+            }
+
+            idx++
+
+            val headingMatch = LENS_HEADING_REGEX.matchEntire(trimmed)
+            val orderedMatch = LENS_ORDERED_LIST_REGEX.matchEntire(trimmed)
+            when {
+                trimmed == "---" || trimmed == "***" || trimmed == "___" -> {
+                    HorizontalDivider(
+                        color = LensHairline,
+                        modifier = Modifier.padding(vertical = 2.dp),
+                    )
+                }
+
+                headingMatch != null -> {
+                    val headingBody = headingMatch.groupValues[2].trim()
+                    Text(
+                        text = parseLensInlineMarkdown(headingBody, boldColor = LensAmber),
+                        color = LensAmber,
+                        fontSize = (fontSizeSp - 1f).coerceAtLeast(12.5f).sp,
+                        lineHeight = (lineHeightSp - 1f).sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+
+                trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("• ") -> {
+                    val itemText = trimmed.drop(2).trim()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Text(
+                            text = "•",
+                            color = LensAmber,
+                            fontSize = fontSizeSp.sp,
+                            lineHeight = lineHeightSp.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = parseLensInlineMarkdown(itemText),
+                            color = LensTextPrimary,
+                            fontSize = fontSizeSp.sp,
+                            lineHeight = lineHeightSp.sp,
+                            fontWeight = FontWeight.Normal,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                orderedMatch != null -> {
+                    val num = orderedMatch.groupValues[1]
+                    val itemText = orderedMatch.groupValues[2].trim()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "$num.",
+                            color = LensAmber,
+                            fontSize = fontSizeSp.sp,
+                            lineHeight = lineHeightSp.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = parseLensInlineMarkdown(itemText),
+                            color = LensTextPrimary,
+                            fontSize = fontSizeSp.sp,
+                            lineHeight = lineHeightSp.sp,
+                            fontWeight = FontWeight.Normal,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                else -> {
+                    // 整行纯 **小标题** 自动赋予暖琥珀微重点色
+                    val isStandaloneBoldHeading = trimmed.startsWith("**") &&
+                        trimmed.endsWith("**") &&
+                        trimmed.length > 4 &&
+                        !trimmed.substring(2, trimmed.length - 2).contains("**")
+                    if (isStandaloneBoldHeading) {
+                        Text(
+                            text = trimmed.substring(2, trimmed.length - 2),
+                            color = LensAmber,
+                            fontSize = (fontSizeSp - 0.5f).coerceAtLeast(13f).sp,
+                            lineHeight = lineHeightSp.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    } else {
+                        Text(
+                            text = parseLensInlineMarkdown(trimmed),
+                            color = LensTextPrimary,
+                            fontSize = fontSizeSp.sp,
+                            lineHeight = lineHeightSp.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun parseLensInlineMarkdown(
+    text: String,
+    boldColor: Color = LensIvory,
+    codeColor: Color = LensAmber,
+): AnnotatedString = buildAnnotatedString {
+    var cursor = 0
+    LENS_INLINE_MD_REGEX.findAll(text).forEach { match ->
+        if (match.range.first > cursor) {
+            append(text.substring(cursor, match.range.first))
+        }
+        val token = match.value
+        when {
+            token.startsWith("**") && token.endsWith("**") && token.length > 4 -> {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = boldColor)) {
+                    append(token.substring(2, token.length - 2))
+                }
+            }
+            token.startsWith("`") && token.endsWith("`") && token.length > 2 -> {
+                withStyle(
+                    SpanStyle(
+                        fontFamily = FontFamily.Monospace,
+                        color = codeColor,
+                        background = codeColor.copy(alpha = 0.14f),
+                    ),
+                ) {
+                    append(" ${token.substring(1, token.length - 1)} ")
+                }
+            }
+            token.startsWith("*") && token.endsWith("*") && token.length > 2 -> {
+                withStyle(SpanStyle(fontStyle = FontStyle.Italic, color = LensTextPrimary.copy(alpha = 0.92f))) {
+                    append(token.substring(1, token.length - 1))
+                }
+            }
+            else -> append(token)
+        }
+        cursor = match.range.last + 1
+    }
+    if (cursor < text.length) {
+        append(text.substring(cursor))
     }
 }

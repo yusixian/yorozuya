@@ -638,19 +638,15 @@ object FloatingLensController {
         if (hit.packageName == OcrParagraphClusterer.SOURCE_PACKAGE_OCR && frozen != null && !frozen.isRecycled) {
             val cropped = cropBitmapSafely(frozen, hit.rect, screenW, screenH)
             lastCropRectBitmapSpace = mapScreenRectToBitmap(hit.rect, screenW, screenH, frozen.width, frozen.height)
-            // 先立即以已有 OCR 文本展示结果卡并开始翻译，同时对原图高分裁剪区做高精度重识以校正假名/浊点
             activeTranslationJob?.cancel()
             activeTranslationJob = scope.launch {
-                val refined = container.localOcrEngine.recognizeRegion(cropped).getOrNull()?.fullText
-                    ?.takeIf { it.isNotBlank() }
-                    ?: hit.text
-                showResultCardAndTranslate(
-                    sourcePrefix = "智能吸附",
-                    sourceText = refined,
+                translateCroppedImageRegion(
+                    cropped = cropped,
+                    sourcePrefix = "识图",
                     placement = placement,
-                    croppedBitmap = cropped,
                     targetRect = hit.rect,
                     resultStyle = style,
+                    fallbackText = hit.text,
                 )
             }
         } else {
@@ -661,12 +657,14 @@ object FloatingLensController {
                 null
             }
             showResultCardAndTranslate(
-                sourcePrefix = "屏幕识别",
+                sourcePrefix = "直读",
                 sourceText = hit.text,
                 placement = placement,
                 croppedBitmap = cropped,
                 targetRect = hit.rect,
                 resultStyle = style,
+                trustLevel = LensTextTrustLevel.ACCESSIBILITY_EXACT,
+                isFromOcr = false,
             )
         }
     }
@@ -749,41 +747,18 @@ object FloatingLensController {
 
             val style = latestConfig.resultStyle
             val placement = computeCardPlacement(ctx, roi, style)
-            val ocr = container.localOcrEngine.recognizeRegion(cropped).getOrNull()
-            val recognized = ocr?.fullText.orEmpty()
-            if (recognized.isNotBlank()) {
-                showResultCardAndTranslate(
-                    sourcePrefix = "图片识字",
-                    sourceText = recognized,
-                    placement = placement,
-                    croppedBitmap = cropped,
-                    targetRect = roi,
-                    resultStyle = style,
-                )
-            } else if (latestConfig.translationMode == LensTranslationMode.LOCAL_ONLY ||
-                latestConfig.translationMode == LensTranslationMode.LOCAL_OCR_ONLY
-            ) {
-                setCroppedBitmap(cropped)
-                resultUiState.value = buildResultState(
-                    sourceLabel = "离线识别",
-                    sourceText = "",
-                    translatedText = "选区内未识别到可提取文字（可点「重框」微调或「精读」看图解读）",
-                    loading = false,
-                    canDeepReadImage = true,
-                    placement = placement,
-                    targetRect = roi,
-                    resultStyle = style,
-                )
-                mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, hideDockWhileStageOpen = true)
-            } else {
-                startDeepReadCard(cropped, ocrHint = null, placement = placement, targetRect = roi, resultStyle = style)
-            }
+            translateCroppedImageRegion(
+                cropped = cropped,
+                sourcePrefix = "识图",
+                placement = placement,
+                targetRect = roi,
+                resultStyle = style,
+            )
         }
     }
 
     private fun handleInlineRectAdjusted(newScreenRect: ScreenRect) {
         val ctx = hostContext ?: return
-        val container = (ctx.applicationContext as YorozuyaApplication).container
         val (screenW, screenH) = getScreenSizePx(ctx)
         val style = latestConfig.resultStyle
 
@@ -800,35 +775,102 @@ object FloatingLensController {
             val cropped = cropBitmapSafely(bmp, newScreenRect, screenW, screenH)
             lastCropRectBitmapSpace = mapScreenRectToBitmap(newScreenRect, screenW, screenH, bmp.width, bmp.height)
             val placement = computeCardPlacement(ctx, newScreenRect, style)
-            val ocr = container.localOcrEngine.recognizeRegion(cropped).getOrNull()
-            val text = ocr?.fullText.orEmpty()
-            if (text.isNotBlank()) {
-                showResultCardAndTranslate(
-                    sourcePrefix = "微调选区",
-                    sourceText = text,
-                    placement = placement,
-                    croppedBitmap = cropped,
-                    targetRect = newScreenRect,
-                    resultStyle = style,
-                )
-            } else if (latestConfig.translationMode == LensTranslationMode.LOCAL_ONLY ||
-                latestConfig.translationMode == LensTranslationMode.LOCAL_OCR_ONLY
-            ) {
-                setCroppedBitmap(cropped)
-                resultUiState.value = buildResultState(
-                    sourceLabel = "选区识别",
-                    sourceText = "",
-                    translatedText = "选区内未识别到文字，可拖四角微调或点「精读」",
-                    loading = false,
-                    canDeepReadImage = true,
-                    placement = placement,
-                    targetRect = newScreenRect,
-                    resultStyle = style,
-                )
-                mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, hideDockWhileStageOpen = true)
+            translateCroppedImageRegion(
+                cropped = cropped,
+                sourcePrefix = "选区",
+                placement = placement,
+                targetRect = newScreenRect,
+                resultStyle = style,
+            )
+        }
+    }
+
+    /**
+     * 统一图片选区识字与翻译路由：
+     * - 用户选择「看图直译」且有可用 AI 接口：跳过离线 OCR，直接视觉读图翻译；
+     * - 否则按「快速 / 增强」执行离线 OCR；
+     * - 开启「低信心自动看图直译」且离线把握度低于阈值（或未识出文字）时自动升级为看图直译。
+     */
+    private suspend fun translateCroppedImageRegion(
+        cropped: Bitmap,
+        sourcePrefix: String,
+        placement: FloatingCardPlacement,
+        targetRect: ScreenRect,
+        resultStyle: LensResultStyle,
+        fallbackText: String? = null,
+    ) {
+        val ctx = hostContext ?: return
+        val container = (ctx.applicationContext as YorozuyaApplication).container
+        val canUseAi = latestConfig.translationMode != LensTranslationMode.LOCAL_ONLY &&
+            latestConfig.translationMode != LensTranslationMode.LOCAL_OCR_ONLY &&
+            container.screenTranslationEngine.hasConfiguredAiProvider(latestConfig.providerIdOverride)
+
+        // 模式 3：直接看图直译（跳过本地 OCR）
+        if (latestConfig.ocrQualityMode == LensOcrQualityMode.VISUAL && canUseAi) {
+            startDeepReadCard(
+                croppedBitmap = cropped,
+                ocrHint = fallbackText,
+                placement = placement,
+                targetRect = targetRect,
+                resultStyle = resultStyle,
+            )
+            return
+        }
+
+        val ocr = container.localOcrEngine.recognizeRegion(
+            bitmap = cropped,
+            qualityMode = latestConfig.ocrQualityMode,
+        ).getOrNull()
+        val recognized = ocr?.fullText?.takeIf { it.isNotBlank() } ?: fallbackText.orEmpty()
+        val avgConf = ocr?.averageConfidence
+        val autoUpgradeVisual = latestConfig.autoVisualOnLowConfidence && canUseAi && (
+            recognized.isBlank() ||
+                (avgConf != null && avgConf < LocalOcrEngine.AUTO_VISUAL_THRESHOLD)
+            )
+
+        if (autoUpgradeVisual) {
+            startDeepReadCard(
+                croppedBitmap = cropped,
+                ocrHint = recognized.takeIf { it.isNotBlank() },
+                placement = placement,
+                targetRect = targetRect,
+                resultStyle = resultStyle,
+            )
+            return
+        }
+
+        if (recognized.isNotBlank()) {
+            val trust = if (ocr?.hasLowConfidence == true) {
+                LensTextTrustLevel.OCR_LOW
             } else {
-                startDeepReadCard(cropped, null, placement, targetRect = newScreenRect, resultStyle = style)
+                LensTextTrustLevel.OCR_HIGH
             }
+            showResultCardAndTranslate(
+                sourcePrefix = sourcePrefix,
+                sourceText = recognized,
+                placement = placement,
+                croppedBitmap = cropped,
+                targetRect = targetRect,
+                resultStyle = resultStyle,
+                trustLevel = trust,
+                isFromOcr = true,
+                ocrConfidence = avgConf,
+                lowConfidenceTokens = ocr?.lowConfidenceTokens.orEmpty(),
+            )
+        } else {
+            setCroppedBitmap(cropped)
+            resultUiState.value = buildResultState(
+                sourceLabel = "离线识别",
+                sourceText = "",
+                translatedText = "未识别到文字，可拖四角微调或点「看图」直译",
+                loading = false,
+                canDeepReadImage = true,
+                placement = placement,
+                targetRect = targetRect,
+                resultStyle = resultStyle,
+                trustLevel = LensTextTrustLevel.OCR_LOW,
+            )
+            mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, hideDockWhileStageOpen = true)
         }
     }
 
@@ -1023,6 +1065,10 @@ object FloatingLensController {
         croppedBitmap: Bitmap?,
         targetRect: ScreenRect? = null,
         resultStyle: LensResultStyle = latestConfig.resultStyle,
+        trustLevel: LensTextTrustLevel = LensTextTrustLevel.ACCESSIBILITY_EXACT,
+        isFromOcr: Boolean = false,
+        ocrConfidence: Float? = null,
+        lowConfidenceTokens: List<String> = emptyList(),
     ) {
         val ctx = hostContext ?: return
         val container = (ctx.applicationContext as YorozuyaApplication).container
@@ -1038,7 +1084,7 @@ object FloatingLensController {
         }
 
         resultUiState.value = buildResultState(
-            sourceLabel = "$sourcePrefix · ${effectiveConfig.translationMode.shortLabel}",
+            sourceLabel = effectiveConfig.translationMode.shortLabel,
             sourceText = sourceText,
             translatedText = "",
             loading = true,
@@ -1046,6 +1092,9 @@ object FloatingLensController {
             placement = placement,
             targetRect = targetRect,
             resultStyle = resultStyle,
+            trustLevel = trustLevel,
+            ocrConfidence = ocrConfidence,
+            lowConfidenceTokens = lowConfidenceTokens,
         )
         // 未钉住阅读译卡时自动隐藏右侧耳标，彻底根治耳标半压在译卡边框后的重叠问题
         mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, hideDockWhileStageOpen = true)
@@ -1055,10 +1104,11 @@ object FloatingLensController {
             val res = container.screenTranslationEngine.translateWithConfig(
                 sourceText = sourceText,
                 config = effectiveConfig,
+                isFromOcr = isFromOcr,
             ) { delta, furigana, engineTag ->
                 mainHandler.post {
                     resultUiState.value = resultUiState.value?.copy(
-                        sourceLabel = "$sourcePrefix · $engineTag",
+                        sourceLabel = engineTag,
                         translatedText = delta,
                         furiganaLine = furigana,
                     )
@@ -1066,7 +1116,7 @@ object FloatingLensController {
             }
             cacheCountState.intValue = container.screenTranslationEngine.cacheSize()
             resultUiState.value = resultUiState.value?.copy(
-                sourceLabel = res.getOrNull()?.let { "$sourcePrefix · ${it.engineTag}" }
+                sourceLabel = res.getOrNull()?.engineTag
                     ?: resultUiState.value?.sourceLabel.orEmpty(),
                 translatedText = res.getOrNull()?.translation ?: resultUiState.value?.translatedText.orEmpty(),
                 furiganaLine = res.getOrNull()?.furiganaLine ?: resultUiState.value?.furiganaLine,
@@ -1090,7 +1140,7 @@ object FloatingLensController {
         lastUnpinnedCardY = placement.y
 
         resultUiState.value = buildResultState(
-            sourceLabel = "选区精读 · 多模态",
+            sourceLabel = "看图直译",
             sourceText = ocrHint.orEmpty(),
             translatedText = "",
             loading = true,
@@ -1098,6 +1148,7 @@ object FloatingLensController {
             placement = placement,
             targetRect = targetRect,
             resultStyle = resultStyle,
+            trustLevel = LensTextTrustLevel.VISUAL_DIRECT,
         )
         mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, hideDockWhileStageOpen = true)
 
@@ -1107,6 +1158,7 @@ object FloatingLensController {
                 bitmap = croppedBitmap,
                 ocrHint = ocrHint,
                 providerIdOverride = latestConfig.providerIdOverride,
+                customSystemPrompt = latestConfig.deepReadSystemPrompt,
             ) { delta ->
                 mainHandler.post {
                     resultUiState.value = resultUiState.value?.copy(translatedText = delta)
@@ -1129,6 +1181,9 @@ object FloatingLensController {
         placement: FloatingCardPlacement,
         targetRect: ScreenRect? = null,
         resultStyle: LensResultStyle = latestConfig.resultStyle,
+        trustLevel: LensTextTrustLevel = LensTextTrustLevel.ACCESSIBILITY_EXACT,
+        ocrConfidence: Float? = null,
+        lowConfidenceTokens: List<String> = emptyList(),
     ): FloatingResultUiState = FloatingResultUiState(
         sourceLabel = sourceLabel,
         sourceText = sourceText,
@@ -1143,6 +1198,10 @@ object FloatingLensController {
         fontSizeSp = latestConfig.resultFontSize.sp,
         cardBgAlpha = latestConfig.cardOpacity.alpha,
         defaultExpandOriginal = latestConfig.expandOriginalByDefault,
+        trustLevel = trustLevel,
+        showTrustBadge = latestConfig.showSourceTrustBadge,
+        ocrConfidence = ocrConfidence,
+        lowConfidenceTokens = lowConfidenceTokens,
     )
 
     private suspend fun captureFrameCleanly(): Result<CapturedFrame> {
@@ -1450,6 +1509,25 @@ object FloatingLensController {
                                         )
                                     }
                                 },
+                                onRetranslateSource = { editedText ->
+                                    if (ui.pinned) applyPinnedWindowMode(false, ui.placement)
+                                    showResultCardAndTranslate(
+                                        sourcePrefix = "重译",
+                                        sourceText = editedText,
+                                        placement = ui.placement,
+                                        croppedBitmap = activeCroppedBitmap,
+                                        targetRect = ui.targetRect,
+                                        resultStyle = ui.resultStyle,
+                                        trustLevel = LensTextTrustLevel.ACCESSIBILITY_EXACT,
+                                        isFromOcr = false,
+                                    )
+                                },
+                                onRequestUnpinForEdit = {
+                                    if (ui.pinned) {
+                                        resultUiState.value = ui.copy(pinned = false)
+                                        applyPinnedWindowMode(false, ui.placement)
+                                    }
+                                },
                                 onSaveRecord = {
                                     scope.launch {
                                         val saved = container.screenTranslationEngine.saveToRecords(
@@ -1486,34 +1564,15 @@ object FloatingLensController {
                                     val screenRect = scaleBitmapRectToScreen(rect, frozen.width, frozen.height, screenW, screenH)
                                     val style = latestConfig.resultStyle
                                     val placement = computeCardPlacement(ctx, screenRect, style)
-                                    scope.launch {
-                                        val ocr = container.localOcrEngine.recognizeRegion(cropped).getOrNull()
-                                        val text = ocr?.fullText.orEmpty()
-                                        if (text.isNotBlank()) {
-                                            showResultCardAndTranslate(
-                                                sourcePrefix = "选区译文",
-                                                sourceText = text,
-                                                placement = placement,
-                                                croppedBitmap = cropped,
-                                                targetRect = screenRect,
-                                                resultStyle = style,
-                                            )
-                                        } else if (latestConfig.translationMode == LensTranslationMode.LOCAL_ONLY) {
-                                            setCroppedBitmap(cropped)
-                                            resultUiState.value = buildResultState(
-                                                sourceLabel = "选区离线识字",
-                                                sourceText = "",
-                                                translatedText = "未识别到文字，可点「重框」微调或「精读」看图解读",
-                                                loading = false,
-                                                canDeepReadImage = true,
-                                                placement = placement,
-                                                targetRect = screenRect,
-                                                resultStyle = style,
-                                            )
-                                            mountStageWindow(OverlayMode.RESULT_CARD, touchable = true, hideDockWhileStageOpen = true)
-                                        } else {
-                                            startDeepReadCard(cropped, null, placement, targetRect = screenRect, resultStyle = style)
-                                        }
+                                    activeTranslationJob?.cancel()
+                                    activeTranslationJob = scope.launch {
+                                        translateCroppedImageRegion(
+                                            cropped = cropped,
+                                            sourcePrefix = "选区",
+                                            placement = placement,
+                                            targetRect = screenRect,
+                                            resultStyle = style,
+                                        )
                                     }
                                 },
                                 onSaveImageRect = { rect ->
@@ -1527,7 +1586,10 @@ object FloatingLensController {
                                     lastCropRectBitmapSpace = rect
                                     val cropped = cropBitmapDirect(frozen, rect)
                                     scope.launch {
-                                        val ocr = container.localOcrEngine.recognizeRegion(cropped).getOrNull()
+                                        val ocr = container.localOcrEngine.recognizeRegion(
+                                            bitmap = cropped,
+                                            qualityMode = latestConfig.ocrQualityMode,
+                                        ).getOrNull()
                                         val text = ocr?.fullText.orEmpty()
                                         if (text.isBlank()) {
                                             Toast.makeText(ctx, "选区内未识别到文字", Toast.LENGTH_SHORT).show()
@@ -1544,7 +1606,10 @@ object FloatingLensController {
                                     val style = latestConfig.resultStyle
                                     val placement = computeCardPlacement(ctx, screenRect, style)
                                     scope.launch {
-                                        val ocr = container.localOcrEngine.recognizeRegion(cropped).getOrNull()
+                                        val ocr = container.localOcrEngine.recognizeRegion(
+                                            bitmap = cropped,
+                                            qualityMode = LensOcrQualityMode.FAST,
+                                        ).getOrNull()
                                         startDeepReadCard(cropped, ocr?.fullText, placement, targetRect = screenRect, resultStyle = style)
                                     }
                                 },
