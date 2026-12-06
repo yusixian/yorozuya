@@ -10,6 +10,7 @@ import android.view.Display
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -82,32 +83,83 @@ class ScreenLensAccessibilityService : AccessibilityService(), AccessibilityCapt
         }
     }
 
-    override fun snapshotTextNodes(selfPackageName: String): List<ScreenTextNode> {
-        val collected = ArrayList<ScreenTextNode>(64)
-        val visitedRoots = ArrayList<AccessibilityNodeInfo>()
+    private fun rectContainsWithMargin(rect: Rect, x: Int, y: Int, marginPx: Int): Boolean {
+        return x >= rect.left - marginPx &&
+            x <= rect.right + marginPx &&
+            y >= rect.top - marginPx &&
+            y <= rect.bottom + marginPx
+    }
+
+    /**
+     * 按屏幕 Z 轴层级（layer 从高到低）收集目标窗口根节点：
+     * - 过滤输入法、无障碍浮层、分屏分隔条、自身应用与敏感隐私应用；
+     * - 指定坐标 (pointX, pointY) 时优先剔除不含该点的窗口，避免底层或状态栏误抢命中；
+     * - 全屏扫描（preferApplicationFirst = true）时把应用窗口排在系统栏之前，避免状态栏吃掉遍历预算。
+     */
+    private fun collectOrderedWindowRoots(
+        selfPackageName: String,
+        pointX: Int? = null,
+        pointY: Int? = null,
+        tolerancePx: Int = 0,
+        preferApplicationFirst: Boolean = false,
+    ): List<AccessibilityNodeInfo> {
+        val candidates = ArrayList<Triple<Int, Int, AccessibilityNodeInfo>>()
+        val winBounds = Rect()
 
         runCatching {
             val allWindows = windows
             if (!allWindows.isNullOrEmpty()) {
                 for (win in allWindows) {
+                    val type = win.type
+                    if (type != AccessibilityWindowInfo.TYPE_APPLICATION &&
+                        type != AccessibilityWindowInfo.TYPE_SYSTEM
+                    ) {
+                        continue
+                    }
+                    if (pointX != null && pointY != null) {
+                        win.getBoundsInScreen(winBounds)
+                        if (!winBounds.isEmpty && !rectContainsWithMargin(winBounds, pointX, pointY, tolerancePx)) {
+                            continue
+                        }
+                    }
                     val root = win.root ?: continue
                     val pkg = root.packageName?.toString().orEmpty()
                     if (pkg == selfPackageName || ScreenLensPreferencesRepository.isSensitivePackage(pkg)) {
                         continue
                     }
-                    visitedRoots += root
+                    val typePriority = if (preferApplicationFirst) {
+                        if (type == AccessibilityWindowInfo.TYPE_APPLICATION) 0 else 1
+                    } else {
+                        0
+                    }
+                    candidates += Triple(typePriority, win.layer, root)
                 }
             }
         }
 
-        if (visitedRoots.isEmpty()) {
-            rootInActiveWindow?.let { root ->
-                val pkg = root.packageName?.toString().orEmpty()
-                if (pkg != selfPackageName && !ScreenLensPreferencesRepository.isSensitivePackage(pkg)) {
-                    visitedRoots += root
-                }
-            }
+        if (candidates.isNotEmpty()) {
+            return candidates
+                .sortedWith(
+                    compareBy<Triple<Int, Int, AccessibilityNodeInfo>> { it.first }
+                        .thenByDescending { it.second },
+                )
+                .map { it.third }
         }
+
+        val fallback = rootInActiveWindow ?: return emptyList()
+        val pkg = fallback.packageName?.toString().orEmpty()
+        if (pkg == selfPackageName || ScreenLensPreferencesRepository.isSensitivePackage(pkg)) {
+            return emptyList()
+        }
+        return listOf(fallback)
+    }
+
+    override fun snapshotTextNodes(selfPackageName: String): List<ScreenTextNode> {
+        val collected = ArrayList<ScreenTextNode>(64)
+        val visitedRoots = collectOrderedWindowRoots(
+            selfPackageName = selfPackageName,
+            preferApplicationFirst = true,
+        )
 
         val viewport = resolveViewportBounds()
         val rect = Rect()
@@ -131,6 +183,64 @@ class ScreenLensAccessibilityService : AccessibilityService(), AccessibilityCapt
         return collected
     }
 
+    override fun hitTestTextNodeAt(
+        x: Int,
+        y: Int,
+        selfPackageName: String,
+        tolerancePx: Int,
+    ): ScreenTextNode? {
+        val viewport = resolveViewportBounds()
+        val screenBounds = ScreenRect(viewport.left, viewport.top, viewport.right, viewport.bottom)
+        val clampedTolerance = tolerancePx.coerceAtLeast(0)
+        // 子树剪枝留略宽于命中容差的边界，防止自定义容器（如聊天气泡）微偏移裁掉子节点
+        val pruningMargin = clampedTolerance.coerceAtLeast(18)
+
+        val orderedRoots = collectOrderedWindowRoots(
+            selfPackageName = selfPackageName,
+            pointX = x,
+            pointY = y,
+            tolerancePx = pruningMargin,
+            preferApplicationFirst = false,
+        )
+        if (orderedRoots.isEmpty()) return null
+
+        val rect = Rect()
+        val deadlineUptimeMs = SystemClock.uptimeMillis() + MAX_HIT_TEST_MS
+        for (root in orderedRoots) {
+            if (SystemClock.uptimeMillis() >= deadlineUptimeMs) break
+            val candidates = ArrayList<ScreenTextNode>(16)
+            val budget = TraversalBudget(
+                deadlineUptimeMs = deadlineUptimeMs,
+                maxVisited = MAX_HIT_TEST_VISITED,
+                maxCollected = MAX_HIT_TEST_COLLECTED,
+            )
+            traversePointNode(
+                node = root,
+                depth = 0,
+                x = x,
+                y = y,
+                pruningMargin = pruningMargin,
+                hitMargin = clampedTolerance,
+                selfPackageName = selfPackageName,
+                viewport = viewport,
+                tempRect = rect,
+                budget = budget,
+                out = candidates,
+            )
+            val hit = NodeHitResolver.pickBestPointHit(
+                candidates = candidates,
+                x = x,
+                y = y,
+                screenBounds = screenBounds,
+                selfPackageName = selfPackageName,
+                tolerancePx = clampedTolerance,
+            )
+            // 最上层命中窗口一旦找到目标节点即返回，避免穿透弹窗/悬浮窗误读底层页面
+            if (hit != null) return hit
+        }
+        return null
+    }
+
     private class TraversalBudget(
         val deadlineUptimeMs: Long,
         val maxVisited: Int,
@@ -142,6 +252,88 @@ class ScreenLensAccessibilityService : AccessibilityService(), AccessibilityCapt
             // 每 16 个节点检查一次时间预算，避免高频调用系统时钟
             if ((visited and 0xF) == 0 && SystemClock.uptimeMillis() >= deadlineUptimeMs) return true
             return false
+        }
+    }
+
+    /**
+     * 按坐标 (x, y) 剪枝的垂直钻取遍历：
+     * - 任何边界框不包含 (x, y) 的容器直接整枝跳过，大幅减少遍历节点数；
+     * - 子节点逆序遍历（childCount - 1 downTo 0），确保后绘制的上层兄弟优先进入候选；
+     * - 因此可将最大深度放宽至 48 层，直达微信聊天气泡与深层 WebView 文本节点。
+     */
+    private fun traversePointNode(
+        node: AccessibilityNodeInfo,
+        depth: Int,
+        x: Int,
+        y: Int,
+        pruningMargin: Int,
+        hitMargin: Int,
+        selfPackageName: String,
+        viewport: Rect,
+        tempRect: Rect,
+        budget: TraversalBudget,
+        out: MutableList<ScreenTextNode>,
+    ) {
+        if (depth > MAX_HIT_TEST_DEPTH || budget.exhausted(out.size)) return
+        budget.visited++
+
+        if (!node.isVisibleToUser) return
+
+        val pkg = node.packageName?.toString().orEmpty()
+        if (pkg == selfPackageName || ScreenLensPreferencesRepository.isSensitivePackage(pkg)) return
+
+        node.getBoundsInScreen(tempRect)
+        val hasBounds = !tempRect.isEmpty
+        if (hasBounds) {
+            if (!Rect.intersects(tempRect, viewport)) return
+            if (!rectContainsWithMargin(tempRect, x, y, pruningMargin)) return
+        } else if (depth >= 2 && node.childCount == 0) {
+            return
+        }
+
+        if (hasBounds && !node.isPassword && rectContainsWithMargin(tempRect, x, y, hitMargin)) {
+            val rawText = node.text?.toString()?.trim().orEmpty()
+                .ifEmpty { node.contentDescription?.toString()?.trim().orEmpty() }
+            if (rawText.isNotEmpty()) {
+                val left = tempRect.left.coerceIn(viewport.left, viewport.right)
+                val top = tempRect.top.coerceIn(viewport.top, viewport.bottom)
+                val right = tempRect.right.coerceIn(viewport.left, viewport.right)
+                val bottom = tempRect.bottom.coerceIn(viewport.top, viewport.bottom)
+                if (right > left && bottom > top) {
+                    out += ScreenTextNode(
+                        rect = ScreenRect(
+                            left = left,
+                            top = top,
+                            right = right,
+                            bottom = bottom,
+                        ),
+                        text = rawText,
+                        isPassword = false,
+                        isEditable = node.isEditable,
+                        depth = depth,
+                        packageName = pkg,
+                    )
+                }
+            }
+        }
+
+        val childCount = node.childCount
+        for (i in childCount - 1 downTo 0) {
+            if (budget.exhausted(out.size)) break
+            val child = node.getChild(i) ?: continue
+            traversePointNode(
+                node = child,
+                depth = depth + 1,
+                x = x,
+                y = y,
+                pruningMargin = pruningMargin,
+                hitMargin = hitMargin,
+                selfPackageName = selfPackageName,
+                viewport = viewport,
+                tempRect = tempRect,
+                budget = budget,
+                out = out,
+            )
         }
     }
 
@@ -276,9 +468,15 @@ class ScreenLensAccessibilityService : AccessibilityService(), AccessibilityCapt
     companion object {
         // Android 系统限制约 333ms，留安全余量 380ms
         private const val MIN_SCREENSHOT_INTERVAL_MS = 380L
-        private const val MAX_TRAVERSAL_DEPTH = 20
-        private const val MAX_VISITED_NODES = 320
-        private const val MAX_COLLECTED_NODES = 140
+        private const val MAX_TRAVERSAL_DEPTH = 30
+        private const val MAX_VISITED_NODES = 420
+        private const val MAX_COLLECTED_NODES = 160
         private const val MAX_TRAVERSAL_MS = 100L
+
+        // 单点坐标钻取：按 (x, y) 剪枝后通常只访问 30~80 个节点，可安全下探到 48 层（覆盖微信气泡与深层 WebView）
+        private const val MAX_HIT_TEST_DEPTH = 48
+        private const val MAX_HIT_TEST_VISITED = 280
+        private const val MAX_HIT_TEST_COLLECTED = 48
+        private const val MAX_HIT_TEST_MS = 45L
     }
 }

@@ -91,6 +91,8 @@ object FloatingLensController {
     private var idleHideJob: Job? = null
     private var activeTranslationJob: Job? = null
     private var dragOcrJob: Job? = null
+    private var dragPointHitJob: Job? = null
+    private var lastPointHitAtMs: Long = 0L
     private var frozenCropOcrJob: Job? = null
 
     private var activeFrozenBitmap: Bitmap? = null
@@ -382,14 +384,16 @@ object FloatingLensController {
                         val stash = event.rawY > curH - dpToPx(context, 118)
                         dragInStashZone.value = stash
                         if (!stash) {
+                            val rawX = event.rawX.toInt()
+                            val rawY = event.rawY.toInt()
                             val now = SystemClock.uptimeMillis()
                             if (now - lastMoveResolveAtMs >= 24L) {
                                 lastMoveResolveAtMs = now
                                 val hit = NodeHitResolver.resolveAdaptiveHit(
                                     accessibilityNodes = cachedNodesSnapshot,
                                     ocrNodes = cachedOcrNodesSnapshot,
-                                    x = event.rawX.toInt(),
-                                    y = event.rawY.toInt(),
+                                    x = rawX,
+                                    y = rawY,
                                     screenBounds = ScreenRect(0, 0, curW, curH),
                                     density = context.resources.displayMetrics.density,
                                     selfPackageName = context.packageName,
@@ -399,8 +403,21 @@ object FloatingLensController {
                                     lastSnappedText = hit?.text
                                     if (hit != null && latestConfig.hapticFeedback) LensHaptics.tickSnap(v)
                                 }
+                                val needsExactPointDrill = hit == null ||
+                                    hit.packageName == OcrParagraphClusterer.SOURCE_PACKAGE_OCR ||
+                                    !hit.rect.contains(rawX, rawY)
+                                if (needsExactPointDrill) {
+                                    scheduleDragPointHitTest(
+                                        rawX = rawX,
+                                        rawY = rawY,
+                                        screenW = curW,
+                                        screenH = curH,
+                                        feedbackView = v,
+                                    )
+                                }
                             }
                         } else {
+                            dragPointHitJob?.cancel()
                             dragSnappedNode.value = null
                         }
                     }
@@ -480,10 +497,73 @@ object FloatingLensController {
         runCatching { wm.addView(view, params) }
     }
 
+    private fun isAccessibilityReadingEnabled(): Boolean =
+        latestConfig.capturePreference != CapturePreference.PROJECTION_ONLY &&
+            ScreenLensRuntime.accessibilityBridge != null
+
+    private fun cachePointAccessibilityNode(node: ScreenTextNode) {
+        val current = cachedNodesSnapshot
+        if (current.any { it.rect == node.rect && it.text == node.text }) return
+        cachedNodesSnapshot = if (current.size >= 240) {
+            current.drop(1) + node
+        } else {
+            current + node
+        }
+    }
+
+    /**
+     * 后台按当前准星坐标 (rawX, rawY) 做最上层剪枝钻取：
+     * 解决微信聊天气泡等超深视图树或被全屏扫描预算截断的节点，让悬停时立刻吸附为绿色「原字直读」。
+     */
+    private fun scheduleDragPointHitTest(
+        rawX: Int,
+        rawY: Int,
+        screenW: Int,
+        screenH: Int,
+        feedbackView: View?,
+    ) {
+        if (!isAccessibilityReadingEnabled()) return
+        val ctx = hostContext ?: return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastPointHitAtMs < 55L) return
+        lastPointHitAtMs = now
+
+        val tolPx = dpToPx(ctx, 6)
+        val stickDistPx = dpToPx(ctx, 18).toDouble()
+        dragPointHitJob?.cancel()
+        dragPointHitJob = scope.launch {
+            val hit = withContext(Dispatchers.Default) {
+                ScreenLensRuntime.hitTestAccessibilityNodeAt(
+                    x = rawX,
+                    y = rawY,
+                    selfPackageName = ctx.packageName,
+                    tolerancePx = tolPx,
+                )
+            }
+            if (overlayModeState.value != OverlayMode.DRAGGING || dragInStashZone.value || hit == null) {
+                return@launch
+            }
+            cachePointAccessibilityNode(hit)
+            val curX = dragPointerX.floatValue.toInt().coerceIn(0, screenW)
+            val curY = dragPointerY.floatValue.toInt().coerceIn(0, screenH)
+            if (hit.rect.distanceToPoint(curX, curY) <= stickDistPx) {
+                val prev = dragSnappedNode.value
+                dragSnappedNode.value = hit
+                if (latestConfig.hapticFeedback && feedbackView != null &&
+                    (prev?.text != hit.text || prev?.packageName == OcrParagraphClusterer.SOURCE_PACKAGE_OCR)
+                ) {
+                    LensHaptics.tickSnap(feedbackView)
+                }
+            }
+        }
+    }
+
     private fun enterDragMode(x: Float, y: Float, screenW: Int, screenH: Int) {
         val ctx = hostContext ?: return
         val density = ctx.resources.displayMetrics.density
         dragOcrJob?.cancel()
+        dragPointHitJob?.cancel()
+        lastPointHitAtMs = 0L
         cachedOcrNodesSnapshot = emptyList()
         dragOcrCandidatesState.value = emptyList()
         dragOcrScanningState.value = false
@@ -506,13 +586,21 @@ object FloatingLensController {
             touchable = false,
             hideDockWhileStageOpen = false,
         )
+        scheduleDragPointHitTest(
+            rawX = x.toInt(),
+            rawY = y.toInt(),
+            screenW = screenW,
+            screenH = screenH,
+            feedbackView = dockView,
+        )
 
         // 后台并行执行「视窗内无障碍节点快照 + 轻量 OCR 段落聚类」，彻底零阻塞 UI 主线程！
         val container = (ctx.applicationContext as YorozuyaApplication).container
+        val allowA11y = isAccessibilityReadingEnabled()
         dragOcrScanningState.value = true
         dragOcrJob = scope.launch {
             val a11yDeferred = async(Dispatchers.Default) {
-                ScreenLensRuntime.snapshotAccessibilityNodes(ctx.packageName)
+                if (allowA11y) ScreenLensRuntime.snapshotAccessibilityNodes(ctx.packageName) else emptyList()
             }
             val frameRes = captureFrameCleanly()
 
@@ -521,10 +609,15 @@ object FloatingLensController {
                 dragOcrScanningState.value = false
                 return@launch
             }
-            cachedNodesSnapshot = a11yNodes
-            if (a11yNodes.isNotEmpty() && !dragInStashZone.value) {
+            if (a11yNodes.isNotEmpty()) {
+                val merged = LinkedHashMap<Pair<ScreenRect, String>, ScreenTextNode>(cachedNodesSnapshot.size + a11yNodes.size)
+                for (n in cachedNodesSnapshot) merged[n.rect to n.text] = n
+                for (n in a11yNodes) merged[n.rect to n.text] = n
+                cachedNodesSnapshot = merged.values.toList()
+            }
+            if (cachedNodesSnapshot.isNotEmpty() && !dragInStashZone.value) {
                 val quickHit = NodeHitResolver.resolveAdaptiveHit(
-                    accessibilityNodes = a11yNodes,
+                    accessibilityNodes = cachedNodesSnapshot,
                     ocrNodes = cachedOcrNodesSnapshot,
                     x = dragPointerX.floatValue.toInt(),
                     y = dragPointerY.floatValue.toInt(),
@@ -593,10 +686,30 @@ object FloatingLensController {
     ) {
         val ctx = hostContext ?: return
         val pendingJob = dragOcrJob
+        dragPointHitJob?.cancel()
         val density = ctx.resources.displayMetrics.density
 
         scope.launch {
             var resolvedHit = hit
+            // 松手瞬间补跑一次最上层坐标钻取：即使此前吸附到 OCR 或尚未扫完，也能优先拿到精确原字节点
+            if (isAccessibilityReadingEnabled() &&
+                (resolvedHit == null || resolvedHit.packageName == OcrParagraphClusterer.SOURCE_PACKAGE_OCR)
+            ) {
+                val exactPointNode = withTimeoutOrNull(80L) {
+                    withContext(Dispatchers.Default) {
+                        ScreenLensRuntime.hitTestAccessibilityNodeAt(
+                            x = dropX,
+                            y = dropY,
+                            selfPackageName = ctx.packageName,
+                            tolerancePx = dpToPx(ctx, 8),
+                        )
+                    }
+                }
+                if (exactPointNode != null) {
+                    cachePointAccessibilityNode(exactPointNode)
+                    resolvedHit = exactPointNode
+                }
+            }
             if (resolvedHit == null && pendingJob != null && pendingJob.isActive) {
                 // 若松手极快且后台 OCR 仅差最后几十毫秒，短暂等待最多 380ms 即可拿到精确吸附气泡
                 withTimeoutOrNull(380L) { pendingJob.join() }
@@ -1707,6 +1820,7 @@ object FloatingLensController {
         JapaneseTtsPlayer.stop()
         activeTranslationJob?.cancel()
         dragOcrJob?.cancel()
+        dragPointHitJob?.cancel()
         frozenCropOcrJob?.cancel()
         dragOcrScanningState.value = false
         dragOcrCandidatesState.value = emptyList()
