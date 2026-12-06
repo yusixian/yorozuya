@@ -219,6 +219,7 @@ export const appReleases = pgTable(
     sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
     sha256: text("sha256").notNull(),
     apkAvailable: boolean("apk_available").notNull().default(true),
+    sourceTag: text("source_tag").notNull().default(""),
     forceUpdate: boolean("force_update").notNull().default(false),
     published: boolean("published").notNull().default(true),
     publishedAt: timestamp("published_at").notNull().defaultNow(),
@@ -227,6 +228,23 @@ export const appReleases = pgTable(
   },
   (table) => [index("app_releases_channel_pub_idx").on(table.channel, table.published)],
 );
+
+/**
+ * GitHub Release 自动跟随同步配置（单行 id = "default"）。
+ * 使用只读 GitHub PAT 定时拉取最新 N 个 APK 转存至 R2，并同步所有历史更新说明到官网 /changelog。
+ */
+export const githubSyncSettings = pgTable("github_sync_settings", {
+  id: text("id").primaryKey(),
+  enabled: boolean("enabled").notNull().default(false),
+  repoSlug: text("repo_slug").notNull().default(""),
+  encryptedToken: text("encrypted_token").notNull().default(""),
+  tokenHint: text("token_hint").notNull().default(""),
+  autoSyncIntervalMin: integer("auto_sync_interval_min").notNull().default(10),
+  lastSyncedAt: timestamp("last_synced_at"),
+  lastSyncStatus: text("last_sync_status").notNull().default("idle"),
+  lastSyncMessage: text("last_sync_message").notNull().default(""),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
 
 export interface BugRequestLogItem {
   operation: string;

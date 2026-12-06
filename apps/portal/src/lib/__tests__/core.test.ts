@@ -10,6 +10,7 @@ import {
   sanitizeDiagnosticText,
 } from "../crypto";
 import { parseHttpRange } from "../format";
+import { cleanVersionName, deriveVersionCodeFromTag } from "../github-sync";
 
 process.env.CONFIG_ENCRYPTION_KEY =
   "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -50,4 +51,12 @@ test("HTTP Range parser handles valid, suffix, and invalid ranges", () => {
   assert.deepEqual(parseHttpRange("bytes=-200", 1000), { start: 800, end: 999 });
   assert.equal(parseHttpRange("bytes=1000-1200", 1000), "invalid");
   assert.equal(parseHttpRange(null, 1000), null);
+});
+
+test("GitHub tag versionCode derivation is monotonic", () => {
+  assert.equal(cleanVersionName("v0.1.38"), "0.1.38");
+  assert.equal(deriveVersionCodeFromTag("v0.1.38"), 10038);
+  assert.ok(deriveVersionCodeFromTag("v0.1.39") > deriveVersionCodeFromTag("v0.1.38"));
+  assert.ok(deriveVersionCodeFromTag("v0.2.0") > deriveVersionCodeFromTag("v0.1.99"));
+  assert.ok(deriveVersionCodeFromTag("v1.0.0") > deriveVersionCodeFromTag("v0.9.99"));
 });

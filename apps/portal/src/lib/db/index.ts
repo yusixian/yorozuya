@@ -186,6 +186,7 @@ CREATE TABLE IF NOT EXISTS "app_releases" (
   "size_bytes" bigint NOT NULL,
   "sha256" text NOT NULL,
   "apk_available" boolean NOT NULL DEFAULT true,
+  "source_tag" text NOT NULL DEFAULT '',
   "force_update" boolean NOT NULL DEFAULT false,
   "published" boolean NOT NULL DEFAULT true,
   "published_at" timestamp NOT NULL DEFAULT now(),
@@ -193,7 +194,21 @@ CREATE TABLE IF NOT EXISTS "app_releases" (
   "updated_at" timestamp NOT NULL DEFAULT now()
 );
 ALTER TABLE "app_releases" ADD COLUMN IF NOT EXISTS "apk_available" boolean NOT NULL DEFAULT true;
+ALTER TABLE "app_releases" ADD COLUMN IF NOT EXISTS "source_tag" text NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS "app_releases_channel_pub_idx" ON "app_releases" ("channel", "published");
+
+CREATE TABLE IF NOT EXISTS "github_sync_settings" (
+  "id" text PRIMARY KEY NOT NULL,
+  "enabled" boolean NOT NULL DEFAULT false,
+  "repo_slug" text NOT NULL DEFAULT '',
+  "encrypted_token" text NOT NULL DEFAULT '',
+  "token_hint" text NOT NULL DEFAULT '',
+  "auto_sync_interval_min" integer NOT NULL DEFAULT 10,
+  "last_synced_at" timestamp,
+  "last_sync_status" text NOT NULL DEFAULT 'idle',
+  "last_sync_message" text NOT NULL DEFAULT '',
+  "updated_at" timestamp NOT NULL DEFAULT now()
+);
 
 CREATE TABLE IF NOT EXISTS "bug_reports" (
   "id" text PRIMARY KEY NOT NULL,
