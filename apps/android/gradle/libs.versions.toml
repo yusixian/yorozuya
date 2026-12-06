@@ -20,6 +20,7 @@ commonsCompress = "1.27.1"
 mlkitTextJapanese = "16.0.1"
 mlkitTranslate = "17.0.3"
 onnxruntimeAndroid = "1.32.0"
+composeLintChecks = "1.4.2"
 junit = "4.13.2"
 
 [libraries]
@@ -53,6 +54,7 @@ commons-compress = { group = "org.apache.commons", name = "commons-compress", ve
 mlkit-text-recognition-japanese = { group = "com.google.mlkit", name = "text-recognition-japanese", version.ref = "mlkitTextJapanese" }
 mlkit-translate = { group = "com.google.mlkit", name = "translate", version.ref = "mlkitTranslate" }
 onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntimeAndroid" }
+compose-lint-checks = { group = "com.slack.lint.compose", name = "compose-lint-checks", version.ref = "composeLintChecks" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }

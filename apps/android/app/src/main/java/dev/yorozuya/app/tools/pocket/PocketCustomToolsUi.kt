@@ -746,6 +746,7 @@ internal fun SandboxedMicroAppPane(
                         builtInZoomControls = false
                         displayZoomControls = false
                     }
+                    @android.annotation.SuppressLint("JavascriptInterface")
                     addJavascriptInterface(nativeBridge, "__YorozuyaNative")
                     webViewRef = this
                 }

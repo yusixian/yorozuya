@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- 高危安全、生命周期、并发与 Compose 正确性保持 error 强制拦截 -->
+    <issue id="NewApi" severity="error" />
+    <issue id="MissingPermission" severity="error" />
+    <issue id="ProtectedPermissions" severity="error" />
+    <issue id="UnrememberedMutableState" severity="error" />
+    <issue id="ComposeUnstableCollections" severity="warning" />
+
+    <!-- 纯风格/历史无关告警降级为 warning，避免高噪声导致团队关掉 Lint -->
+    <issue id="ComposeModifierMissing" severity="warning" />
+    <issue id="ComposeNamingUppercase" severity="warning" />
+    <issue id="ComposeNamingLowercase" severity="warning" />
+    <issue id="ComposeParameterOrder" severity="warning" />
+    <issue id="ComposeContentEmitterReturningValues" severity="warning" />
+    <issue id="ComposeMultipleContentEmitters" severity="warning" />
+    <issue id="ComposeViewModelInjection" severity="warning" />
+    <issue id="ComposeViewModelForwarding" severity="warning" />
+    <issue id="ComposePreviewPublic" severity="warning" />
+    <issue id="ComposeModifierReused" severity="warning" />
+    <issue id="ComposeModifierWithoutDefault" severity="warning" />
+    <issue id="ComposeModifierClickableOrder" severity="warning" />
+    <issue id="GradleDependency" severity="informational" />
+    <issue id="OldTargetApi" severity="warning" />
+    <issue id="MissingTranslation" severity="warning" />
+    <issue id="ExtraTranslation" severity="warning" />
+</lint>

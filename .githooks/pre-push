@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+python3 "$REPO_ROOT/scripts/check_repo_guardrails.py"
+
+# 仅当本次推送涉及 apps/android 代码变更时执行快速单测，避免纯文档推送等待
+if git diff --name-only origin/main...HEAD 2>/dev/null | grep -q '^apps/android/'; then
+  echo "🔍 检测到 apps/android 变更，推送前执行 JVM 单元测试..."
+  if [[ -z "${JAVA_HOME:-}" && -d "/opt/homebrew/Cellar/openjdk@17" ]]; then
+    LATEST_JDK17="$(ls -d /opt/homebrew/Cellar/openjdk@17/*/libexec/openjdk.jdk/Contents/Home 2>/dev/null | tail -n 1 || true)"
+    if [[ -n "$LATEST_JDK17" ]]; then
+      export JAVA_HOME="$LATEST_JDK17"
+      export PATH="$JAVA_HOME/bin:$PATH"
+    fi
+  fi
+  (cd "$REPO_ROOT/apps/android" && ./gradlew :app:testDebugUnitTest --quiet)
+fi

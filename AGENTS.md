@@ -29,10 +29,8 @@
 node "${ANJIAN_CLI_PATH:-<path-to-anjian>/anjian.cjs}" --help
 ```
 
-## Android 发版与增量补丁规范
+## Android 发版与工程门禁规范
 
-- 每次发布新的 Android 正式签名 Release（`vX.Y.Z`）时，除上传 `yorozuya-vX.Y.Z-arm64-v8a-release.apk` 与 `yorozuya-vX.Y.Z-x86_64-release.apk` 外，**必须**使用 `scripts/generate_apk_delta.py` 基于上一正式版生成对应 ABI 的 `.ydp` 增量补丁（加 `--verify` 逐字节校验）并一并上传至 GitHub Release：
-
-```bash
-python3 scripts/generate_apk_delta.py <prev_apk> <new_apk> --from-version vX.Y.prev --to-version vX.Y.Z --abi arm64-v8a --verify
-```
+- **本地提交门禁**：首次克隆后运行 `bash scripts/setup_hooks.sh` 启用 `.githooks/`（提交前自动运行 `python3 scripts/check_repo_guardrails.py` 拦截 SSOT 违规、原生 M3 控件回流与密钥泄漏；推送前自动跑 Android 单测）。
+- **静态检查**：提交前可运行 `cd apps/android && ./gradlew :app:testDebugUnitTest :app:lintDebug`（含 Android Lint 与 Compose Rules，`abortOnError = true`）。
+- **正式发版**：统一使用一键脚本 `./scripts/release_android.sh --title "vX.Y.Z 标题" --notes "..."`，脚本会自动执行红线检查、单测、Lint、正式签名打包，并调用 `scripts/generate_apk_delta.py --verify` 基于上一正式版生成 `.ydp` 增量补丁一并上传至 GitHub Release；`.github/workflows/release-guard.yml` 会在发布后自动校验附件完整性。

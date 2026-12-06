@@ -191,6 +191,14 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
+
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = false
+        lintConfig = file("lint.xml")
+        textReport = true
+        htmlReport = true
+    }
 }
 
 kotlin {
@@ -234,6 +242,7 @@ dependencies {
     implementation(libs.mlkit.translate)
     implementation(libs.onnxruntime.android)
     implementation(files("libs/sherpa-onnx-static-link-onnxruntime-2.0.3.aar"))
+    lintChecks(libs.compose.lint.checks)
 
     debugImplementation(libs.androidx.ui.tooling)
 

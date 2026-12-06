@@ -1,0 +1,40 @@
+name: Release Asset Guard
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-release-assets:
+    name: Verify Signed APKs & YDP1 Delta Patches
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check required APKs and .ydp delta patches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          ASSETS="$(gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" --json assets -q '.assets[].name')"
+          echo "Release $RELEASE_TAG assets:"
+          echo "$ASSETS"
+
+          MISSING=0
+          for pattern in \
+            "yorozuya-${RELEASE_TAG}-arm64-v8a-release\.apk$" \
+            "yorozuya-${RELEASE_TAG}-x86_64-release\.apk$" \
+            "yorozuya-${RELEASE_TAG}-from-.*-arm64-v8a\.ydp$" \
+            "yorozuya-${RELEASE_TAG}-from-.*-x86_64\.ydp$"; do
+            if ! echo "$ASSETS" | grep -Eq "$pattern"; then
+              echo "::error::Missing required release asset matching: $pattern"
+              MISSING=1
+            fi
+          done
+
+          if [[ "$MISSING" -ne 0 ]]; then
+            echo "❌ Release $RELEASE_TAG 缺少必要的 APK 或 .ydp 增量补丁，请使用 scripts/release_android.sh 规范发版！"
+            exit 1
+          fi
+          echo "✅ Release $RELEASE_TAG 全部 APK 与 .ydp 增量补丁齐备。"
