@@ -183,6 +183,8 @@ fun YorozuyaApp(
     onConsumeSharedAudio: () -> Unit = {},
     openScreenLensRequest: Boolean = false,
     onConsumeOpenScreenLens: () -> Unit = {},
+    openAudioToolRequest: Boolean = false,
+    onConsumeOpenAudioTool: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val prefs by container.userPreferences.preferencesFlow.collectAsState(initial = UserPreferences())
@@ -244,6 +246,14 @@ fun YorozuyaApp(
         if (openScreenLensRequest) {
             showScreenLensHub = true
             onConsumeOpenScreenLens()
+        }
+    }
+
+    LaunchedEffect(openAudioToolRequest) {
+        if (openAudioToolRequest) {
+            showScreenLensHub = false
+            navigateToSection(ActiveSection.AUDIO, false)
+            onConsumeOpenAudioTool()
         }
     }
 

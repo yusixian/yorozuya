@@ -661,7 +661,7 @@ object FloatingLensController {
                 null
             }
             showResultCardAndTranslate(
-                sourcePrefix = "文本直读",
+                sourcePrefix = "屏幕识别",
                 sourceText = hit.text,
                 placement = placement,
                 croppedBitmap = cropped,

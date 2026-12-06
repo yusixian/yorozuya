@@ -410,7 +410,7 @@ class AnalysisOrchestrator(
         val provider = providerOverride
             ?: repository.getProviders().firstOrNull { it.id == analysis.providerProfileId }
             ?: repository.getDefaultProvider()
-            ?: return@withContext Result.failure(IllegalStateException("请先配置 BYOK 提供商"))
+            ?: return@withContext Result.failure(IllegalStateException("请先在设置里配置 AI 接口"))
         val apiKey = repository.getProviderApiKey(provider)
             ?: return@withContext Result.failure(IllegalStateException("缺少 API Key"))
 

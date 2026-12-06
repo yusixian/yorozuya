@@ -228,7 +228,7 @@ fun RecordDetailPane(
                             if (audioChunks.isNotEmpty()) {
                                 val totalMs = audioChunks.sumOf { it.durationMs ?: 0L }
                                 add(if (totalMs > 0L) "录音 ${TimeUtil.formatDurationMs(totalMs)}" else "录音")
-                                add("${audioChunks.size} 切片")
+                                add("${audioChunks.size} 段录音")
                             } else if (images.isNotEmpty()) {
                                 add("图文 ${images.size} 张")
                             }

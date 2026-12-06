@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.yorozuya.app.tools.audio.AudioRecordingService
 import dev.yorozuya.app.tools.lens.ScreenLensTileService
 import dev.yorozuya.app.ui.YorozuyaApp
 
@@ -17,6 +18,7 @@ class MainActivity : ComponentActivity() {
     private var sharedImageUris by mutableStateOf<List<Uri>>(emptyList())
     private var sharedAudioUri by mutableStateOf<Uri?>(null)
     private var openScreenLensRequested by mutableStateOf(false)
+    private var openAudioToolRequested by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,6 +35,8 @@ class MainActivity : ComponentActivity() {
                 onConsumeSharedAudio = { sharedAudioUri = null },
                 openScreenLensRequest = openScreenLensRequested,
                 onConsumeOpenScreenLens = { openScreenLensRequested = false },
+                openAudioToolRequest = openAudioToolRequested,
+                onConsumeOpenAudioTool = { openAudioToolRequested = false },
             )
         }
     }
@@ -48,6 +52,10 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(ScreenLensTileService.EXTRA_OPEN_SCREEN_LENS, false)) {
             openScreenLensRequested = true
             intent.removeExtra(ScreenLensTileService.EXTRA_OPEN_SCREEN_LENS)
+        }
+        if (intent.getBooleanExtra(AudioRecordingService.EXTRA_OPEN_AUDIO_TOOL, false)) {
+            openAudioToolRequested = true
+            intent.removeExtra(AudioRecordingService.EXTRA_OPEN_AUDIO_TOOL)
         }
         val type = intent.type.orEmpty()
         when (intent.action) {

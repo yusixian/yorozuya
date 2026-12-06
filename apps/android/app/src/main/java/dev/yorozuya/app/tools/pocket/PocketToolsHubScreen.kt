@@ -294,7 +294,7 @@ fun PocketToolsHubScreen(
                                             scope.launch { configStore.setToolAllowNetwork(customTool.id, allow) }
                                         },
                                         onExportJson = { t ->
-                                            copyPocketText(context, configStore.exportCustomToolJson(t), "已复制微应用 JSON")
+                                            copyPocketText(context, configStore.exportCustomToolJson(t), "已复制工具配置")
                                         },
                                         onRequestIterate = { t, hint -> iteratingPair = t to hint },
                                         onDeleteTool = { id ->

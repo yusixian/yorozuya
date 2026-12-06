@@ -562,7 +562,7 @@ object BuiltinCustomToolTemplates {
         CustomPocketTool(
             id = PocketToolIds.BUILTIN_APP_RENT_CALC,
             title = "租房初期费用估算",
-            subtitle = "离线交互微应用：算清礼金、敷金、中介费、保证会社与首月总价",
+            subtitle = "离线互动工具：算清礼金、敷金、中介费、保证会社与首月总价",
             kind = CustomToolKind.HTML_MICRO_APP,
             iconKey = "home",
             builtinTemplate = true,
@@ -684,7 +684,7 @@ object BuiltinCustomToolTemplates {
 enum class AiCreatorTrackChoice(val label: String) {
     AUTO("自动判断"),
     DECLARATIVE_FORM("原生表单"),
-    HTML_MICRO_APP("交互微应用"),
+    HTML_MICRO_APP("互动小工具"),
 }
 
 object PocketToolAiGenerator {
@@ -807,7 +807,7 @@ object PocketToolAiGenerator {
                 CustomPocketTool(
                     id = toolId,
                     title = "AI 交互小工具",
-                    subtitle = "本地沙箱运行的自定义微应用",
+                    subtitle = "离线运行的自定义小工具",
                     kind = CustomToolKind.HTML_MICRO_APP,
                     iconKey = "sparkles",
                     htmlContent = htmlCandidate,

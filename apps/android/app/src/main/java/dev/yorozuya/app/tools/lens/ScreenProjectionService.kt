@@ -349,7 +349,7 @@ class ScreenProjectionService : Service(), ProjectionCaptureBridge {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle("万事屋 · 屏幕共享模式运行中")
-            .setContentText("支持游戏/漫画零限频译屏，点此可随时停止")
+            .setContentText("屏幕共享运行中，点击停止")
             .setOngoing(true)
             .addAction(0, "停止共享", stopPending)
             .build()

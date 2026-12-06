@@ -65,6 +65,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -72,6 +73,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -174,6 +178,26 @@ fun AudioToolScreen(
         mutableStateOf(providers.firstOrNull { it.isDefault }?.id ?: providers.firstOrNull()?.id)
     }
     var permissionNotice by remember { mutableStateOf<String?>(null) }
+    var showKeepAliveDialog by remember { mutableStateOf(false) }
+    var pendingStartAfterKeepAlive by remember { mutableStateOf(false) }
+    var promptedKeepAliveThisSession by remember { mutableStateOf(false) }
+
+    val keepAliveDismissed by RecordingKeepAliveHelper.promptDismissed.collectAsState()
+    val islandEnabled by RecordingKeepAliveHelper.floatingIslandEnabled.collectAsState()
+    val autoStartDone by RecordingKeepAliveHelper.autoStartConfirmed.collectAsState()
+    var keepAliveStatus by remember(islandEnabled, autoStartDone) {
+        mutableStateOf(RecordingKeepAliveHelper.inspectStatus(context))
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                keepAliveStatus = RecordingKeepAliveHelper.inspectStatus(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val activePresetTitle = remember(selectedPresetId, audioPresets) {
         audioPresets.firstOrNull { it.id == selectedPresetId }?.title ?: "通用长录音解读"
@@ -191,7 +215,7 @@ fun AudioToolScreen(
         }
     }
 
-    fun requestStartRecording() {
+    fun launchRecordingNow() {
         val needed = buildList {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 add(Manifest.permission.RECORD_AUDIO)
@@ -208,6 +232,40 @@ fun AudioToolScreen(
         } else {
             permissionLauncher.launch(needed.toTypedArray())
         }
+    }
+
+    fun requestStartRecording() {
+        val latest = RecordingKeepAliveHelper.inspectStatus(context)
+        keepAliveStatus = latest
+        // 首次录音若未放行电池优化且用户未点「不再提醒」，温和提示一次防中断设置（可一键跳过或不再提醒）
+        if (!keepAliveDismissed && !latest.batteryIgnored && !promptedKeepAliveThisSession) {
+            promptedKeepAliveThisSession = true
+            pendingStartAfterKeepAlive = true
+            showKeepAliveDialog = true
+            return
+        }
+        launchRecordingNow()
+    }
+
+    if (showKeepAliveDialog) {
+        RecordingKeepAliveDialog(
+            onDismiss = {
+                val shouldStart = pendingStartAfterKeepAlive
+                pendingStartAfterKeepAlive = false
+                showKeepAliveDialog = false
+                keepAliveStatus = RecordingKeepAliveHelper.inspectStatus(context)
+                if (shouldStart) launchRecordingNow()
+            },
+            primaryButtonText = if (pendingStartAfterKeepAlive) "继续开始录音" else "完成",
+            onPrimaryAction = {
+                val shouldStart = pendingStartAfterKeepAlive
+                pendingStartAfterKeepAlive = false
+                showKeepAliveDialog = false
+                keepAliveStatus = RecordingKeepAliveHelper.inspectStatus(context)
+                if (shouldStart) launchRecordingNow()
+            },
+            showDismissForever = !keepAliveDismissed || pendingStartAfterKeepAlive,
+        )
     }
 
     val isActive = recState.phase == RecordingPhase.RECORDING || recState.phase == RecordingPhase.PAUSED
@@ -344,6 +402,36 @@ fun AudioToolScreen(
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
+                if (!keepAliveDismissed && !keepAliveStatus.allReady) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = extColors.warning.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, extColors.warning.copy(alpha = 0.34f)),
+                        modifier = Modifier.yorozuyaClickable(pressedScale = 0.96f) {
+                            pendingStartAfterKeepAlive = false
+                            showKeepAliveDialog = true
+                        },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(extColors.warning),
+                            )
+                            Text(
+                                text = "保活 ${keepAliveStatus.readyCount}/${keepAliveStatus.totalCount}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                color = extColors.warning,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(6.dp))
+                }
                 val pillBg by animateColorAsState(
                     targetValue = when (recState.phase) {
                         RecordingPhase.RECORDING -> extColors.recording.copy(alpha = 0.14f)
@@ -505,12 +593,12 @@ fun AudioToolScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "分段存档 (16kHz)",
+                                    text = "自动分段保存",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
-                                    text = "已存 ${recState.savedChunkCount} 段",
+                                    text = "已保存 ${recState.savedChunkCount} 段",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = extColors.success,
                                 )
@@ -529,7 +617,7 @@ fun AudioToolScreen(
                                             .padding(horizontal = 9.dp, vertical = 7.dp),
                                     ) {
                                         Text(
-                                            text = "Chunk %02d".format(recState.savedChunkCount),
+                                            text = "第 ${recState.savedChunkCount} 段",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                         )
                                         Text(
@@ -548,7 +636,7 @@ fun AudioToolScreen(
                                         .padding(horizontal = 9.dp, vertical = 7.dp),
                                 ) {
                                     Text(
-                                        text = "Chunk %02d".format(recState.savedChunkCount + 1),
+                                        text = "第 ${recState.savedChunkCount + 1} 段",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                     )
                                     Text(
