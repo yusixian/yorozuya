@@ -1,0 +1,951 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="anjian-icons" content="1" />
+<title>工具箱侧栏 · 拖拽调宽 &amp; 磁吸收起交互原型</title>
+<script type="application/json" data-anjian-tweaks>
+{
+  "version": 1,
+  "controls": {
+    "theme": {
+      "type": "enum",
+      "label": "界面主题",
+      "default": "dark",
+      "options": [
+        { "value": "dark", "label": "深夜咖啡馆（深色）" },
+        { "value": "light", "label": "生成色和纸（浅色）" }
+      ],
+      "section": "外观"
+    },
+    "collapseStyle": {
+      "type": "enum",
+      "label": "向左收起形态",
+      "default": "full",
+      "options": [
+        { "value": "full", "label": "方案 A · 完全收起（全宽沉浸）" },
+        { "value": "rail", "label": "方案 B · 56dp 图标 Rail" }
+      ],
+      "section": "侧栏交互"
+    }
+  }
+}
+</script>
+<style>
+  :root {
+    --canvas: #141210;
+    --detail: #161411;
+    --surface: #1C1916;
+    --recessed: #12100E;
+    --text: #F4EFE6;
+    --muted: #9C9387;
+    --dim: #70685E;
+    --hairline: rgba(244, 239, 230, 0.08);
+    --hairline-soft: rgba(244, 239, 230, 0.05);
+    --brand: #D9A773;
+    --brand-text: #E2B47E;
+    --brand-soft: rgba(217, 167, 115, 0.11);
+    --brand-border: rgba(217, 167, 115, 0.34);
+    --primary-bg: #EFE9DE;
+    --primary-fg: #161412;
+    --success: #88B397;
+    --error: #E07A5F;
+    --handle-idle: rgba(244, 239, 230, 0.18);
+  }
+
+  html[data-tweak-theme="light"] {
+    --canvas: #F6F2EA;
+    --detail: #FAF7F2;
+    --surface: #FFFFFF;
+    --recessed: #EFE9DE;
+    --text: #1F1C19;
+    --muted: #6B6257;
+    --dim: #8A7F72;
+    --hairline: #EAE2D5;
+    --hairline-soft: #F1EADF;
+    --brand: #B87A4B;
+    --brand-text: #9C5E30;
+    --brand-soft: #FFF6EB;
+    --brand-border: rgba(184, 122, 75, 0.38);
+    --primary-bg: #1F1C19;
+    --primary-fg: #FAF7F2;
+    --success: #4A7D5E;
+    --error: #C95B48;
+    --handle-idle: rgba(31, 28, 25, 0.18);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: var(--canvas); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", "Noto Sans CJK SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+  button { font-family: inherit; color: inherit; cursor: pointer; border: none; background: transparent; padding: 0; }
+  .mono { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .shell { height: 100%; display: flex; flex-direction: column; position: relative; }
+
+  /* Status bar */
+  .sysbar {
+    height: 32px; padding: 0 18px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 600; color: var(--muted);
+    flex-shrink: 0;
+  }
+
+  /* Split Main */
+  .main {
+    flex: 1; display: flex; min-height: 0; position: relative;
+    border-top: 1px solid var(--hairline);
+    overflow: hidden;
+  }
+
+  /* Left Sidebar */
+  .sidebar {
+    width: 244px; flex-shrink: 0;
+    background: var(--canvas);
+    position: relative;
+    overflow: hidden;
+    display: flex; flex-direction: column;
+    transition: width 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+  }
+  .sidebar.dragging { transition: none; }
+
+  /* Full sidebar inner keeps crisp layout during narrow drags */
+  .sb-full {
+    width: 100%; min-width: 184px; height: 100%;
+    padding: 14px 12px 12px;
+    display: flex; flex-direction: column; gap: 10px;
+    overflow-y: auto; scrollbar-width: none;
+    transition: opacity 150ms ease;
+  }
+  .sb-full::-webkit-scrollbar { display: none; }
+  .sidebar.is-rail .sb-full { display: none; }
+
+  .sb-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 4px;
+  }
+  .sb-title { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
+  .sb-actions { display: flex; align-items: center; gap: 6px; }
+  .icon-btn {
+    width: 30px; height: 30px; border-radius: 9px;
+    background: var(--surface); border: 1px solid var(--hairline);
+    color: var(--muted);
+    display: flex; align-items: center; justify-content: center;
+    transition: border-color 140ms, color 140ms, background 140ms;
+    flex-shrink: 0;
+  }
+  .icon-btn:hover { border-color: var(--brand-border); color: var(--brand-text); background: var(--brand-soft); }
+
+  /* Screen Lens top card */
+  .lens-card {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px; border-radius: 12px;
+    background: var(--surface); border: 1px solid var(--brand-border);
+    text-align: left;
+  }
+  .lens-ic {
+    width: 32px; height: 32px; border-radius: 9px;
+    background: var(--brand-soft); color: var(--brand-text);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .lens-t { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lens-s { font-size: 10.5px; color: var(--muted); margin-top: 1px; white-space: nowrap; }
+
+  .ai-cta {
+    height: 36px; border-radius: 999px;
+    background: var(--primary-bg); color: var(--primary-fg);
+    font-size: 12.5px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    white-space: nowrap; flex-shrink: 0;
+  }
+
+  .sb-sec {
+    font-size: 10.5px; font-weight: 600; color: var(--dim);
+    padding: 4px 6px 0; letter-spacing: 0.02em; white-space: nowrap;
+  }
+  .tool-list { display: flex; flex-direction: column; gap: 2px; }
+  .tool-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 7px 8px; border-radius: 11px;
+    text-align: left; color: var(--text);
+    border: 1px solid transparent;
+    transition: background 120ms, border-color 120ms;
+    min-width: 0;
+  }
+  .tool-item:hover { background: var(--surface); }
+  .tool-item.on {
+    background: var(--brand-soft);
+    border-color: var(--brand-border);
+  }
+  .ti-ic {
+    width: 28px; height: 28px; border-radius: 8px;
+    color: var(--muted);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .tool-item.on .ti-ic { background: rgba(217, 167, 115, 0.16); color: var(--brand-text); }
+  .ti-body { min-width: 0; flex: 1; }
+  .ti-t { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tool-item.on .ti-t { font-weight: 700; }
+  .ti-s { font-size: 10.5px; color: var(--dim); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Rail View (56px mode) */
+  .sb-rail {
+    display: none; width: 56px; height: 100%;
+    padding: 12px 0;
+    flex-direction: column; align-items: center; gap: 6px;
+  }
+  .sidebar.is-rail .sb-rail { display: flex; }
+  .rail-sep { width: 24px; height: 1px; background: var(--hairline); margin: 4px 0; }
+  .rail-btn {
+    width: 36px; height: 36px; border-radius: 10px;
+    color: var(--muted);
+    display: flex; align-items: center; justify-content: center;
+    position: relative;
+    transition: background 120ms, color 120ms;
+  }
+  .rail-btn:hover { background: var(--surface); color: var(--text); }
+  .rail-btn.on {
+    background: var(--brand-soft); color: var(--brand-text);
+    border: 1px solid var(--brand-border);
+  }
+  .rail-btn.on::before {
+    content: ""; position: absolute; left: -10px; top: 8px; bottom: 8px;
+    width: 2.5px; border-radius: 2px; background: var(--brand);
+  }
+
+  /* Draggable Divider Seam */
+  .divider-wrap {
+    width: 1px; flex-shrink: 0;
+    background: var(--hairline);
+    position: relative; z-index: 20;
+    transition: background 140ms;
+  }
+  .divider-wrap.hidden { width: 0; background: transparent; pointer-events: none; }
+  .divider-hit {
+    position: absolute; top: 0; bottom: 0; left: -11px; width: 23px;
+    cursor: col-resize; touch-action: none;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .divider-pill {
+    width: 3px; height: 34px; border-radius: 99px;
+    background: var(--handle-idle);
+    transition: background 140ms, height 140ms, width 140ms, box-shadow 140ms;
+  }
+  .divider-hit:hover .divider-pill,
+  .divider-wrap.active .divider-pill {
+    width: 4px; height: 48px;
+    background: var(--brand);
+    box-shadow: 0 0 12px rgba(217, 167, 115, 0.45);
+  }
+  .divider-wrap.active { background: var(--brand-border); }
+
+  /* Floating drag readout badge */
+  .drag-badge {
+    position: absolute; left: 16px; top: 50%; transform: translateY(-50%);
+    padding: 5px 10px; border-radius: 999px;
+    background: var(--surface); border: 1px solid var(--brand-border);
+    color: var(--brand-text);
+    font-size: 11px; font-weight: 700; white-space: nowrap;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    opacity: 0; pointer-events: none;
+    transition: opacity 120ms ease;
+  }
+  .divider-wrap.active .drag-badge { opacity: 1; }
+  .divider-wrap.snap-warn .drag-badge {
+    background: var(--brand); color: #161412; border-color: var(--brand);
+  }
+
+  /* Left-edge swipe-out handle when fully collapsed */
+  .edge-pull {
+    position: absolute; left: 0; top: 56px; bottom: 0; width: 18px;
+    z-index: 25; cursor: ew-resize; touch-action: none;
+    display: none; align-items: center; justify-content: flex-start; padding-left: 3px;
+  }
+  .edge-pull.show { display: flex; }
+  .edge-cue {
+    width: 3.5px; height: 44px; border-radius: 99px;
+    background: var(--brand); opacity: 0.48;
+    transition: opacity 140ms, height 140ms, width 140ms;
+  }
+  .edge-pull:hover .edge-cue { opacity: 0.95; height: 56px; width: 4.5px; }
+
+  /* Right Workspace */
+  .workspace {
+    flex: 1; min-width: 0;
+    background: var(--detail);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+  .ws-top {
+    height: 52px; padding: 0 18px;
+    border-bottom: 1px solid var(--hairline-soft);
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; flex-shrink: 0;
+  }
+  .ws-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .expand-btn {
+    display: none; align-items: center; gap: 6px;
+    height: 30px; padding: 0 10px; border-radius: 9px;
+    background: var(--brand-soft); border: 1px solid var(--brand-border);
+    color: var(--brand-text); font-size: 11.5px; font-weight: 700;
+    white-space: nowrap; flex-shrink: 0;
+  }
+  .expand-btn.show { display: inline-flex; }
+  .ws-tool-ic {
+    width: 28px; height: 28px; border-radius: 8px;
+    background: var(--brand-soft); color: var(--brand-text);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .ws-title { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pin-btn {
+    height: 28px; padding: 0 10px; border-radius: 999px;
+    border: 1px solid var(--brand-border); background: var(--brand-soft);
+    color: var(--brand-text); font-size: 11px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; flex-shrink: 0;
+  }
+
+  .ws-body {
+    flex: 1; padding: 14px 20px 18px;
+    display: flex; flex-direction: column; gap: 14px;
+    overflow-y: auto; scrollbar-width: none;
+  }
+  .ws-body::-webkit-scrollbar { display: none; }
+
+  .sync-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .sync-l { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--muted); min-width: 0; }
+  .sync-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); flex-shrink: 0; }
+  .sync-txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sync-r { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .mini-btn {
+    width: 28px; height: 28px; border-radius: 8px;
+    background: var(--surface); border: 1px solid var(--hairline);
+    color: var(--muted); display: flex; align-items: center; justify-content: center;
+  }
+
+  /* Segment control */
+  .seg {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+    padding: 3px; border-radius: 12px;
+    background: var(--recessed); border: 1px solid var(--hairline-soft);
+  }
+  .seg-b {
+    height: 32px; border-radius: 9px; font-size: 12.5px; font-weight: 600; color: var(--muted);
+  }
+  .seg-b.on { background: var(--primary-bg); color: var(--primary-fg); font-weight: 700; }
+
+  /* Currency pair underline tabs (fixed: clear height & no clipping) */
+  .pair-tabs {
+    display: flex; align-items: center; gap: 20px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .pair-tab {
+    padding: 6px 2px 9px; font-size: 12px; font-weight: 600; color: var(--dim);
+    position: relative; white-space: nowrap;
+  }
+  .pair-tab.on { color: var(--brand-text); font-weight: 700; }
+  .pair-tab.on::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: -1px;
+    height: 2px; border-radius: 2px; background: var(--brand);
+  }
+
+  /* Hero quote */
+  .hero-row {
+    display: flex; align-items: flex-end; justify-content: space-between; gap: 12px;
+  }
+  .hero-lbl { font-size: 11.5px; color: var(--muted); }
+  .hero-val { font-size: 32px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; margin-top: 3px; }
+  .hero-unit { font-size: 13px; font-weight: 600; color: var(--muted); margin-left: 5px; }
+  .hero-right { text-align: right; flex-shrink: 0; }
+  .hero-delta { font-size: 14px; font-weight: 700; color: var(--success); }
+  .hero-delta.up { color: var(--error); }
+  .hero-note { font-size: 11px; color: var(--muted); margin-top: 3px; }
+
+  /* Single-layer chart surface */
+  .chart-card {
+    background: var(--surface); border: 1px solid var(--hairline);
+    border-radius: 14px; padding: 16px 14px 12px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .chart-svg { width: 100%; height: 242px; display: block; }
+  .chart-axis {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 10.5px; color: var(--dim);
+  }
+  .period-row {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+    padding-top: 4px; border-top: 1px solid var(--hairline-soft);
+  }
+  .p-btn {
+    height: 30px; border-radius: 9px; font-size: 12px; font-weight: 600; color: var(--muted);
+  }
+  .p-btn.on { background: var(--primary-bg); color: var(--primary-fg); font-weight: 700; }
+
+  /* 3-col stats (flat hairline separation, no extra box) */
+  .stats-row {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    padding: 12px 4px;
+    border-top: 1px solid var(--hairline);
+    border-bottom: 1px solid var(--hairline);
+    text-align: center;
+  }
+  .st-l { font-size: 11px; color: var(--muted); }
+  .st-v { font-size: 15px; font-weight: 700; margin-top: 4px; }
+  .st-v.hi { color: var(--error); }
+  .st-v.lo { color: var(--success); }
+
+  /* Percentile strip */
+  .pct-block { display: flex; flex-direction: column; gap: 7px; }
+  .pct-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--muted); }
+  .pct-bar {
+    height: 5px; border-radius: 99px; position: relative;
+    background: linear-gradient(90deg, var(--success), var(--brand), var(--error));
+    opacity: 0.78;
+  }
+  .pct-dot {
+    position: absolute; top: 50%; transform: translate(-50%, -50%);
+    width: 11px; height: 11px; border-radius: 50%;
+    background: var(--primary-bg); border: 2px solid var(--detail);
+    box-shadow: 0 1px 5px rgba(0,0,0,0.45);
+  }
+
+  /* Fixed single-line footer (zero awkward wrap) */
+  .ws-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    font-size: 10.5px; color: var(--dim);
+  }
+  .wf-src { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wf-cnt { flex-shrink: 0; white-space: nowrap; }
+
+  /* Subtle interactive hint bar at bottom of workspace */
+  .proto-hint {
+    margin-top: auto;
+    padding: 8px 12px; border-radius: 10px;
+    background: var(--brand-soft); border: 1px dashed var(--brand-border);
+    font-size: 11px; color: var(--brand-text);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .ph-reset {
+    font-size: 10.5px; font-weight: 700; color: var(--brand-text);
+    text-decoration: underline; text-underline-offset: 2px; flex-shrink: 0;
+  }
+
+  /* Bottom App Nav */
+  .botbar {
+    height: 54px; background: var(--canvas);
+    border-top: 1px solid var(--hairline);
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    padding: 4px 10px; flex-shrink: 0;
+  }
+  .bt {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px; font-size: 10px; color: var(--dim);
+  }
+  .bt.on { color: var(--brand-text); font-weight: 700; }
+  .bt-pill {
+    padding: 3px 14px; border-radius: 999px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .bt.on .bt-pill { background: var(--brand-soft); }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="sysbar">
+    <span class="mono">16:41</span>
+    <span class="mono">5G · 49%</span>
+  </div>
+
+  <div class="main" id="mainSplit">
+    <!-- Left Collapsible & Resizable Sidebar -->
+    <aside class="sidebar" id="sidebar" style="width:244px;">
+      <div class="sb-full" id="sbFull">
+        <div class="sb-head">
+          <div class="sb-title">工具箱</div>
+          <div class="sb-actions">
+            <button class="icon-btn" title="管理与排序"><anjian-icon name="sliders-horizontal" size="14"></anjian-icon></button>
+            <button class="icon-btn" id="btnCollapse" title="收起侧栏"><anjian-icon name="panel-left-close" size="14"></anjian-icon></button>
+          </div>
+        </div>
+
+        <button class="lens-card" data-tool="屏幕翻译">
+          <div class="lens-ic"><anjian-icon name="scan-text" size="16"></anjian-icon></div>
+          <div style="min-width:0;">
+            <div class="lens-t">屏幕翻译</div>
+            <div class="lens-s">悬浮球译屏</div>
+          </div>
+        </button>
+
+        <button class="ai-cta">+ AI 自制小工具</button>
+
+        <div class="sb-sec">外出离线工具 (7)</div>
+        <div class="tool-list">
+          <button class="tool-item" data-tool="五十音速查">
+            <div class="ti-ic"><anjian-icon name="languages" size="15"></anjian-icon></div>
+            <div class="ti-body"><div class="ti-t">五十音速查</div><div class="ti-s">离线秒开</div></div>
+          </button>
+          <button class="tool-item" data-tool="日文出示卡片">
+            <div class="ti-ic"><anjian-icon name="book-open" size="15"></anjian-icon></div>
+            <div class="ti-body"><div class="ti-t">日文出示卡片</div><div class="ti-s">离线 + AI</div></div>
+          </button>
+          <button class="tool-item on" data-tool="汇率 & 走势">
+            <div class="ti-ic"><anjian-icon name="arrow-left-right" size="15"></anjian-icon></div>
+            <div class="ti-body"><div class="ti-t">汇率 &amp; 走势</div><div class="ti-s">自动同步 · AI</div></div>
+          </button>
+          <button class="tool-item" data-tool="地址 & 片假名卡">
+            <div class="ti-ic"><anjian-icon name="credit-card" size="15"></anjian-icon></div>
+            <div class="ti-body"><div class="ti-t">地址 &amp; 片假名卡</div><div class="ti-s">仅存本地</div></div>
+          </button>
+          <button class="tool-item" data-tool="和历 · 西历换算">
+            <div class="ti-ic"><anjian-icon name="calendar" size="15"></anjian-icon></div>
+            <div class="ti-body"><div class="ti-t">和历 · 西历换算</div><div class="ti-s">离线秒开</div></div>
+          </button>
+          <button class="tool-item" data-tool="坪畳与尺码换算">
+            <div class="ti-ic"><anjian-icon name="ruler" size="15"></anjian-icon></div>
+            <div class="ti-body"><div class="ti-t">坪畳与尺码换算</div><div class="ti-s">离线秒开</div></div>
+          </button>
+          <button class="tool-item" data-tool="应急求救卡">
+            <div class="ti-ic"><anjian-icon name="shield-alert" size="15"></anjian-icon></div>
+            <div class="ti-body"><div class="ti-t">应急求救卡</div><div class="ti-s">断网救命</div></div>
+          </button>
+        </div>
+
+        <div class="sb-sec">AI 自制与扩展 (2)</div>
+        <div class="tool-list">
+          <button class="tool-item" data-tool="垃圾分类 AI 速查">
+            <div class="ti-ic"><anjian-icon name="trash-2" size="15"></anjian-icon></div>
+            <div class="ti-body"><div class="ti-t">垃圾分类 AI 速查</div><div class="ti-s">AI 表单</div></div>
+          </button>
+          <button class="tool-item" data-tool="租房初期费用估算">
+            <div class="ti-ic"><anjian-icon name="sparkles" size="15"></anjian-icon></div>
+            <div class="ti-body"><div class="ti-t">租房初期费用估算</div><div class="ti-s">互动小工具</div></div>
+          </button>
+        </div>
+      </div>
+
+      <!-- Optional 56dp Icon Rail when collapseStyle === 'rail' -->
+      <div class="sb-rail" id="sbRail">
+        <button class="icon-btn" id="btnRailExpand" title="展开工具箱"><anjian-icon name="panel-left-open" size="15"></anjian-icon></button>
+        <div class="rail-sep"></div>
+        <button class="rail-btn" data-tool="屏幕翻译" title="屏幕翻译"><anjian-icon name="scan-text" size="17"></anjian-icon></button>
+        <button class="rail-btn" data-tool="五十音速查" title="五十音速查"><anjian-icon name="languages" size="17"></anjian-icon></button>
+        <button class="rail-btn" data-tool="日文出示卡片" title="日文出示卡片"><anjian-icon name="book-open" size="17"></anjian-icon></button>
+        <button class="rail-btn on" data-tool="汇率 & 走势" title="汇率 &amp; 走势"><anjian-icon name="arrow-left-right" size="17"></anjian-icon></button>
+        <button class="rail-btn" data-tool="地址 & 片假名卡" title="地址 &amp; 片假名卡"><anjian-icon name="credit-card" size="17"></anjian-icon></button>
+        <button class="rail-btn" data-tool="和历 · 西历换算" title="和历 · 西历换算"><anjian-icon name="calendar" size="17"></anjian-icon></button>
+        <button class="rail-btn" data-tool="坪畳与尺码换算" title="坪畳与尺码换算"><anjian-icon name="ruler" size="17"></anjian-icon></button>
+        <button class="rail-btn" data-tool="应急求救卡" title="应急求救卡"><anjian-icon name="shield-alert" size="17"></anjian-icon></button>
+        <div class="rail-sep"></div>
+        <button class="rail-btn" data-tool="垃圾分类 AI 速查" title="垃圾分类 AI 速查"><anjian-icon name="trash-2" size="16"></anjian-icon></button>
+        <button class="rail-btn" data-tool="租房初期费用估算" title="租房初期费用估算"><anjian-icon name="sparkles" size="16"></anjian-icon></button>
+      </div>
+    </aside>
+
+    <!-- Draggable Split Seam -->
+    <div class="divider-wrap" id="dividerWrap">
+      <div class="divider-hit" id="dividerHit" title="左右拖动调宽 · 拖至最左收起 · 双击复位">
+        <div class="divider-pill"></div>
+        <div class="drag-badge mono" id="dragBadge">244 dp</div>
+      </div>
+    </div>
+
+    <!-- Left-edge Swipe-in Strip (when collapsed to 0px) -->
+    <div class="edge-pull" id="edgePull" title="向右拖动拉出工具箱">
+      <div class="edge-cue"></div>
+    </div>
+
+    <!-- Right Workspace -->
+    <section class="workspace">
+      <header class="ws-top">
+        <div class="ws-left">
+          <button class="expand-btn" id="btnExpand">
+            <anjian-icon name="panel-left-open" size="14"></anjian-icon>
+            <span>工具箱</span>
+          </button>
+          <div class="ws-tool-ic"><anjian-icon name="arrow-left-right" size="15"></anjian-icon></div>
+          <div class="ws-title" id="wsTitle">汇率 &amp; 走势</div>
+        </div>
+        <button class="pin-btn"><anjian-icon name="pin" size="12"></anjian-icon>已置顶</button>
+      </header>
+
+      <div class="ws-body">
+        <div class="sync-row">
+          <div class="sync-l">
+            <span class="sync-dot"></span>
+            <span class="sync-txt">刚刚自动同步 · 盘中即期 + ECB</span>
+          </div>
+          <div class="sync-r">
+            <button class="mini-btn" title="刷新汇率"><anjian-icon name="refresh-cw" size="13"></anjian-icon></button>
+            <button class="mini-btn" title="设置"><anjian-icon name="sliders-horizontal" size="13"></anjian-icon></button>
+          </div>
+        </div>
+
+        <div class="seg">
+          <button class="seg-b">速算</button>
+          <button class="seg-b on">走势</button>
+          <button class="seg-b">AI 顾问</button>
+        </div>
+
+        <div class="pair-tabs" id="pairTabs">
+          <button class="pair-tab on" data-pair="JPY/CNY">JPY / CNY</button>
+          <button class="pair-tab" data-pair="USD/JPY">USD / JPY</button>
+          <button class="pair-tab" data-pair="USD/CNY">USD / CNY</button>
+        </div>
+
+        <div class="hero-row">
+          <div>
+            <div class="hero-lbl" id="heroLbl">100 日元 → 人民币</div>
+            <div class="hero-val mono"><span id="heroNum">4.150</span><span class="hero-unit" id="heroUnit">CNY</span></div>
+          </div>
+          <div class="hero-right">
+            <div class="hero-delta mono" id="heroDelta">-4.3% (近 3 月)</div>
+            <div class="hero-note" id="heroNote">近 3 月偏低位 · 适合换日元</div>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <svg class="chart-svg" id="trendSvg" viewBox="0 0 420 196" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#D9A773" stop-opacity="0.28"/>
+                <stop offset="100%" stop-color="#D9A773" stop-opacity="0.0"/>
+              </linearGradient>
+            </defs>
+            <line x1="12" y1="104" x2="408" y2="104" stroke="rgba(244,239,230,0.12)" stroke-dasharray="4 4" stroke-width="1"/>
+            <path id="areaPath" fill="url(#areaGrad)" d="M12,18 L32,68 L52,98 L72,82 L94,108 L116,102 L138,118 L162,110 L186,126 L212,120 L238,142 L266,136 L292,154 L318,144 L344,162 L370,152 L392,174 L408,164 L408,188 L12,188 Z"/>
+            <path id="linePath" fill="none" stroke="#D9A773" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M12,18 L32,68 L52,98 L72,82 L94,108 L116,102 L138,118 L162,110 L186,126 L212,120 L238,142 L266,136 L292,154 L318,144 L344,162 L370,152 L392,174 L408,164"/>
+            <circle id="hiDot" cx="12" cy="18" r="3.6" fill="#E07A5F"/>
+            <circle id="loDot" cx="392" cy="174" r="3.6" fill="#88B397"/>
+            <circle id="nowDot" cx="408" cy="164" r="4.5" fill="#EFE9DE" stroke="#D9A773" stroke-width="1.6"/>
+          </svg>
+          <div class="chart-axis mono">
+            <span id="dateStart">2026-09-07</span>
+            <span>滑动曲线查看任意日期</span>
+            <span id="dateEnd">2026-12-04</span>
+          </div>
+          <div class="period-row" id="periodRow">
+            <button class="p-btn" data-p="1M">1月</button>
+            <button class="p-btn on" data-p="3M">3月</button>
+            <button class="p-btn" data-p="6M">6月</button>
+            <button class="p-btn" data-p="1Y">1年</button>
+          </div>
+        </div>
+
+        <div class="stats-row">
+          <div>
+            <div class="st-l" id="stHiL">3月最高</div>
+            <div class="st-v hi mono" id="stHiV">4.376</div>
+          </div>
+          <div>
+            <div class="st-l" id="stAvgL">3月均值</div>
+            <div class="st-v mono" id="stAvgV">4.233</div>
+          </div>
+          <div>
+            <div class="st-l" id="stLoL">3月最低</div>
+            <div class="st-v lo mono" id="stLoV">4.128</div>
+          </div>
+        </div>
+
+        <div class="pct-block">
+          <div class="pct-top">
+            <span id="pctLabel">当前处于近 3 月区间的第 9% 分位</span>
+            <span class="mono" id="pctRange">4.128 – 4.376</span>
+          </div>
+          <div class="pct-bar">
+            <div class="pct-dot" id="pctDot" style="left: 9%;"></div>
+          </div>
+        </div>
+
+        <div class="ws-foot">
+          <span class="wf-src">历史曲线：欧洲央行 ECB 每日基准 (Frankfurter)</span>
+          <span class="wf-cnt mono" id="wfCnt">63 交易日</span>
+        </div>
+
+        <div class="proto-hint">
+          <span id="hintTxt">拖中缝 188–320dp 调宽 · 左拖 &lt;140dp 磁吸收起 · 当前 244dp</span>
+          <button class="ph-reset" id="btnReset">复位</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <nav class="botbar">
+    <div class="bt"><div class="bt-pill"><anjian-icon name="bookmark" size="18"></anjian-icon></div><span>记录</span></div>
+    <div class="bt"><div class="bt-pill"><anjian-icon name="camera" size="18"></anjian-icon></div><span>拍照</span></div>
+    <div class="bt"><div class="bt-pill"><anjian-icon name="mic" size="18"></anjian-icon></div><span>录音</span></div>
+    <div class="bt on"><div class="bt-pill"><anjian-icon name="wrench" size="18"></anjian-icon></div><span>工具</span></div>
+    <div class="bt"><div class="bt-pill"><anjian-icon name="sliders-horizontal" size="18"></anjian-icon></div><span>设置</span></div>
+  </nav>
+</div>
+
+<script>
+(function () {
+  const sidebar = document.getElementById('sidebar');
+  const sbFull = document.getElementById('sbFull');
+  const dividerWrap = document.getElementById('dividerWrap');
+  const dividerHit = document.getElementById('dividerHit');
+  const dragBadge = document.getElementById('dragBadge');
+  const edgePull = document.getElementById('edgePull');
+  const btnCollapse = document.getElementById('btnCollapse');
+  const btnExpand = document.getElementById('btnExpand');
+  const btnRailExpand = document.getElementById('btnRailExpand');
+  const btnReset = document.getElementById('btnReset');
+  const hintTxt = document.getElementById('hintTxt');
+  const mainSplit = document.getElementById('mainSplit');
+
+  const MIN_W = 188;
+  const MAX_W = 320;
+  const DEFAULT_W = 244;
+  const SNAP_COLLAPSE = 140;
+  const RAIL_W = 56;
+
+  let collapseStyle = 'full'; // 'full' | 'rail'
+  let savedWidth = DEFAULT_W;
+  let currentWidth = DEFAULT_W;
+  let isCollapsed = false;
+
+  function applyState(w, collapsed, animate = true) {
+    isCollapsed = collapsed;
+    sidebar.classList.toggle('dragging', !animate);
+    if (collapsed) {
+      if (collapseStyle === 'rail') {
+        sidebar.classList.add('is-rail');
+        sidebar.style.width = RAIL_W + 'px';
+        sbFull.style.opacity = '1';
+        dividerWrap.classList.remove('hidden');
+        edgePull.classList.remove('show');
+        btnExpand.classList.remove('show');
+        hintTxt.textContent = '已收起为 56dp 图标 Rail · 拖中缝向右或点左上图标展开';
+      } else {
+        sidebar.classList.remove('is-rail');
+        sidebar.style.width = '0px';
+        sbFull.style.opacity = '0';
+        dividerWrap.classList.add('hidden');
+        edgePull.classList.add('show');
+        btnExpand.classList.add('show');
+        hintTxt.textContent = '已完全收起（680dp 全宽）· 点左上「工具箱」或左缘右滑拉出';
+      }
+      currentWidth = collapseStyle === 'rail' ? RAIL_W : 0;
+    } else {
+      sidebar.classList.remove('is-rail');
+      const clamped = Math.max(MIN_W, Math.min(MAX_W, Math.round(w)));
+      savedWidth = clamped;
+      currentWidth = clamped;
+      sidebar.style.width = clamped + 'px';
+      sbFull.style.opacity = '1';
+      dividerWrap.classList.remove('hidden');
+      edgePull.classList.remove('show');
+      btnExpand.classList.remove('show');
+      hintTxt.textContent = `拖中缝 188–320dp 调宽 · 左拖 <140dp 磁吸收起 · 当前 ${clamped}dp`;
+    }
+  }
+
+  // Dragging from main divider
+  let dragging = false;
+  let dragMode = 'divider'; // 'divider' | 'edge'
+
+  function onPointerMove(e) {
+    if (!dragging) return;
+    const rect = mainSplit.getBoundingClientRect();
+    const rawX = e.clientX - rect.left;
+
+    if (dragMode === 'edge') {
+      const w = Math.max(0, Math.min(MAX_W, rawX));
+      sidebar.classList.remove('is-rail');
+      sidebar.classList.add('dragging');
+      sidebar.style.width = w + 'px';
+      sbFull.style.opacity = String(Math.min(1, w / 160));
+      dividerWrap.classList.remove('hidden');
+      dividerWrap.classList.add('active');
+      if (w < SNAP_COLLAPSE) {
+        dividerWrap.classList.add('snap-warn');
+        dragBadge.textContent = '继续右拖展开工具箱';
+      } else {
+        dividerWrap.classList.remove('snap-warn');
+        dragBadge.textContent = Math.round(w) + ' dp';
+      }
+      currentWidth = w;
+      return;
+    }
+
+    // Divider drag
+    const minAllow = collapseStyle === 'rail' ? RAIL_W : 0;
+    const w = Math.max(minAllow, Math.min(MAX_W, rawX));
+    sidebar.classList.add('dragging');
+    if (w < SNAP_COLLAPSE) {
+      sidebar.classList.remove('is-rail');
+      sidebar.style.width = w + 'px';
+      sbFull.style.opacity = String(Math.max(0.18, (w - minAllow) / (SNAP_COLLAPSE - minAllow)));
+      dividerWrap.classList.add('snap-warn');
+      dragBadge.textContent = collapseStyle === 'rail' ? '松手切为图标 Rail' : '松手收起工具箱';
+    } else {
+      sidebar.classList.remove('is-rail');
+      sidebar.style.width = w + 'px';
+      sbFull.style.opacity = '1';
+      dividerWrap.classList.remove('snap-warn');
+      dragBadge.textContent = Math.round(w) + ' dp';
+    }
+    currentWidth = w;
+  }
+
+  function onPointerUp() {
+    if (!dragging) return;
+    dragging = false;
+    dividerWrap.classList.remove('active', 'snap-warn');
+    if (currentWidth < SNAP_COLLAPSE) {
+      applyState(savedWidth, true, true);
+    } else {
+      applyState(currentWidth, false, true);
+    }
+  }
+
+  dividerHit.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    dragMode = 'divider';
+    dividerHit.setPointerCapture(e.pointerId);
+    dividerWrap.classList.add('active');
+    dragBadge.textContent = isCollapsed
+      ? (collapseStyle === 'rail' ? '右拖展开工具箱' : '0 dp')
+      : Math.round(currentWidth) + ' dp';
+  });
+  dividerHit.addEventListener('dblclick', () => {
+    applyState(DEFAULT_W, false, true);
+  });
+
+  edgePull.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    dragMode = 'edge';
+    edgePull.setPointerCapture(e.pointerId);
+    edgePull.classList.remove('show');
+    btnExpand.classList.remove('show');
+  });
+
+  window.addEventListener('pointermove', onPointerMove);
+  window.addEventListener('pointerup', onPointerUp);
+
+  btnCollapse.addEventListener('click', () => applyState(savedWidth, true, true));
+  btnExpand.addEventListener('click', () => applyState(savedWidth, false, true));
+  btnRailExpand.addEventListener('click', () => applyState(savedWidth, false, true));
+  btnReset.addEventListener('click', () => applyState(DEFAULT_W, false, true));
+
+  // Currency pair tab switching
+  const PAIRS = {
+    'JPY/CNY': { lbl: '100 日元 → 人民币', num: '4.150', unit: 'CNY' },
+    'USD/JPY': { lbl: '1 美元 → 日元', num: '154.82', unit: 'JPY' },
+    'USD/CNY': { lbl: '1 美元 → 人民币', num: '7.218', unit: 'CNY' }
+  };
+  document.getElementById('pairTabs').addEventListener('click', (e) => {
+    const tab = e.target.closest('.pair-tab');
+    if (!tab) return;
+    const p = PAIRS[tab.dataset.pair];
+    if (!p) return;
+    document.querySelectorAll('.pair-tab').forEach(t => t.classList.toggle('on', t === tab));
+    document.getElementById('heroLbl').textContent = p.lbl;
+    document.getElementById('heroNum').textContent = p.num;
+    document.getElementById('heroUnit').textContent = p.unit;
+  });
+
+  // Tool highlight sync between full sidebar & icon rail
+  document.querySelectorAll('[data-tool]').forEach(el => {
+    el.addEventListener('click', () => {
+      const name = el.dataset.tool;
+      document.querySelectorAll('.tool-item, .rail-btn').forEach(b => {
+        b.classList.toggle('on', b.dataset.tool === name);
+      });
+      document.getElementById('wsTitle').textContent = name;
+    });
+  });
+
+  // Period switching for chart realism
+  const PERIODS = {
+    '1M': {
+      delta: '-1.4% (近 1 月)', note: '近 1 月微跌 · 走势平缓',
+      start: '2026-11-05', end: '2026-12-04', cnt: '21 交易日',
+      hiL: '1月最高', hiV: '4.231', avgL: '1月均值', avgV: '4.186', loL: '1月最低', loV: '4.128',
+      pct: 21, range: '4.128 – 4.231',
+      pts: [[12,48],[44,62],[76,40],[112,78],[148,94],[186,88],[224,116],[262,108],[300,142],[338,130],[374,168],[408,150]],
+      hiIdx: 2, loIdx: 10
+    },
+    '3M': {
+      delta: '-4.3% (近 3 月)', note: '近 3 月偏低位 · 适合换日元',
+      start: '2026-09-07', end: '2026-12-04', cnt: '63 交易日',
+      hiL: '3月最高', hiV: '4.376', avgL: '3月均值', avgV: '4.233', loL: '3月最低', loV: '4.128',
+      pct: 9, range: '4.128 – 4.376',
+      pts: [[12,18],[32,68],[52,98],[72,82],[94,108],[116,102],[138,118],[162,110],[186,126],[212,120],[238,142],[266,136],[292,154],[318,144],[344,162],[370,152],[392,174],[408,164]],
+      hiIdx: 0, loIdx: 16
+    },
+    '6M': {
+      delta: '-6.8% (近 6 月)', note: '近半年低位区间 · 换汇性价比高',
+      start: '2026-06-05', end: '2026-12-04', cnt: '129 交易日',
+      hiL: '6月最高', hiV: '4.492', avgL: '6月均值', avgV: '4.294', loL: '6月最低', loV: '4.128',
+      pct: 6, range: '4.128 – 4.492',
+      pts: [[12,34],[42,22],[74,48],[108,36],[142,64],[176,56],[210,84],[244,78],[278,108],[312,122],[346,144],[380,174],[408,164]],
+      hiIdx: 1, loIdx: 11
+    },
+    '1Y': {
+      delta: '-8.2% (近 1 年)', note: '处于全年极低分位 · 适合分批锁汇',
+      start: '2025-12-05', end: '2026-12-04', cnt: '259 交易日',
+      hiL: '1年最高', hiV: '4.618', avgL: '1年均值', avgV: '4.352', loL: '1年最低', loV: '4.128',
+      pct: 4, range: '4.128 – 4.618',
+      pts: [[12,62],[38,44],[66,24],[94,54],[124,38],[154,18],[184,56],[214,72],[244,64],[274,98],[304,114],[334,132],[364,154],[392,174],[408,166]],
+      hiIdx: 5, loIdx: 13
+    }
+  };
+
+  document.getElementById('periodRow').addEventListener('click', (e) => {
+    const btn = e.target.closest('.p-btn');
+    if (!btn) return;
+    const key = btn.dataset.p;
+    const d = PERIODS[key];
+    if (!d) return;
+    document.querySelectorAll('.p-btn').forEach(b => b.classList.toggle('on', b === btn));
+    document.getElementById('heroDelta').textContent = d.delta;
+    document.getElementById('heroNote').textContent = d.note;
+    document.getElementById('dateStart').textContent = d.start;
+    document.getElementById('dateEnd').textContent = d.end;
+    document.getElementById('stHiL').textContent = d.hiL;
+    document.getElementById('stHiV').textContent = d.hiV;
+    document.getElementById('stAvgL').textContent = d.avgL;
+    document.getElementById('stAvgV').textContent = d.avgV;
+    document.getElementById('stLoL').textContent = d.loL;
+    document.getElementById('stLoV').textContent = d.loV;
+    document.getElementById('pctLabel').textContent = `当前处于近 ${key === '1Y' ? '1 年' : key.replace('M',' 月')}区间的第 ${d.pct}% 分位`;
+    document.getElementById('pctRange').textContent = d.range;
+    document.getElementById('pctDot').style.left = d.pct + '%';
+    document.getElementById('wfCnt').textContent = d.cnt;
+
+    const line = d.pts.map((p, i) => (i === 0 ? 'M' : 'L') + p[0] + ',' + p[1]).join(' ');
+    const area = line + ` L408,188 L12,188 Z`;
+    document.getElementById('linePath').setAttribute('d', line);
+    document.getElementById('areaPath').setAttribute('d', area);
+    document.getElementById('hiDot').setAttribute('cx', d.pts[d.hiIdx][0]);
+    document.getElementById('hiDot').setAttribute('cy', d.pts[d.hiIdx][1]);
+    document.getElementById('loDot').setAttribute('cx', d.pts[d.loIdx][0]);
+    document.getElementById('loDot').setAttribute('cy', d.pts[d.loIdx][1]);
+    const last = d.pts[d.pts.length - 1];
+    document.getElementById('nowDot').setAttribute('cx', last[0]);
+    document.getElementById('nowDot').setAttribute('cy', last[1]);
+  });
+
+  // Anjian tweaks bridge
+  window.addEventListener('message', (ev) => {
+    const msg = ev.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'anjian:tweak' || msg.type === 'tweak') {
+      const vals = msg.values || msg.payload || msg;
+      if (vals.theme) document.documentElement.setAttribute('data-tweak-theme', vals.theme);
+      if (vals.collapseStyle) {
+        collapseStyle = vals.collapseStyle;
+        if (isCollapsed) applyState(savedWidth, true, true);
+      }
+    }
+  });
+})();
+</script>
+</body>
+</html>

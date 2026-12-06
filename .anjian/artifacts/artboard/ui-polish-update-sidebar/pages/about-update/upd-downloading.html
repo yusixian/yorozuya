@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>关于与更新 · 下载中 & 展开态</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: #141210; color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", "Noto Sans CJK SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .shell { height: 100%; display: flex; flex-direction: column; }
+
+  .sysbar { height: 32px; padding: 0 18px; display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 600; color: #9C9387; }
+  .main { flex: 1; display: flex; min-height: 0; border-top: 1px solid rgba(244,239,230,0.08); }
+
+  .sidebar { width: 216px; background: #141210; border-right: 1px solid rgba(244,239,230,0.08); padding: 16px 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+  .sb-h { font-size: 18px; font-weight: 700; padding: 0 8px 10px; }
+  .nav-item { display: flex; align-items: center; justify-content: space-between; padding: 9px 10px; border-radius: 10px; font-size: 13px; font-weight: 500; color: #9C9387; }
+  .nav-item.on { background: rgba(217,167,115,0.10); color: #F4EFE6; font-weight: 700; }
+  .ni-l { display: flex; align-items: center; gap: 9px; }
+  .nav-item.on .ni-l { color: #E2B47E; }
+  .ni-badge { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: #12100E; color: #9C9387; }
+  .ni-badge.warm { background: rgba(217,167,115,0.12); color: #E2B47E; }
+  .sb-foot { margin-top: auto; padding: 12px 8px 0; border-top: 1px solid rgba(244,239,230,0.05); }
+
+  .detail { flex: 1; background: #161411; padding: 16px 22px 18px; display: flex; flex-direction: column; gap: 16px; overflow: hidden; }
+  .d-head { display: flex; align-items: center; justify-content: space-between; }
+  .d-title { font-size: 18px; font-weight: 700; }
+  .check-btn { height: 30px; padding: 0 11px; border-radius: 999px; background: #1C1916; border: 1px solid rgba(244,239,230,0.08); color: #9C9387; font-size: 11.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; }
+  .sec-lbl { font-size: 11px; font-weight: 600; color: #70685E; margin-bottom: -8px; }
+
+  .upd-card { background: #1C1916; border: 1px solid rgba(244,239,230,0.08); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+  .upd-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .upd-brand { font-size: 15px; font-weight: 700; }
+  .upd-ver { font-size: 11.5px; color: #9C9387; margin-top: 3px; }
+  .new-pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; background: rgba(217,167,115,0.10); border: 1px solid rgba(217,167,115,0.30); color: #E2B47E; font-size: 11px; font-weight: 700; }
+  .new-dot { width: 6px; height: 6px; border-radius: 999px; background: #D9A773; }
+  .hairline { height: 1px; background: rgba(244,239,230,0.05); }
+
+  .notes-wrap { padding-left: 13px; border-left: 2px solid rgba(217,167,115,0.30); font-size: 12.5px; line-height: 1.65; color: #9C9387; }
+  .notes-wrap ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+  .notes-wrap li { position: relative; padding-left: 12px; }
+  .notes-wrap li::before { content: ""; position: absolute; left: 0; top: 8px; width: 4px; height: 4px; border-radius: 999px; background: #D9A773; opacity: 0.75; }
+  .notes-wrap b { color: #F4EFE6; font-weight: 600; }
+  .notes-wrap code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; color: #E2B47E; }
+  .expand-link { font-size: 11.5px; font-weight: 600; color: #E2B47E; margin-top: 8px; }
+
+  .prog-track { height: 5px; border-radius: 999px; background: #12100E; overflow: hidden; }
+  .prog-fill { height: 100%; width: 46%; border-radius: 999px; background: #D9A773; }
+  .dl-meta { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: #9C9387; }
+  .dl-btn { height: 28px; padding: 0 11px; border-radius: 999px; background: #12100E; border: 1px solid rgba(244,239,230,0.08); color: #F4EFE6; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; }
+
+  .list-card { background: #1C1916; border: 1px solid rgba(244,239,230,0.08); border-radius: 16px; overflow: hidden; }
+  .lrow { display: flex; align-items: center; justify-content: space-between; padding: 13px 16px; border-top: 1px solid rgba(244,239,230,0.05); }
+  .lrow:first-child { border-top: none; }
+  .lr-t { font-size: 13px; font-weight: 600; }
+  .lr-s { font-size: 11px; color: #70685E; margin-top: 2px; }
+  .lr-r { font-size: 11.5px; color: #9C9387; display: inline-flex; align-items: center; gap: 4px; }
+
+  .bnav { height: 58px; padding: 4px 20px 8px; border-top: 1px solid rgba(244,239,230,0.08); background: #141210; display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; }
+  .bn { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; color: #70685E; }
+  .bn.on { color: #E2B47E; font-weight: 600; }
+  .bn.on .bn-pill { background: rgba(217,167,115,0.14); padding: 3px 14px; border-radius: 999px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="sysbar"><span>16:39</span><span>•••</span><span>5G · 50%</span></div>
+  <div class="main">
+    <aside class="sidebar">
+      <div class="sb-h">设置</div>
+      <div class="nav-item"><span class="ni-l"><anjian-icon name="cloud" size="15"></anjian-icon>云端与反馈</span></div>
+      <div class="nav-item"><span class="ni-l"><anjian-icon name="sliders-horizontal" size="15"></anjian-icon>外观与显示</span></div>
+      <div class="nav-item"><span class="ni-l"><anjian-icon name="key-round" size="15"></anjian-icon>接口与重命名</span><span class="ni-badge mono">1</span></div>
+      <div class="nav-item"><span class="ni-l"><anjian-icon name="audio-lines" size="15"></anjian-icon>离线语音字幕</span></div>
+      <div class="nav-item"><span class="ni-l"><anjian-icon name="sparkles" size="15"></anjian-icon>场景预设</span><span class="ni-badge mono">6</span></div>
+      <div class="nav-item"><span class="ni-l"><anjian-icon name="trash-2" size="15"></anjian-icon>回收站</span><span class="ni-badge mono">2</span></div>
+      <div class="nav-item on"><span class="ni-l"><anjian-icon name="info" size="15"></anjian-icon>关于与更新</span><span class="ni-badge warm mono">46%</span></div>
+      <div class="sb-foot">
+        <div style="font-size:12px;font-weight:600;opacity:0.85;">万事屋 Yorozuya</div>
+        <div class="mono" style="font-size:10.5px;color:#70685E;margin-top:2px;">v0.1.40</div>
+      </div>
+    </aside>
+
+    <section class="detail">
+      <div class="d-head">
+        <div class="d-title">关于与更新</div>
+        <span class="check-btn"><anjian-icon name="refresh-cw" size="12"></anjian-icon>检查更新</span>
+      </div>
+
+      <div class="sec-lbl">应用更新</div>
+      <div class="upd-card">
+        <div class="upd-top">
+          <div>
+            <div class="upd-brand">万事屋 Yorozuya</div>
+            <div class="upd-ver mono">v0.1.40 → v0.1.41 · 正在后台下载</div>
+          </div>
+          <span class="new-pill mono"><span class="new-dot"></span>46%</span>
+        </div>
+
+        <div class="hairline"></div>
+
+        <div class="notes-wrap">
+          <ul>
+            <li><b>「汇率 & 走势」全新三 Tab 工作台</b>：去掉繁重消费税按钮，改为 <code>JPY / CNY / USD</code> 三币种同屏直算。</li>
+            <li><b>混合双源自动同步</b>：进入即静默校准（盘中即期 + 欧洲央行 ECB 1 年历史曲线），告别手动点刷与过期默认值。</li>
+            <li><b>专属 AI 汇率顾问</b>：自动注入实时汇价、近 1 年分位与当前算价金额，直接报牌价秒算点差。</li>
+            <li><b>全应用统一模型自动拉取</b>：汇率 AI、自动重命名与屏幕翻译均支持一键从 Provider 拉取模型列表。</li>
+            <li><b>关于页精简</b>：移除无关 Token 入口，直达官网首页、更新说明与常见问题。</li>
+          </ul>
+          <div class="expand-link">收起说明 ▴</div>
+        </div>
+
+        <div class="hairline"></div>
+
+        <div style="display:flex;flex-direction:column;gap:9px;">
+          <div class="prog-track"><div class="prog-fill"></div></div>
+          <div class="dl-meta">
+            <span class="mono">61.5 / 133.8 MB · 11.4 MB/s</span>
+            <span class="dl-btn">暂停</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec-lbl">诊断与链接</div>
+      <div class="list-card">
+        <div class="lrow"><div><div class="lr-t">请求日志</div><div class="lr-s">最近 20 条接口调用记录</div></div><span class="lr-r">查看 <anjian-icon name="chevron-right" size="14"></anjian-icon></span></div>
+        <div class="lrow"><div><div class="lr-t">崩溃诊断</div><div class="lr-s">查看本地异常栈并一键复制</div></div><span class="lr-r">查看 <anjian-icon name="chevron-right" size="14"></anjian-icon></span></div>
+        <div class="lrow"><div><div class="lr-t">万事屋官网与 APK 下载</div><div class="lr-s">查看产品说明与最新安装包</div></div><span class="lr-r"><anjian-icon name="external-link" size="14" style="color:#D9A773;"></anjian-icon></span></div>
+      </div>
+    </section>
+  </div>
+
+  <nav class="bnav">
+    <div class="bn"><anjian-icon name="bookmark" size="17"></anjian-icon><span>记录</span></div>
+    <div class="bn"><anjian-icon name="camera" size="17"></anjian-icon><span>拍照</span></div>
+    <div class="bn"><anjian-icon name="mic" size="17"></anjian-icon><span>录音</span></div>
+    <div class="bn"><anjian-icon name="wrench" size="17"></anjian-icon><span>工具</span></div>
+    <div class="bn on"><span class="bn-pill"><anjian-icon name="sliders-horizontal" size="17"></anjian-icon></span><span>设置</span></div>
+  </nav>
+</div>
+</body>
+</html>

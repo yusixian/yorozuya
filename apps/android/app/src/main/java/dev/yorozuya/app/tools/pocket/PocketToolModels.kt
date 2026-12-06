@@ -150,6 +150,8 @@ data class PocketToolsConfig(
     val fxManualJpyToCnyRate: Double = 0.0,
     val fxAiProviderId: String = "",
     val fxAiModelOverride: String = "",
+    val sidebarWidthDp: Int = 252,
+    val sidebarCollapsedRail: Boolean = false,
     val savedBirthYear: Int = 1998,
     val personalCard: PersonalAddressCard = PersonalAddressCard(),
     val customPhraseCards: List<PhraseCardItem> = emptyList(),
