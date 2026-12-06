@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.yorozuya.app.core.ai.AiMediaAttachment
+import dev.yorozuya.app.core.speech.JapaneseTtsPlayer
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.tools.vision.ImagePreprocessor
 import dev.yorozuya.app.ui.components.YorozuyaCard
@@ -127,6 +128,10 @@ fun PocketToolsHubScreen(
         if (resetToolSignal > 0) {
             selectedToolId = null
         }
+    }
+
+    LaunchedEffect(selectedToolId) {
+        JapaneseTtsPlayer.stop()
     }
 
     fun handleToolClick(desc: PocketToolDescriptor) {
