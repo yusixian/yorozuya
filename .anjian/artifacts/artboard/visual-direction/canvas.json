@@ -1,7 +1,7 @@
 {
   "version": 1,
   "title": "yorozuya（万事屋）最终完整原型（√2:1 折叠屏竖/横 + 外屏）",
-  "activePage": "foldable-v2",
+  "activePage": "pocket-tools",
   "pages": [
     {
       "id": "overview",
@@ -26,6 +26,14 @@
     {
       "id": "foldable-v2",
       "name": "6. 折叠屏美学重塑（680×960 · 全功能终版）"
+    },
+    {
+      "id": "screen-lens",
+      "name": "7. 屏幕翻译 · 悬浮球与多模式交互（初稿）"
+    },
+    {
+      "id": "pocket-tools",
+      "name": "8. 外出便携小工具（场景矩阵 · 展示态 · 设置按需开关）"
     }
   ],
   "boards": {
@@ -273,6 +281,87 @@
       "w": 680,
       "h": 960,
       "title": "4 · 折叠屏分栏设置中心（左导航栏 + 内嵌分段器 + 离线模型 + 30天回收站）"
+    },
+    "lens-hub": {
+      "file": "pages/screen-lens/lens-hub.html",
+      "page": "screen-lens",
+      "x": 0,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "1 · 屏幕翻译设置与入口（权限状态 + 翻译策略 + 手势）"
+    },
+    "lens-drag-snap": {
+      "file": "pages/screen-lens/lens-drag-snap.html",
+      "page": "screen-lens",
+      "x": 760,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "2 · 外屏拖出选段译（无障碍吸附 + 悬浮译文卡）"
+    },
+    "lens-radial": {
+      "file": "pages/screen-lens/lens-radial.html",
+      "page": "screen-lens",
+      "x": 1220,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "3 · 外屏轻点轮盘（贴边半隐 + 4 键扇形菜单 + 拖底暂隐）"
+    },
+    "lens-lasso-crop": {
+      "file": "pages/screen-lens/lens-lasso-crop.html",
+      "page": "screen-lens",
+      "x": 1690,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "4 · 折叠屏圈选截译（左图框选/套索 + 右侧译文避中缝）"
+    },
+    "lens-overlay-picker": {
+      "file": "pages/screen-lens/lens-overlay-picker.html",
+      "page": "screen-lens",
+      "x": 2450,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "5 · 全屏原位双语译 & 屏幕取字查词 / 输入框回译"
+    },
+    "pocket-home-showcase": {
+      "file": "pages/pocket-tools/pocket-home-showcase.html",
+      "page": "pocket-tools",
+      "x": 0,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "1 · 首页克制 2×2 秩序 & 外出便携工具箱"
+    },
+    "pocket-phrase-card": {
+      "file": "pages/pocket-tools/pocket-phrase-card.html",
+      "page": "pocket-tools",
+      "x": 760,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "2 · 日文出示卡片（高对比和纸全屏亮屏 + AI 临时造句）"
+    },
+    "pocket-kana-tax": {
+      "file": "pages/pocket-tools/pocket-kana-tax.html",
+      "page": "pocket-tools",
+      "x": 1520,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "3 · 五十音速查 + 8%/10%/免税速算 & 和历换算"
+    },
+    "pocket-settings": {
+      "file": "pages/pocket-tools/pocket-settings.html",
+      "page": "pocket-tools",
+      "x": 2280,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "4 · 设置中心「便携小工具」总开关与按需扩展库"
     }
   },
   "groups": {
@@ -341,6 +430,25 @@
         "fold-v2-recording",
         "fold-v2-camera",
         "fold-v2-settings"
+      ]
+    },
+    "screen-lens-g1": {
+      "title": "屏幕翻译 · 悬浮球与多模式交互（5 屏精简初稿）",
+      "boards": [
+        "lens-hub",
+        "lens-drag-snap",
+        "lens-radial",
+        "lens-lasso-crop",
+        "lens-overlay-picker"
+      ]
+    },
+    "pocket-tools-g1": {
+      "title": "外出便携小工具生态（按需开启 · 不撑爆首页 · 离线秒开 + AI 增强）",
+      "boards": [
+        "pocket-home-showcase",
+        "pocket-phrase-card",
+        "pocket-kana-tax",
+        "pocket-settings"
       ]
     }
   },
@@ -419,10 +527,44 @@
       "w": 360,
       "color": "#f6e5d0",
       "text": "本次折叠屏美学重塑 5 大设计铁律：\n1. 告别厚重卡片框：左侧记录列表回归「无边框高密细线行」，只在选中态给 10% 暖琥珀光晕。\n2. 结束超长设置页：折叠屏设置改用「216dp 左侧分类栏 + 464dp 右侧详情」分栏，主题/密度用内嵌 Segmented 分段器。\n3. 实时同传双栏分工：左 272dp 沉静海獭声波 + 防丢切片卡，右 408dp 沉浸式双语字幕流。\n4. 防误删闭环：左滑只弹确认不秒删，移入 30 天自动清理回收站。\n5. 色彩极度克制：暖象牙白 #EFE9DE 做主按钮，焦糖琥珀 #D9A773 做重点锚点，朱印红 #D96846 仅留给实时录音。"
+    },
+    "screen-lens-title": {
+      "page": "screen-lens",
+      "kind": "title",
+      "x": 0,
+      "y": -260,
+      "size": 64,
+      "text": "yorozuya — 屏幕翻译（悬浮球与多模式交互初稿）"
+    },
+    "screen-lens-sticky": {
+      "page": "screen-lens",
+      "kind": "sticky",
+      "x": 3210,
+      "y": 0,
+      "w": 340,
+      "color": "#f6e5d0",
+      "text": "本次精修说明：\n1. 主力走无障碍直读 + 单帧 takeScreenshot()，日常不反复弹共享屏幕，锁屏不断。\n2. 拖出吸附文字段跳过 OCR；图片按选区局部裁剪识别。\n3. 拆清 5 张独立画面：控制中心、拖出译文、轻点 4 键轮盘、折叠屏圈选伴读、全屏双语与取字回译。\n4. 翻译策略支持「离线先出 + AI 润色 / 仅 AI / 仅离线」自由切换。"
+    },
+    "pocket-tools-title": {
+      "page": "pocket-tools",
+      "kind": "title",
+      "x": 0,
+      "y": -260,
+      "size": 64,
+      "text": "yorozuya — 外出便携小工具生态（场景矩阵 · 展示态 · 按需开关）"
+    },
+    "pocket-tools-sticky": {
+      "page": "pocket-tools",
+      "kind": "sticky",
+      "x": 3040,
+      "y": 0,
+      "w": 360,
+      "color": "#f6e5d0",
+      "text": "外出小工具 3 大设计原则：\n1. 哪些状况值得上：\n   • 默认推荐（4 项）：日文出示卡 / 五十音速查 / 税率汇率 / 实时同传\n   • 按需加开：和历西历换算 / 个人地址片假名卡 / 公文医嘱菜单快拍 / 垃圾分类 AI\n   • 无限扩展：支持「+ 自定义 AI 小工具」\n2. 首页怎么展示（永不杂乱）：\n   • 总开关关闭 → 工具区完全隐藏\n   • 开启 1~4 项 → 精致 2×2 网格直出\n   • 开启 ≥5 项 → 前 3 项直出 + 第 4 格收口为「全部工具」\n3. 折叠屏体验：左栏留列表、右栏秒变工具工作台；日文出示卡支持一键全屏和纸大字亮给店员看。"
     }
   },
   "focus": {
-    "target": "fold-v2-g1",
-    "at": "2026-12-06T03:24:00Z"
+    "target": "pocket-tools-g1",
+    "at": "2026-12-06T08:53:00Z"
   }
 }

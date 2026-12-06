@@ -43,21 +43,12 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -91,8 +82,14 @@ import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.core.theme.LocalYorozuyaSpacing
 import dev.yorozuya.app.core.util.RecordSummaryExtractor
 import dev.yorozuya.app.core.util.TimeUtil
+import dev.yorozuya.app.ui.components.YorozuyaCard
+import dev.yorozuya.app.ui.components.YorozuyaDialog
+import dev.yorozuya.app.ui.components.YorozuyaDialogOptionRow
+import dev.yorozuya.app.ui.components.YorozuyaDropdownMenu
+import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaGhostIconButton
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
+import dev.yorozuya.app.ui.components.YorozuyaLabeledField
 import dev.yorozuya.app.ui.components.YorozuyaMarkdown
 import dev.yorozuya.app.ui.components.YorozuyaTextField
 import kotlinx.coroutines.launch
@@ -239,7 +236,7 @@ fun RecordDetailPane(
                         onClick = { moreMenuExpanded = true },
                         size = 32.dp,
                     )
-                    DropdownMenu(
+                    YorozuyaDropdownMenu(
                         expanded = moreMenuExpanded,
                         onDismissRequest = { moreMenuExpanded = false },
                     ) {
@@ -331,22 +328,18 @@ fun RecordDetailPane(
                 }
 
                 if (record.marks.isNotEmpty()) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, extColors.hairline),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(spacing.cardPadding),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text("重点标记（${record.marks.size}）", style = MaterialTheme.typography.titleSmall, color = extColors.brandWarm)
-                            record.marks.forEach { m ->
-                                Text(
-                                    text = "• [${TimeUtil.formatDurationMs(m.offsetMs)}] ${m.label ?: "重点"}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
+                    YorozuyaCard(padding = 13.dp) {
+                        Text(
+                            text = "重点标记（${record.marks.size}）",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = extColors.brandWarm,
+                        )
+                        record.marks.forEach { m ->
+                            Text(
+                                text = "• [${TimeUtil.formatDurationMs(m.offsetMs)}] ${m.label ?: "重点"}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                            )
                         }
                     }
                 }
@@ -397,8 +390,10 @@ fun RecordDetailPane(
                                 Text(latestAnalysis.errorMessage ?: "未知错误", style = MaterialTheme.typography.bodySmall)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (activePreset != null) {
-                                        Button(
+                                        YorozuyaIvoryButton(
+                                            text = "立即重试",
                                             enabled = !isRunning,
+                                            height = 32.dp,
                                             onClick = {
                                                 scope.launch {
                                                     isRunning = true
@@ -408,21 +403,15 @@ fun RecordDetailPane(
                                                     isRunning = false
                                                 }
                                             },
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                            modifier = Modifier.defaultMinSize(minHeight = 36.dp),
-                                        ) {
-                                            Text("立即重试", style = MaterialTheme.typography.labelMedium)
-                                        }
+                                        )
                                     }
                                     if (providers.isNotEmpty() && activePreset != null) {
-                                        OutlinedButton(
+                                        YorozuyaGhostButton(
+                                            text = "切换接口",
                                             enabled = !isRunning,
+                                            height = 32.dp,
                                             onClick = { providerPickerOpen = true },
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                            modifier = Modifier.defaultMinSize(minHeight = 36.dp),
-                                        ) {
-                                            Text("切换接口", style = MaterialTheme.typography.labelMedium)
-                                        }
+                                        )
                                     }
                                 }
                             }
@@ -571,13 +560,25 @@ fun RecordDetailPane(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.End,
                                     ) {
-                                        TextButton(
-                                            onClick = { clipboard.setText(AnnotatedString(fullTranscript)) },
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable { clipboard.setText(AnnotatedString(fullTranscript)) }
+                                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
-                                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("复制逐字稿", style = MaterialTheme.typography.labelSmall)
+                                            Icon(
+                                                Icons.Outlined.ContentCopy,
+                                                contentDescription = null,
+                                                tint = extColors.brandWarm,
+                                                modifier = Modifier.size(13.dp),
+                                            )
+                                            Text(
+                                                text = "复制逐字稿",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = extColors.brandWarm,
+                                            )
                                         }
                                     }
                                 }
@@ -747,117 +748,131 @@ fun RecordDetailPane(
     }
 
     if (providerPickerOpen && activePreset != null) {
-        AlertDialog(
+        YorozuyaDialog(
+            title = "选择接口重跑",
+            subtitle = "使用指定 BYOK 接口重新解读当前记录",
             onDismissRequest = { providerPickerOpen = false },
-            title = { Text("选择接口重跑") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    providers.forEach { p ->
-                        TextButton(
-                            onClick = {
-                                providerPickerOpen = false
-                                scope.launch {
-                                    isRunning = true
-                                    val res = onRerunAnalysis(record, activePreset, p)
-                                    actionFeedback = res.exceptionOrNull()?.message
-                                    isRunning = false
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("${p.name} · ${p.defaultModel}", modifier = Modifier.fillMaxWidth())
+            scrollableBody = true,
+            actions = {
+                YorozuyaGhostButton(
+                    text = "取消",
+                    height = 34.dp,
+                    onClick = { providerPickerOpen = false },
+                )
+            },
+        ) {
+            providers.forEach { p ->
+                YorozuyaDialogOptionRow(
+                    title = p.name,
+                    subtitle = p.defaultModel,
+                    selected = p.isDefault,
+                    onClick = {
+                        providerPickerOpen = false
+                        scope.launch {
+                            isRunning = true
+                            val res = onRerunAnalysis(record, activePreset, p)
+                            actionFeedback = res.exceptionOrNull()?.message
+                            isRunning = false
                         }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { providerPickerOpen = false }) { Text("取消") }
-            },
-        )
+                    },
+                )
+            }
+        }
     }
 
     if (presetPickerOpen) {
-        AlertDialog(
+        YorozuyaDialog(
+            title = "换场景预设",
+            subtitle = "切换解读模板并立即重新生成结论",
             onDismissRequest = { presetPickerOpen = false },
-            title = { Text("换场景预设") },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    presets.forEach { preset ->
-                        TextButton(
-                            onClick = {
-                                presetPickerOpen = false
-                                scope.launch {
-                                    isRunning = true
-                                    val res = onRerunAnalysis(record, preset, null)
-                                    actionFeedback = res.exceptionOrNull()?.message
-                                    isRunning = false
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(preset.title, modifier = Modifier.fillMaxWidth())
+            scrollableBody = true,
+            actions = {
+                YorozuyaGhostButton(
+                    text = "取消",
+                    height = 34.dp,
+                    onClick = { presetPickerOpen = false },
+                )
+            },
+        ) {
+            presets.forEach { preset ->
+                YorozuyaDialogOptionRow(
+                    title = preset.title,
+                    subtitle = preset.subtitle,
+                    selected = preset.id == activePreset?.id,
+                    onClick = {
+                        presetPickerOpen = false
+                        scope.launch {
+                            isRunning = true
+                            val res = onRerunAnalysis(record, preset, null)
+                            actionFeedback = res.exceptionOrNull()?.message
+                            isRunning = false
                         }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { presetPickerOpen = false }) { Text("取消") }
-            },
-        )
+                    },
+                )
+            }
+        }
     }
 
     if (manualRenameOpen) {
         var draftTitle by remember(record.id, record.title) { mutableStateOf(record.title) }
-        AlertDialog(
+        YorozuyaDialog(
+            title = "重命名记录",
             onDismissRequest = { manualRenameOpen = false },
-            title = { Text("重命名记录") },
-            text = {
-                OutlinedTextField(
-                    value = draftTitle,
-                    onValueChange = { draftTitle = it },
-                    label = { Text("标题") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+            actions = {
+                YorozuyaGhostButton(
+                    text = "取消",
+                    height = 34.dp,
+                    onClick = { manualRenameOpen = false },
                 )
-            },
-            confirmButton = {
-                Button(
+                YorozuyaIvoryButton(
+                    text = "保存",
                     enabled = draftTitle.trim().isNotEmpty(),
+                    height = 34.dp,
                     onClick = {
                         onManualRename(record.id, draftTitle.trim())
                         manualRenameOpen = false
                     },
-                ) {
-                    Text("保存")
-                }
+                )
             },
-            dismissButton = {
-                TextButton(onClick = { manualRenameOpen = false }) { Text("取消") }
-            },
-        )
+        ) {
+            YorozuyaLabeledField(
+                label = "标题",
+                value = draftTitle,
+                onValueChange = { draftTitle = it },
+                placeholder = "输入新标题...",
+                singleLine = true,
+            )
+        }
     }
 
     zoomedImageFile?.let { file ->
-        AlertDialog(
+        YorozuyaDialog(
+            title = "原图预览",
+            maxWidth = 560.dp,
             onDismissRequest = { zoomedImageFile = null },
-            title = { Text("原图") },
-            text = {
+            actions = {
+                YorozuyaIvoryButton(
+                    text = "关闭",
+                    height = 34.dp,
+                    onClick = { zoomedImageFile = null },
+                )
+            },
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(420.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(extColors.recessedSurface),
+            ) {
                 AsyncImage(
                     model = file,
                     contentDescription = "原图大图",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(420.dp),
+                    modifier = Modifier.fillMaxSize(),
                 )
-            },
-            confirmButton = {
-                TextButton(onClick = { zoomedImageFile = null }) { Text("关闭") }
-            },
-        )
+            }
+        }
     }
 }
 

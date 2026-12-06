@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: #141210; color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "PingFang SC", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell { height: 100%; display: flex; flex-direction: column; }
+  .sysbar {
+    height: 34px; padding: 0 20px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; font-weight: 600; color: #8E857A;
+  }
+  .main { flex: 1; display: flex; min-height: 0; border-top: 1px solid rgba(244,239,230,0.06); }
+
+  /* Left: Scenario picker & phrase list */
+  .left {
+    width: 256px; border-right: 1px solid rgba(244,239,230,0.07);
+    padding: 14px; display: flex; flex-direction: column; gap: 11px;
+    background: #141210;
+  }
+  .back-row { display: flex; align-items: center; justify-content: space-between; }
+  .back-btn { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #B8AEA2; }
+  .title { font-size: 15.5px; font-weight: 700; }
+  .cats { display: flex; flex-wrap: wrap; gap: 5px; }
+  .cat { font-size: 11px; padding: 4px 9px; border-radius: 999px; color: #8A8176; background: #1B1815; border: 1px solid rgba(244,239,230,0.06); }
+  .cat.on { background: #EFE9DE; color: #161412; font-weight: 700; border-color: #EFE9DE; }
+
+  .plist { flex: 1; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
+  .pitem {
+    padding: 10px 11px; border-radius: 12px; background: #1A1714;
+    border: 1px solid rgba(244,239,230,0.06);
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .pitem.on { background: rgba(217,167,115,0.12); border-color: rgba(217,167,115,0.34); }
+  .pitem-zh { font-size: 12.5px; font-weight: 600; color: #F4EFE6; }
+  .pitem-ja { font-size: 11px; color: #9A9084; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .ai-gen {
+    background: #1B1815; border: 1px solid rgba(217,167,115,0.30);
+    border-radius: 12px; padding: 10px 11px;
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .ai-gen-h { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: #D9A773; }
+  .ai-gen-in {
+    background: #141210; border-radius: 9px; padding: 7px 9px;
+    font-size: 11px; color: #7C7368; border: 1px solid rgba(244,239,230,0.06);
+  }
+
+  /* Right: High-Contrast Show-to-Staff Card */
+  .right {
+    flex: 1; background: #161411; padding: 18px 20px;
+    display: flex; flex-direction: column; justify-content: space-between; gap: 14px;
+  }
+  .r-top { display: flex; justify-content: space-between; align-items: center; }
+  .r-tag { font-size: 11px; color: #D9A773; background: rgba(217,167,115,0.14); padding: 3px 9px; border-radius: 999px; font-weight: 600; }
+  .r-hint { font-size: 11px; color: #8A8176; }
+
+  /* Washi-paper high-contrast presentation card */
+  .show-card {
+    flex: 1; border-radius: 22px;
+    background: #F6F1E7; color: #1E1A16;
+    padding: 32px 26px;
+    display: flex; flex-direction: column; justify-content: space-between;
+    box-shadow: 0 22px 48px rgba(0,0,0,0.42);
+  }
+  .sc-eyebrow {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: #8C7A65;
+  }
+  .sc-main { display: flex; flex-direction: column; gap: 16px; }
+  .sc-furi { font-size: 13px; color: #8C7A65; letter-spacing: 0.06em; font-weight: 500; }
+  .sc-ja {
+    font-size: 31px; font-weight: 800; line-height: 1.42; color: #191512;
+    letter-spacing: -0.01em;
+  }
+  .sc-div { height: 1px; background: rgba(30,26,22,0.12); }
+  .sc-zh { font-size: 14px; color: #5C5248; line-height: 1.6; }
+  .sc-sub {
+    background: #EFE7D8; border-radius: 12px; padding: 11px 14px;
+    font-size: 12.5px; color: #4A4036; line-height: 1.55;
+  }
+  .sc-sub b { color: #9A5B2C; }
+  .sc-foot { display: flex; justify-content: space-between; align-items: center; }
+  .tts-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: #1F1C18; color: #F4EFE6;
+    font-size: 12px; font-weight: 600; padding: 8px 14px; border-radius: 999px;
+  }
+  .otter-mini { font-size: 11px; color: #8C7A65; font-weight: 600; }
+
+  .r-actions { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; }
+  .btn-ghost {
+    height: 44px; border-radius: 12px; border: 1px solid rgba(244,239,230,0.12);
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    font-size: 12px; color: #D8D0C5;
+  }
+  .btn-ivory {
+    height: 44px; border-radius: 12px; background: #EFE9DE; color: #161412;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    font-size: 13px; font-weight: 700;
+  }
+
+  .bnav {
+    height: 58px; padding: 0 36px 8px;
+    border-top: 1px solid rgba(244,239,230,0.07); background: #141210;
+    display: grid; grid-template-columns: repeat(4, 1fr); align-items: center;
+  }
+  .bn { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; color: #7C7368; }
+  .bn.on { color: #D9A773; font-weight: 600; }
+  .bn.on .bn-pill { background: rgba(217,167,115,0.16); padding: 3px 16px; border-radius: 999px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="sysbar"><span>08:48</span><span>•••</span><span>5G · 100%</span></div>
+  <div class="main">
+    <aside class="left">
+      <div class="back-row">
+        <span class="back-btn"><anjian-icon name="chevron-left" size="15"></anjian-icon>小工具</span>
+        <span class="title">日文出示卡</span>
+      </div>
+
+      <div class="cats">
+        <span class="cat on">点餐忌口</span>
+        <span class="cat">诊所就医</span>
+        <span class="cat">区役所</span>
+        <span class="cat">便利店</span>
+        <span class="cat">自定义</span>
+      </div>
+
+      <div class="plist">
+        <div class="pitem on">
+          <div class="pitem-zh">过敏 / 忌口声明</div>
+          <div class="pitem-ja">エビ・カニのアレルギーがあります…</div>
+        </div>
+        <div class="pitem">
+          <div class="pitem-zh">不要生食与内脏</div>
+          <div class="pitem-ja">生ものとホルモンが苦手なので…</div>
+        </div>
+        <div class="pitem">
+          <div class="pitem-zh">结账分开付 / 刷卡确认</div>
+          <div class="pitem-ja">別々にお会計できますか？</div>
+        </div>
+        <div class="pitem">
+          <div class="pitem-zh">麻烦帮我打包外带</div>
+          <div class="pitem-ja">持ち帰り用に包んでいただけますか？</div>
+        </div>
+        <div class="pitem">
+          <div class="pitem-zh">请说慢一点，我在用翻译</div>
+          <div class="pitem-ja">ゆっくり話していただけますか？</div>
+        </div>
+      </div>
+
+      <div class="ai-gen">
+        <div class="ai-gen-h"><anjian-icon name="sparkles" size="13"></anjian-icon>AI 临时生成敬语出示卡</div>
+        <div class="ai-gen-in">输入中文：例「想问免税能不能微信支付」</div>
+      </div>
+    </aside>
+
+    <section class="right">
+      <div class="r-top">
+        <span class="r-tag">点餐忌口 · 高对比和纸模式</span>
+        <span class="r-hint">点击下方可全屏横竖亮给对方看</span>
+      </div>
+
+      <div class="show-card">
+        <div class="sc-eyebrow">
+          <span>PLEASE READ · お願い</span>
+          <span>ALLERGY CARD</span>
+        </div>
+
+        <div class="sc-main">
+          <div>
+            <div class="sc-furi">えび・かに の あれるぎー が あります</div>
+            <div class="sc-ja">すみません、<br/>エビ・カニのアレルギーがあります。<br/>抜いていただけますか？</div>
+          </div>
+          <div class="sc-div"></div>
+          <div class="sc-zh">不好意思，我对虾和蟹过敏。可以帮我去掉这些食材吗？（含虾蟹高汤也麻烦确认一下）</div>
+          <div class="sc-sub"><b>补充勾选：</b> □ 不要葱（ネギ抜き）　□ 少冰（氷少なめ）　□ 少辣（辛さ控えめ）</div>
+        </div>
+
+        <div class="sc-foot">
+          <span class="tts-pill"><anjian-icon name="volume-2" size="14"></anjian-icon>日语朗读（慢速）</span>
+          <span class="otter-mini">万事屋 · 随身出示卡</span>
+        </div>
+      </div>
+
+      <div class="r-actions">
+        <div class="btn-ghost"><anjian-icon name="pencil" size="14"></anjian-icon>编辑 / 收藏</div>
+        <div class="btn-ivory"><anjian-icon name="maximize-2" size="15"></anjian-icon>全屏亮给对方看</div>
+      </div>
+    </section>
+  </div>
+
+  <nav class="bnav">
+    <div class="bn on"><span class="bn-pill"><anjian-icon name="bookmarks" size="18"></anjian-icon></span><span>记录</span></div>
+    <div class="bn"><anjian-icon name="camera" size="18"></anjian-icon><span>拍照</span></div>
+    <div class="bn"><anjian-icon name="mic" size="18"></anjian-icon><span>录音</span></div>
+    <div class="bn"><anjian-icon name="sliders-horizontal" size="18"></anjian-icon><span>设置</span></div>
+  </nav>
+</div>
+</body>
+</html>

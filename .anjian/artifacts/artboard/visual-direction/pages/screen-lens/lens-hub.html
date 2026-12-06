@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    width: 680px;
+    height: 960px;
+    overflow: hidden;
+    background: #141210;
+    color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "PingFang SC", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell { height: 100%; display: flex; flex-direction: column; }
+  .sysbar {
+    height: 34px; padding: 0 20px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; font-weight: 600; color: #8E857A;
+  }
+  .sysbar .dots { letter-spacing: 3px; color: #5C554D; }
+
+  .topbar {
+    height: 54px; padding: 0 20px;
+    border-top: 1px solid rgba(244, 239, 230, 0.06);
+    border-bottom: 1px solid rgba(244, 239, 230, 0.07);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .tb-left { display: flex; align-items: center; gap: 10px; }
+  .back-btn {
+    width: 32px; height: 32px; border-radius: 10px;
+    background: #1E1B18; border: 1px solid rgba(244, 239, 230, 0.07);
+    display: flex; align-items: center; justify-content: center; color: #CFC6BA;
+  }
+  .tb-title { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; }
+  .tb-status {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 11.5px; color: #88B397; font-weight: 600;
+    background: rgba(136, 179, 151, 0.12);
+    border: 1px solid rgba(136, 179, 151, 0.24);
+    padding: 5px 11px; border-radius: 999px; white-space: nowrap;
+  }
+  .dot-ok { width: 7px; height: 7px; border-radius: 50%; background: #88B397; }
+
+  .main { flex: 1; display: flex; min-height: 0; }
+
+  .left {
+    width: 280px; padding: 18px 16px;
+    border-right: 1px solid rgba(244, 239, 230, 0.07);
+    display: flex; flex-direction: column; gap: 16px;
+    background: #141210;
+  }
+  .right {
+    flex: 1; padding: 18px 20px;
+    display: flex; flex-direction: column; gap: 16px;
+    background: #161411;
+    min-width: 0;
+  }
+
+  .hero {
+    background: #1C1916;
+    border: 1px solid rgba(217, 167, 115, 0.24);
+    border-radius: 16px;
+    padding: 16px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .hero-top { display: flex; align-items: center; gap: 12px; }
+  .orb-preview {
+    width: 44px; height: 44px; border-radius: 14px;
+    background: radial-gradient(circle at 30% 25%, #E7BA85, #B87A4B 72%);
+    display: flex; align-items: center; justify-content: center;
+    color: #161412; flex-shrink: 0;
+  }
+  .hero-h { font-size: 14.5px; font-weight: 700; color: #F4EFE6; white-space: nowrap; }
+  .hero-sub { font-size: 11.5px; color: #9C9387; margin-top: 3px; line-height: 1.4; }
+
+  .lang-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    background: #141210; border: 1px solid rgba(244, 239, 230, 0.07);
+    border-radius: 11px; padding: 8px 12px;
+    font-size: 12px; font-weight: 600; color: #EFE9DE;
+  }
+  .lang-bar span { white-space: nowrap; }
+  .lang-bar .swap {
+    width: 24px; height: 24px; border-radius: 50%;
+    background: rgba(217, 167, 115, 0.14); color: #D9A773;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+
+  .primary-btn {
+    height: 42px; border-radius: 12px;
+    background: #EFE9DE; color: #161412;
+    font-size: 13px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    white-space: nowrap;
+  }
+  .hero-foot {
+    font-size: 11px; color: #8E857A;
+    display: flex; align-items: center; gap: 6px; white-space: nowrap;
+  }
+
+  .sec-h {
+    font-size: 11px; font-weight: 650; color: #8A8176;
+    letter-spacing: 0.04em;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+
+  .card {
+    background: #1D1A17;
+    border: 1px solid rgba(244, 239, 230, 0.07);
+    border-radius: 15px;
+    padding: 4px 14px;
+    display: flex; flex-direction: column;
+  }
+  .perm-row {
+    padding: 12px 0;
+    border-top: 1px solid rgba(244, 239, 230, 0.06);
+    display: flex; align-items: flex-start; gap: 10px;
+  }
+  .perm-row:first-child { border-top: none; }
+  .p-ico {
+    width: 28px; height: 28px; border-radius: 8px;
+    background: rgba(217, 167, 115, 0.12); color: #D9A773;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    margin-top: 1px;
+  }
+  .p-ico.opt { background: rgba(244, 239, 230, 0.05); color: #8E857A; }
+  .p-body { flex: 1; min-width: 0; }
+  .p-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .p-title { font-size: 12.5px; font-weight: 600; color: #F2ECE3; white-space: nowrap; }
+  .p-tag { font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 999px; white-space: nowrap; flex-shrink: 0; }
+  .p-tag.ok { background: rgba(136, 179, 151, 0.14); color: #88B397; }
+  .p-tag.opt { background: rgba(244, 239, 230, 0.07); color: #9C9387; }
+  .p-desc { font-size: 11px; color: #8E857A; line-height: 1.45; margin-top: 3px; }
+
+  .hint-foot {
+    margin-top: auto;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: #1A1714;
+    border: 1px solid rgba(244, 239, 230, 0.05);
+    font-size: 11px; color: #8A8176; line-height: 1.5;
+  }
+
+  /* Right column */
+  .seg-card {
+    background: #1D1A17; border: 1px solid rgba(244, 239, 230, 0.07);
+    border-radius: 15px; padding: 14px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .seg-bar {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+    background: #13110F; padding: 3px; border-radius: 10px;
+  }
+  .seg-item {
+    padding: 7px 6px; border-radius: 8px; text-align: center;
+    font-size: 11.5px; font-weight: 600; color: #8A8176;
+    white-space: nowrap;
+  }
+  .seg-item.on { background: #EFE9DE; color: #161412; font-weight: 700; }
+
+  .seg-note { font-size: 11px; color: #9C9387; line-height: 1.45; }
+
+  .div { height: 1px; background: rgba(244, 239, 230, 0.06); }
+
+  .model-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .m-left { min-width: 0; }
+  .m-t { font-size: 12.5px; font-weight: 600; color: #EFE9DE; white-space: nowrap; }
+  .m-s { font-size: 11px; color: #8A8176; margin-top: 2px; white-space: nowrap; }
+  .m-pill {
+    font-size: 11px; font-weight: 600; color: #D9A773;
+    background: rgba(217, 167, 115, 0.14); padding: 4px 10px; border-radius: 8px;
+    font-family: ui-monospace, monospace; white-space: nowrap; flex-shrink: 0;
+  }
+
+  .g-row {
+    padding: 11px 0; border-top: 1px solid rgba(244, 239, 230, 0.06);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .g-row:first-child { border-top: none; }
+  .g-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .g-key {
+    width: 64px; text-align: center; flex-shrink: 0;
+    font-size: 11px; font-weight: 650; color: #EFE9DE;
+    background: #27231E; border: 1px solid rgba(244, 239, 230, 0.08);
+    padding: 4px 0; border-radius: 8px; white-space: nowrap;
+  }
+  .g-text { min-width: 0; }
+  .g-name { font-size: 12.5px; font-weight: 600; color: #F2ECE3; white-space: nowrap; }
+  .g-hint { font-size: 11px; color: #8A8176; margin-top: 2px; white-space: nowrap; }
+  .g-val {
+    font-size: 11px; color: #D9A773;
+    display: flex; align-items: center; gap: 2px;
+    white-space: nowrap; flex-shrink: 0;
+  }
+
+  .toggles {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px;
+  }
+  .tog-item {
+    background: #1D1A17; border: 1px solid rgba(244, 239, 230, 0.07);
+    border-radius: 13px; padding: 11px 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .tog-t { font-size: 12px; font-weight: 600; color: #F2ECE3; white-space: nowrap; }
+  .tog-s { font-size: 10.5px; color: #8A8176; margin-top: 2px; white-space: nowrap; }
+  .switch {
+    width: 34px; height: 20px; border-radius: 999px;
+    background: #D9A773; padding: 2px;
+    display: flex; justify-content: flex-end; flex-shrink: 0;
+  }
+  .switch i { width: 16px; height: 16px; border-radius: 50%; background: #161412; display: block; }
+
+  .home-bar {
+    height: 24px; display: flex; align-items: center; justify-content: center;
+    background: #141210;
+  }
+  .home-bar span { width: 112px; height: 4px; border-radius: 999px; background: rgba(244, 239, 230, 0.22); }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="sysbar">
+    <span>03:42</span>
+    <span class="dots">•••</span>
+    <span>5G · 88%</span>
+  </div>
+
+  <div class="topbar">
+    <div class="tb-left">
+      <div class="back-btn"><anjian-icon name="chevron-left" size="16"></anjian-icon></div>
+      <span class="tb-title">屏幕翻译</span>
+    </div>
+    <div class="tb-status">
+      <span class="dot-ok"></span>已开启
+    </div>
+  </div>
+
+  <div class="main">
+    <aside class="left">
+      <div class="hero">
+        <div class="hero-top">
+          <div class="orb-preview"><anjian-icon name="scan" size="20"></anjian-icon></div>
+          <div>
+            <div class="hero-h">悬浮球取词与译屏</div>
+            <div class="hero-sub">拖出译段落，图片可圈选</div>
+          </div>
+        </div>
+
+        <div class="lang-bar">
+          <span>自动检测</span>
+          <span class="swap"><anjian-icon name="arrow-right" size="13"></anjian-icon></span>
+          <span>简体中文</span>
+        </div>
+
+        <div class="primary-btn">
+          <anjian-icon name="sparkles" size="15"></anjian-icon>
+          <span>显示悬浮球</span>
+        </div>
+
+        <div class="hero-foot">
+          <anjian-icon name="shield-check" size="13"></anjian-icon>
+          <span>可从下拉快捷开关随时启停</span>
+        </div>
+      </div>
+
+      <div class="sec-h"><span>权限状态</span><span>2 / 3</span></div>
+
+      <div class="card">
+        <div class="perm-row">
+          <div class="p-ico"><anjian-icon name="layers" size="14"></anjian-icon></div>
+          <div class="p-body">
+            <div class="p-top">
+              <span class="p-title">悬浮窗</span>
+              <span class="p-tag ok">已开启</span>
+            </div>
+            <div class="p-desc">显示贴边浮球与译文卡片</div>
+          </div>
+        </div>
+
+        <div class="perm-row">
+          <div class="p-ico"><anjian-icon name="accessibility" size="14"></anjian-icon></div>
+          <div class="p-body">
+            <div class="p-top">
+              <span class="p-title">无障碍服务</span>
+              <span class="p-tag ok">已开启</span>
+            </div>
+            <div class="p-desc">直读文字，单帧截屏免反复授权</div>
+          </div>
+        </div>
+
+        <div class="perm-row">
+          <div class="p-ico opt"><anjian-icon name="cast" size="14"></anjian-icon></div>
+          <div class="p-body">
+            <div class="p-top">
+              <span class="p-title">屏幕共享</span>
+              <span class="p-tag opt">按需开启</span>
+            </div>
+            <div class="p-desc">仅视频或游戏连续字幕时启用</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hint-foot">
+        默认优先走无障碍直读与单帧截屏，锁屏不会中断，也不占用系统录屏状态。
+      </div>
+    </aside>
+
+    <section class="right">
+      <div class="sec-h"><span>翻译策略</span></div>
+
+      <div class="seg-card">
+        <div class="seg-bar">
+          <span class="seg-item on">离线先出 + AI</span>
+          <span class="seg-item">仅 AI 流式</span>
+          <span class="seg-item">仅离线</span>
+        </div>
+        <div class="seg-note">先用本地包快速出大意，再由轻模型流式润色。</div>
+        <div class="div"></div>
+        <div class="model-row">
+          <div class="m-left">
+            <div class="m-t">快速翻译模型</div>
+            <div class="m-s">独立于文档精读，优先选低延迟模型</div>
+          </div>
+          <span class="m-pill">flash-lite</span>
+        </div>
+      </div>
+
+      <div class="sec-h"><span>悬浮球手势</span><span>自定义</span></div>
+
+      <div class="card">
+        <div class="g-row">
+          <div class="g-left">
+            <span class="g-key">拖出</span>
+            <div class="g-text">
+              <div class="g-name">选区秒译</div>
+              <div class="g-hint">吸附文字段落，图片自动识别</div>
+            </div>
+          </div>
+          <span class="g-val">默认<anjian-icon name="chevron-right" size="13"></anjian-icon></span>
+        </div>
+
+        <div class="g-row">
+          <div class="g-left">
+            <span class="g-key">轻点</span>
+            <div class="g-text">
+              <div class="g-name">展开快捷轮盘</div>
+              <div class="g-hint">圈选 · 全屏译 · 取字 · 回译</div>
+            </div>
+          </div>
+          <span class="g-val">轮盘<anjian-icon name="chevron-right" size="13"></anjian-icon></span>
+        </div>
+
+        <div class="g-row">
+          <div class="g-left">
+            <span class="g-key">双击</span>
+            <div class="g-text">
+              <div class="g-name">全屏双语译</div>
+              <div class="g-hint">当前页原位对照，再点收起</div>
+            </div>
+          </div>
+          <span class="g-val">全屏译<anjian-icon name="chevron-right" size="13"></anjian-icon></span>
+        </div>
+
+        <div class="g-row">
+          <div class="g-left">
+            <span class="g-key">长按</span>
+            <div class="g-text">
+              <div class="g-name">冻结屏圈选</div>
+              <div class="g-hint">适合漫画、菜单与图片细读</div>
+            </div>
+          </div>
+          <span class="g-val">圈选<anjian-icon name="chevron-right" size="13"></anjian-icon></span>
+        </div>
+      </div>
+
+      <div class="sec-h"><span>显示与隐私</span></div>
+
+      <div class="toggles">
+        <div class="tog-item">
+          <div>
+            <div class="tog-t">贴边自动半隐</div>
+            <div class="tog-s">闲置 2 秒收为细条</div>
+          </div>
+          <span class="switch"><i></i></span>
+        </div>
+        <div class="tog-item">
+          <div>
+            <div class="tog-t">显示假名注音</div>
+            <div class="tog-s">原文上方标读音</div>
+          </div>
+          <span class="switch"><i></i></span>
+        </div>
+        <div class="tog-item">
+          <div>
+            <div class="tog-t">折叠屏避中缝</div>
+            <div class="tog-s">译卡靠对侧半屏</div>
+          </div>
+          <span class="switch"><i></i></span>
+        </div>
+        <div class="tog-item">
+          <div>
+            <div class="tog-t">敏感页自动隐藏</div>
+            <div class="tog-s">银行与密码框拒读</div>
+          </div>
+          <span class="switch"><i></i></span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="home-bar"><span></span></div>
+</div>
+</body>
+</html>

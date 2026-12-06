@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: #141210; color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "PingFang SC", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell { height: 100%; display: flex; flex-direction: column; }
+  .sysbar {
+    height: 34px; padding: 0 20px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; font-weight: 600; color: #8E857A;
+  }
+  .main { flex: 1; display: flex; min-height: 0; border-top: 1px solid rgba(244,239,230,0.06); }
+
+  /* Left: Gojuon 50-Sound Quick Reference (364px) */
+  .left {
+    width: 364px; border-right: 1px solid rgba(244,239,230,0.07);
+    padding: 16px 16px; display: flex; flex-direction: column; gap: 12px;
+    background: #141210;
+  }
+  .head-row { display: flex; justify-content: space-between; align-items: center; }
+  .h-title { font-size: 16px; font-weight: 700; }
+  .pill-warm { font-size: 10.5px; font-weight: 600; color: #D9A773; background: rgba(217,167,115,0.14); padding: 3px 8px; border-radius: 999px; }
+
+  .seg {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+    background: #13110F; border: 1px solid rgba(244,239,230,0.06);
+    padding: 3px; border-radius: 10px;
+  }
+  .seg span { text-align: center; font-size: 11.5px; padding: 6px; border-radius: 8px; color: #8A8176; }
+  .seg span.on { background: #EFE9DE; color: #161412; font-weight: 700; }
+
+  .kana-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .kcell {
+    background: #1B1815; border: 1px solid rgba(244,239,230,0.06);
+    border-radius: 11px; padding: 8px 4px;
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+  }
+  .kcell.on {
+    background: rgba(217,167,115,0.14); border-color: rgba(217,167,115,0.42);
+  }
+  .k-hira { font-size: 18px; font-weight: 700; color: #F4EFE6; line-height: 1.1; }
+  .k-kata { font-size: 11px; color: #D9A773; font-weight: 600; }
+  .k-roma { font-size: 9.5px; color: #7C7368; font-family: ui-monospace, monospace; }
+
+  .kana-detail {
+    margin-top: auto;
+    background: #1D1A17; border: 1px solid rgba(217,167,115,0.28);
+    border-radius: 14px; padding: 12px 14px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .kd-l { display: flex; align-items: center; gap: 12px; }
+  .kd-big { font-size: 32px; font-weight: 800; color: #EFE9DE; line-height: 1; }
+  .kd-btn {
+    background: #EFE9DE; color: #161412; font-size: 11.5px; font-weight: 700;
+    padding: 7px 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 5px;
+  }
+
+  /* Right: Tax / FX Calculator + Japanese Era Converter (316px) */
+  .right {
+    flex: 1; background: #161411; padding: 16px 18px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .sec { font-size: 10.5px; font-weight: 700; color: #8A8176; letter-spacing: 0.05em; }
+  .card {
+    background: #1D1A17; border: 1px solid rgba(244,239,230,0.07);
+    border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 11px;
+  }
+  .amt-box {
+    background: #13110F; border: 1px solid rgba(244,239,230,0.07);
+    border-radius: 12px; padding: 12px 14px;
+    display: flex; justify-content: space-between; align-items: baseline;
+  }
+  .amt-lbl { font-size: 11px; color: #8A8176; }
+  .amt-val { font-size: 26px; font-weight: 700; font-family: ui-monospace, monospace; color: #F4EFE6; }
+
+  .res-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .res-box {
+    background: #151310; border: 1px solid rgba(244,239,230,0.06);
+    border-radius: 11px; padding: 10px 11px;
+  }
+  .res-box.warm { border-color: rgba(217,167,115,0.32); background: rgba(217,167,115,0.08); }
+  .res-k { font-size: 10px; color: #9A9084; }
+  .res-v { font-size: 16px; font-weight: 700; font-family: ui-monospace, monospace; color: #F4EFE6; margin-top: 3px; }
+  .res-box.warm .res-v { color: #E2B47E; }
+
+  .keypad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .key {
+    height: 38px; border-radius: 10px; background: #181512;
+    border: 1px solid rgba(244,239,230,0.06);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 600; color: #E6DFD3;
+    font-family: ui-monospace, monospace;
+  }
+  .key.op { color: #D9A773; background: rgba(217,167,115,0.10); border-color: rgba(217,167,115,0.22); }
+
+  .era-row {
+    display: flex; justify-content: space-between; align-items: center;
+    background: #151310; border: 1px solid rgba(244,239,230,0.06);
+    border-radius: 11px; padding: 9px 12px; font-size: 12px;
+  }
+  .era-row b { color: #D9A773; font-family: ui-monospace, monospace; }
+
+  .bnav {
+    height: 58px; padding: 0 36px 8px;
+    border-top: 1px solid rgba(244,239,230,0.07); background: #141210;
+    display: grid; grid-template-columns: repeat(4, 1fr); align-items: center;
+  }
+  .bn { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; color: #7C7368; }
+  .bn.on { color: #D9A773; font-weight: 600; }
+  .bn.on .bn-pill { background: rgba(217,167,115,0.16); padding: 3px 16px; border-radius: 999px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="sysbar"><span>08:48</span><span>•••</span><span>5G · 100%</span></div>
+  <div class="main">
+    <section class="left">
+      <div class="head-row">
+        <span class="h-title">五十音速查</span>
+        <span class="pill-warm">点击发声 · 离线</span>
+      </div>
+
+      <div class="seg">
+        <span class="on">清音</span>
+        <span>浊音 / 半浊</span>
+        <span>拗音</span>
+      </div>
+
+      <div class="kana-grid">
+        <div class="kcell"><span class="k-hira">あ</span><span class="k-kata">ア</span><span class="k-roma">a</span></div>
+        <div class="kcell"><span class="k-hira">い</span><span class="k-kata">イ</span><span class="k-roma">i</span></div>
+        <div class="kcell"><span class="k-hira">う</span><span class="k-kata">ウ</span><span class="k-roma">u</span></div>
+        <div class="kcell"><span class="k-hira">え</span><span class="k-kata">エ</span><span class="k-roma">e</span></div>
+        <div class="kcell"><span class="k-hira">お</span><span class="k-kata">オ</span><span class="k-roma">o</span></div>
+
+        <div class="kcell"><span class="k-hira">か</span><span class="k-kata">カ</span><span class="k-roma">ka</span></div>
+        <div class="kcell"><span class="k-hira">き</span><span class="k-kata">キ</span><span class="k-roma">ki</span></div>
+        <div class="kcell"><span class="k-hira">く</span><span class="k-kata">ク</span><span class="k-roma">ku</span></div>
+        <div class="kcell"><span class="k-hira">け</span><span class="k-kata">ケ</span><span class="k-roma">ke</span></div>
+        <div class="kcell"><span class="k-hira">こ</span><span class="k-kata">コ</span><span class="k-roma">ko</span></div>
+
+        <div class="kcell"><span class="k-hira">さ</span><span class="k-kata">サ</span><span class="k-roma">sa</span></div>
+        <div class="kcell"><span class="k-hira">し</span><span class="k-kata">シ</span><span class="k-roma">shi</span></div>
+        <div class="kcell"><span class="k-hira">す</span><span class="k-kata">ス</span><span class="k-roma">su</span></div>
+        <div class="kcell"><span class="k-hira">せ</span><span class="k-kata">セ</span><span class="k-roma">se</span></div>
+        <div class="kcell"><span class="k-hira">そ</span><span class="k-kata">ソ</span><span class="k-roma">so</span></div>
+
+        <div class="kcell"><span class="k-hira">た</span><span class="k-kata">タ</span><span class="k-roma">ta</span></div>
+        <div class="kcell"><span class="k-hira">ち</span><span class="k-kata">チ</span><span class="k-roma">chi</span></div>
+        <div class="kcell on"><span class="k-hira">つ</span><span class="k-kata">ツ</span><span class="k-roma">tsu</span></div>
+        <div class="kcell"><span class="k-hira">て</span><span class="k-kata">テ</span><span class="k-roma">te</span></div>
+        <div class="kcell"><span class="k-hira">と</span><span class="k-kata">ト</span><span class="k-roma">to</span></div>
+
+        <div class="kcell"><span class="k-hira">な</span><span class="k-kata">ナ</span><span class="k-roma">na</span></div>
+        <div class="kcell"><span class="k-hira">に</span><span class="k-kata">ニ</span><span class="k-roma">ni</span></div>
+        <div class="kcell"><span class="k-hira">ぬ</span><span class="k-kata">ヌ</span><span class="k-roma">nu</span></div>
+        <div class="kcell"><span class="k-hira">ね</span><span class="k-kata">ネ</span><span class="k-roma">ne</span></div>
+        <div class="kcell"><span class="k-hira">の</span><span class="k-kata">ノ</span><span class="k-roma">no</span></div>
+
+        <div class="kcell"><span class="k-hira">は</span><span class="k-kata">ハ</span><span class="k-roma">ha</span></div>
+        <div class="kcell"><span class="k-hira">ひ</span><span class="k-kata">ヒ</span><span class="k-roma">hi</span></div>
+        <div class="kcell"><span class="k-hira">ふ</span><span class="k-kata">フ</span><span class="k-roma">fu</span></div>
+        <div class="kcell"><span class="k-hira">へ</span><span class="k-kata">ヘ</span><span class="k-roma">he</span></div>
+        <div class="kcell"><span class="k-hira">ほ</span><span class="k-kata">ホ</span><span class="k-roma">ho</span></div>
+      </div>
+
+      <div class="kana-detail">
+        <div class="kd-l">
+          <div class="kd-big">つ</div>
+          <div>
+            <div style="font-size:13px;font-weight:700;">片假名 ツ · 罗马音 tsu</div>
+            <div style="font-size:11px;color:#9A9084;margin-top:2px;">易混：シ (shi) 两点横排 / ツ (tsu) 竖排</div>
+          </div>
+        </div>
+        <span class="kd-btn"><anjian-icon name="volume-2" size="13"></anjian-icon>发音</span>
+      </div>
+    </section>
+
+    <aside class="right">
+      <div class="sec">日本消费税 & 汇率速算</div>
+      <div class="card">
+        <div class="amt-box">
+          <span class="amt-lbl">未税标价 (JPY)</span>
+          <span class="amt-val">¥ 5,800</span>
+        </div>
+
+        <div class="seg">
+          <span>8% 外带</span>
+          <span class="on">10% 堂食</span>
+          <span>免税 -10%</span>
+        </div>
+
+        <div class="res-grid">
+          <div class="res-box warm">
+            <div class="res-k">含税实付 (JPY)</div>
+            <div class="res-v">¥ 6,380</div>
+          </div>
+          <div class="res-box">
+            <div class="res-k">约合人民币 (0.047)</div>
+            <div class="res-v">≈ ¥ 299.9</div>
+          </div>
+        </div>
+
+        <div class="keypad">
+          <div class="key">7</div><div class="key">8</div><div class="key">9</div><div class="key op">C</div>
+          <div class="key">4</div><div class="key">5</div><div class="key">6</div><div class="key op">00</div>
+          <div class="key">1</div><div class="key">2</div><div class="key">3</div><div class="key op">⌫</div>
+        </div>
+      </div>
+
+      <div class="sec">和历 · 西历填表速查</div>
+      <div class="card" style="gap:8px;">
+        <div class="era-row"><span>令和 8 年（今年）</span><b>2026 年</b></div>
+        <div class="era-row"><span>平成 10 年（常见出生）</span><b>1998 年 · 28 岁</b></div>
+        <div class="era-row"><span>昭和 64 年 / 平成元年</span><b>1989 年</b></div>
+      </div>
+    </aside>
+  </div>
+
+  <nav class="bnav">
+    <div class="bn on"><span class="bn-pill"><anjian-icon name="bookmarks" size="18"></anjian-icon></span><span>记录</span></div>
+    <div class="bn"><anjian-icon name="camera" size="18"></anjian-icon><span>拍照</span></div>
+    <div class="bn"><anjian-icon name="mic" size="18"></anjian-icon><span>录音</span></div>
+    <div class="bn"><anjian-icon name="sliders-horizontal" size="18"></anjian-icon><span>设置</span></div>
+  </nav>
+</div>
+</body>
+</html>

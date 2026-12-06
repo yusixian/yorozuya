@@ -15,21 +15,28 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -44,10 +51,14 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 
 /**
@@ -552,4 +563,327 @@ fun YorozuyaCard(
             content = content,
         )
     }
+}
+
+/**
+ * 统一静奢弹窗容器（彻底替代笨重圆鼓鼓的默认 Material 3 AlertDialog）：
+ * 18dp 圆角 #1D1A17 + 1dp 细发丝边 + 紧凑头栏 + 底部对齐操作条，折叠屏下最大宽 440dp 居中克制呈现。
+ */
+@Composable
+fun YorozuyaDialog(
+    title: String,
+    onDismissRequest: () -> Unit,
+    subtitle: String? = null,
+    headerAction: (@Composable () -> Unit)? = null,
+    maxWidth: Dp = 440.dp,
+    scrollableBody: Boolean = false,
+    actions: @Composable RowScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val extColors = LocalYorozuyaColors.current
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                modifier = Modifier
+                    .widthIn(max = maxWidth)
+                    .fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = extColors.cardSurface,
+                border = BorderStroke(1.dp, extColors.hairline.copy(alpha = if (extColors.isDark) 0.14f else 1f)),
+                shadowElevation = 18.dp,
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // 顶部标题栏
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (!subtitle.isNullOrBlank()) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        headerAction?.invoke()
+                    }
+                    HorizontalDivider(color = extColors.hairline)
+
+                    // 主体内容
+                    val bodyMod = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .then(if (scrollableBody) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                        .padding(horizontal = 18.dp, vertical = 14.dp)
+                    Column(
+                        modifier = bodyMod,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        content = content,
+                    )
+
+                    // 底部操作区
+                    HorizontalDivider(color = extColors.hairline)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(extColors.recessedSurface.copy(alpha = 0.55f))
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = actions,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 带上方精致小标签的凹槽输入框（彻底替代割裂边框的默认 M3 OutlinedTextField）。
+ */
+@Composable
+fun YorozuyaLabeledField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "",
+    singleLine: Boolean = true,
+    minHeight: Dp = if (singleLine) 40.dp else 72.dp,
+    isPassword: Boolean = false,
+) {
+    val extColors = LocalYorozuyaColors.current
+    val textColor = MaterialTheme.colorScheme.onSurface
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+            color = mutedColor,
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = minHeight)
+                .clip(RoundedCornerShape(11.dp))
+                .background(extColors.recessedSurface)
+                .border(1.dp, extColors.hairline.copy(alpha = if (extColors.isDark) 0.14f else 1f), RoundedCornerShape(11.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
+        ) {
+            if (value.isEmpty() && placeholder.isNotEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = mutedColor.copy(alpha = 0.65f),
+                    maxLines = if (singleLine) 1 else 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = singleLine,
+                visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
+                textStyle = TextStyle(
+                    color = textColor,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                ),
+                cursorBrush = SolidColor(extColors.brandWarm),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/**
+ * 轻量圆角单选胶囊（替代笨重 M3 FilterChip）。
+ */
+@Composable
+fun YorozuyaChoiceChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val extColors = LocalYorozuyaColors.current
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary else extColors.recessedSurface,
+            )
+            .border(
+                width = 1.dp,
+                color = if (selected) MaterialTheme.colorScheme.primary else extColors.hairline.copy(alpha = if (extColors.isDark) 0.14f else 1f),
+                shape = RoundedCornerShape(999.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.5.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            ),
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * 圆角焦糖复选框（替代默认 M3 方框 Checkbox）。
+ */
+@Composable
+fun YorozuyaCheckbox(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val extColors = LocalYorozuyaColors.current
+    val bg by animateColorAsState(
+        targetValue = if (checked) extColors.brandWarm else extColors.recessedSurface,
+        animationSpec = tween(140),
+        label = "chkBg",
+    )
+    Box(
+        modifier = modifier
+            .size(20.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(bg)
+            .border(
+                width = 1.dp,
+                color = if (checked) extColors.brandWarm else extColors.hairline.copy(alpha = if (extColors.isDark) 0.22f else 1f),
+                shape = RoundedCornerShape(6.dp),
+            )
+            .clickable { onCheckedChange(!checked) },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (checked) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = Color(0xFF161412),
+                modifier = Modifier.size(14.dp),
+            )
+        }
+    }
+}
+
+/**
+ * 弹窗内精致列表选项行（替代弹窗内平铺的默认 TextButton）。
+ */
+@Composable
+fun YorozuyaDialogOptionRow(
+    title: String,
+    subtitle: String? = null,
+    selected: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val extColors = LocalYorozuyaColors.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(11.dp))
+            .background(
+                if (selected) extColors.brandWarm.copy(alpha = 0.14f) else extColors.recessedSurface,
+            )
+            .border(
+                width = 1.dp,
+                color = if (selected) extColors.brandWarm.copy(alpha = 0.38f) else extColors.hairline,
+                shape = RoundedCornerShape(11.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = if (selected) extColors.brandWarm else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (selected) {
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = extColors.brandWarm,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+/**
+ * 静奢风格下拉菜单容器（统一深咖圆角与细发丝边框）。
+ */
+@Composable
+fun YorozuyaDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val extColors = LocalYorozuyaColors.current
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        containerColor = extColors.cardSurface,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, extColors.hairline.copy(alpha = if (extColors.isDark) 0.14f else 1f)),
+        tonalElevation = 0.dp,
+        shadowElevation = 10.dp,
+        content = content,
+    )
 }
