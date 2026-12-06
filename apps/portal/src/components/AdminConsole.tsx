@@ -23,7 +23,43 @@ import {
   X,
 } from "lucide-react";
 
+import {
+  AiUsageDrawer,
+  fmtEstimatedJpy,
+  fmtEstimatedUsd,
+  fmtRelativeTime,
+  fmtTokens,
+} from "@/components/AiUsageDrawer";
+
 type AdminTab = "users" | "ai" | "storage" | "releases" | "bugs";
+
+interface UserAiUsageBrief {
+  totalTokens: number;
+  inputTokens: number;
+  outputTokens: number;
+  requestCount: number;
+  successCount: number;
+  estimatedCostMicroUsd: number;
+  lastUsedAt: string | null;
+  recentDailyTokens: number[];
+}
+
+interface AdminAiSummary {
+  days: number;
+  totalTokens: number;
+  inputTokens: number;
+  outputTokens: number;
+  requestCount: number;
+  successCount: number;
+  activeUserCount: number;
+  estimatedCostMicroUsd: number;
+  topProfile: {
+    profileId: string | null;
+    profileName: string;
+    sharePercent: number;
+    successRatePercent: number;
+  } | null;
+}
 
 interface UserRow {
   id: string;
@@ -37,6 +73,7 @@ interface UserRow {
   storageObjectCount: number;
   backupCount: number;
   screenshotCount: number;
+  aiUsage?: UserAiUsageBrief;
 }
 
 interface InviteRow {
@@ -203,6 +240,9 @@ export function AdminConsole({
   const [loading, setLoading] = useState(false);
 
   const [users, setUsers] = useState<UserRow[]>([]);
+  const [aiSummary, setAiSummary] = useState<AdminAiSummary | null>(null);
+  const [usageDays, setUsageDays] = useState<7 | 30 | 90>(30);
+  const [usageDrawerUser, setUsageDrawerUser] = useState<UserRow | null>(null);
   const [invites, setInvites] = useState<InviteRow[]>([]);
   const [aiProfiles, setAiProfiles] = useState<AiProfileRow[]>([]);
   const [storageSettings, setStorageSettings] = useState<StorageSettingsView | null>(null);
@@ -294,7 +334,7 @@ export function AdminConsole({
     setLoading(true);
     try {
       const [uRes, invRes, aiRes, stRes, relRes, ghRes, bugRes] = await Promise.all([
-        fetch("/api/admin/users"),
+        fetch(`/api/admin/users?usageDays=${usageDays}`),
         fetch("/api/admin/invites"),
         fetch("/api/admin/ai-configs"),
         fetch("/api/admin/storage"),
@@ -316,6 +356,7 @@ export function AdminConsole({
         bugRes.json(),
       ]);
       setUsers(uData.users || []);
+      setAiSummary(uData.aiSummary || null);
       setInvites(invData.invites || []);
       setAiProfiles(aiData.profiles || []);
       if (stData.settings) {
@@ -350,7 +391,7 @@ export function AdminConsole({
     } finally {
       setLoading(false);
     }
-  }, [bugFilter, router, showToast]);
+  }, [bugFilter, router, showToast, usageDays]);
 
   useEffect(() => {
     loadAll();
@@ -749,14 +790,58 @@ export function AdminConsole({
         {/* ======================== TAB 1: USERS ======================== */}
         {tab === "users" && (
           <div className="space-y-6">
+            {/* 云端 AI 总览 KPI */}
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-2xl border border-[#D9A773]/35 bg-gradient-to-b from-[#D9A773]/10 to-[#1F1C18] p-4">
+                <div className="text-[11px] text-[#9C9387]">{usageDays}天估算</div>
+                <div className="mt-1.5 whitespace-nowrap font-mono text-xl font-bold text-[#E2B47E]">
+                  {fmtEstimatedJpy(aiSummary?.estimatedCostMicroUsd ?? 0)}
+                </div>
+                <div className="mt-1 whitespace-nowrap font-mono text-[11px] text-[#70685E]">
+                  ~{fmtEstimatedUsd(aiSummary?.estimatedCostMicroUsd ?? 0)}
+                </div>
+              </div>
+              <div className="rounded-2xl border border-[#F4EFE6]/10 bg-[#1F1C18] p-4">
+                <div className="text-[11px] text-[#9C9387]">{usageDays}天 Token</div>
+                <div className="mt-1.5 whitespace-nowrap font-mono text-xl font-bold text-[#F4EFE6]">
+                  {fmtTokens(aiSummary?.totalTokens ?? 0)}
+                </div>
+                <div className="mt-1 whitespace-nowrap font-mono text-[11px] text-[#70685E]">
+                  {aiSummary?.activeUserCount ?? 0} 人 · {aiSummary?.requestCount ?? 0} 次
+                </div>
+              </div>
+              <div className="rounded-2xl border border-[#F4EFE6]/10 bg-[#1F1C18] p-4">
+                <div className="text-[11px] text-[#9C9387]">主力配置</div>
+                <div className="mt-2 truncate text-sm font-bold text-[#F4EFE6]">
+                  {aiSummary?.topProfile?.profileName ?? "暂无记录"}
+                </div>
+                <div className="mt-1.5 whitespace-nowrap font-mono text-[11px] text-[#70685E]">
+                  {aiSummary?.topProfile
+                    ? `${aiSummary.topProfile.sharePercent}% · ${aiSummary.topProfile.successRatePercent}% 成功`
+                    : "等待上报"}
+                </div>
+              </div>
+            </div>
+
             {/* 用户列表 */}
             <section className="rounded-2xl border border-[#F4EFE6]/10 bg-[#1F1C18] p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-base font-semibold">用户列表（亲友与管理员）</h2>
-                  <p className="text-xs text-[#9C9387]">
-                    可直接为亲友生成 6 位配对码（App 内免输密码开箱），分配云端 AI 配置，并查看每人云端存储用量。
-                  </p>
+                <h2 className="text-base font-semibold">用户</h2>
+                <div className="inline-flex rounded-lg border border-[#F4EFE6]/10 bg-[#12100E] p-0.5 text-[11px]">
+                  {([7, 30, 90] as const).map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setUsageDays(d)}
+                      className={`whitespace-nowrap rounded-md px-2.5 py-1 transition ${
+                        usageDays === d
+                          ? "bg-[#28241F] font-semibold text-[#E2B47E]"
+                          : "text-[#9C9387] hover:text-[#F4EFE6]"
+                      }`}
+                    >
+                      {d}天
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -764,101 +849,150 @@ export function AdminConsole({
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-[#F4EFE6]/10 text-[#9C9387]">
                     <tr>
-                      <th className="py-2.5 pr-4">用户</th>
-                      <th className="py-2.5 pr-4">状态</th>
-                      <th className="py-2.5 pr-4">云端 AI 配置</th>
-                      <th className="py-2.5 pr-4">云端用量（备份 + 截图）</th>
-                      <th className="py-2.5 text-right">操作</th>
+                      <th className="whitespace-nowrap py-2.5 pr-4">用户</th>
+                      <th className="whitespace-nowrap py-2.5 pr-4">状态</th>
+                      <th className="whitespace-nowrap py-2.5 pr-4">云端 AI</th>
+                      <th className="whitespace-nowrap py-2.5 pr-4">{usageDays}天用量</th>
+                      <th className="whitespace-nowrap py-2.5 pr-4">存储</th>
+                      <th className="whitespace-nowrap py-2.5 text-right">操作</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F4EFE6]/5">
-                    {users.map((u) => (
-                      <tr key={u.id} className="hover:bg-[#28241F]/50">
-                        <td className="py-3 pr-4">
-                          <div className="font-medium text-[#F4EFE6]">
-                            {u.name}
-                            {u.role === "admin" && (
-                              <span className="ml-1.5 rounded bg-[#27211B] px-1.5 py-0.5 text-[10px] text-[#D9A773]">
-                                管理员
+                    {users.map((u) => {
+                      const ai = u.aiUsage;
+                      const bars = ai?.recentDailyTokens ?? [0, 0, 0, 0, 0];
+                      const maxBar = Math.max(1, ...bars);
+                      const isDrawerOpen = usageDrawerUser?.id === u.id;
+                      return (
+                        <tr
+                          key={u.id}
+                          onClick={() => setUsageDrawerUser(u)}
+                          className={`cursor-pointer transition ${
+                            isDrawerOpen ? "bg-[#D9A773]/10" : "hover:bg-[#28241F]/50"
+                          }`}
+                        >
+                          <td className="py-3 pr-4">
+                            <div className="whitespace-nowrap font-medium text-[#F4EFE6]">
+                              {u.name}
+                              {u.role === "admin" && (
+                                <span className="ml-1.5 rounded bg-[#27211B] px-1.5 py-0.5 text-[10px] text-[#D9A773]">
+                                  管理员
+                                </span>
+                              )}
+                            </div>
+                            <div className="whitespace-nowrap text-[11px] text-[#70685E]">{u.email}</div>
+                          </td>
+                          <td className="whitespace-nowrap py-3 pr-4">
+                            {u.banned ? (
+                              <span className="inline-block whitespace-nowrap rounded bg-[#E05263]/15 px-2 py-0.5 text-[11px] text-[#E05263]">
+                                已禁用
+                              </span>
+                            ) : (
+                              <span className="inline-block whitespace-nowrap rounded bg-[#88B397]/15 px-2 py-0.5 text-[11px] text-[#88B397]">
+                                正常
                               </span>
                             )}
-                          </div>
-                          <div className="text-[11px] text-[#9C9387]">{u.email}</div>
-                        </td>
-                        <td className="py-3 pr-4">
-                          {u.banned ? (
-                            <span className="rounded bg-[#E05263]/15 px-2 py-0.5 text-[11px] text-[#E05263]">
-                              已禁用
-                            </span>
-                          ) : (
-                            <span className="rounded bg-[#88B397]/15 px-2 py-0.5 text-[11px] text-[#88B397]">
-                              正常
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 pr-4">
-                          {u.assignments.length === 0 ? (
-                            <span className="text-[#9C9387]">未分配</span>
-                          ) : (
-                            <div className="flex flex-wrap gap-1">
-                              {u.assignments.map((a) => {
-                                const p = aiProfiles.find((x) => x.id === a.profileId);
-                                return (
-                                  <span
-                                    key={a.profileId}
-                                    className="rounded bg-[#28241F] px-2 py-0.5 text-[11px] text-[#F4EFE6]"
-                                  >
-                                    {p?.name || a.profileId.slice(0, 6)}
-                                    {a.isDefault ? " ★" : ""}
-                                  </span>
-                                );
-                              })}
+                          </td>
+                          <td className="py-3 pr-4">
+                            {u.assignments.length === 0 ? (
+                              <span className="whitespace-nowrap text-[#70685E]">未分配</span>
+                            ) : (
+                              <div className="flex flex-col items-start gap-1">
+                                {u.assignments.map((a) => {
+                                  const p = aiProfiles.find((x) => x.id === a.profileId);
+                                  return (
+                                    <span
+                                      key={a.profileId}
+                                      className="whitespace-nowrap rounded bg-[#28241F] px-2 py-0.5 text-[11px] text-[#F4EFE6]"
+                                    >
+                                      {p?.name || a.profileId.slice(0, 6)}
+                                      {a.isDefault ? " ★" : ""}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap py-3 pr-4">
+                            <div className="inline-flex items-center gap-2">
+                              <span className="font-mono font-semibold text-[#E2B47E]">
+                                {fmtTokens(ai?.totalTokens ?? 0)} · {fmtEstimatedJpy(ai?.estimatedCostMicroUsd ?? 0)}
+                              </span>
+                              <span className="inline-flex h-3 items-end gap-0.5">
+                                {bars.map((v, idx) => (
+                                  <i
+                                    key={idx}
+                                    className="block w-[3px] rounded-sm bg-[#D9A773]/80"
+                                    style={{
+                                      height: `${v > 0 ? Math.max(20, Math.round((v / maxBar) * 100)) : 12}%`,
+                                      opacity: v > 0 ? 0.85 : 0.2,
+                                    }}
+                                  />
+                                ))}
+                              </span>
                             </div>
-                          )}
-                        </td>
-                        <td className="py-3 pr-4">
-                          <div className="font-mono text-[#F4EFE6]">{fmtBytes(u.storageBytes)}</div>
-                          <div className="text-[11px] text-[#9C9387]">
-                            备份 {u.backupCount} · 截图 {u.screenshotCount}
-                          </div>
-                        </td>
-                        <td className="py-3 text-right">
-                          <div className="flex flex-wrap justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleGeneratePairCode(u)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#EFE9DE] px-2.5 py-1 text-[11px] font-medium text-[#161412] hover:bg-[#F7F2EA]"
-                            >
-                              <QrCode className="h-3 w-3" />
-                              配对码
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openAssignModal(u)}
-                              className="rounded-lg border border-[#F4EFE6]/15 px-2.5 py-1 text-[11px] text-[#F4EFE6] hover:border-[#D9A773]"
-                            >
-                              分配 AI
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleResetPassword(u)}
-                              className="rounded-lg border border-[#F4EFE6]/15 px-2.5 py-1 text-[11px] text-[#9C9387] hover:text-[#F4EFE6]"
-                            >
-                              改密
-                            </button>
-                            {u.id !== currentAdmin.id && (
+                            <div className="mt-0.5 font-mono text-[10.5px] text-[#70685E]">
+                              {ai?.requestCount ?? 0} 次 · {fmtRelativeTime(ai?.lastUsedAt ?? null)}
+                            </div>
+                          </td>
+                          <td className="whitespace-nowrap py-3 pr-4">
+                            <div className="font-mono text-[#9C9387]">{fmtBytes(u.storageBytes)}</div>
+                            <div className="text-[10.5px] text-[#70685E]">
+                              备份 {u.backupCount} · 截图 {u.screenshotCount}
+                            </div>
+                          </td>
+                          <td
+                            className="whitespace-nowrap py-3 text-right"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <div className="inline-flex items-center justify-end gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => handleToggleBan(u)}
-                                className="rounded-lg border border-[#F4EFE6]/15 px-2.5 py-1 text-[11px] text-[#9C9387] hover:text-[#E05263]"
+                                onClick={() => setUsageDrawerUser(u)}
+                                className={`whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] transition ${
+                                  isDrawerOpen
+                                    ? "border-[#D9A773]/50 bg-[#D9A773]/15 font-semibold text-[#E2B47E]"
+                                    : "border-[#F4EFE6]/15 text-[#F4EFE6] hover:border-[#D9A773]"
+                                }`}
                               >
-                                {u.banned ? "解禁" : "禁用"}
+                                用量
                               </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                              <button
+                                type="button"
+                                onClick={() => handleGeneratePairCode(u)}
+                                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-[#EFE9DE] px-2.5 py-1 text-[11px] font-medium text-[#161412] hover:bg-[#F7F2EA]"
+                              >
+                                <QrCode className="h-3 w-3" />
+                                配对
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openAssignModal(u)}
+                                className="whitespace-nowrap rounded-lg border border-[#F4EFE6]/15 px-2.5 py-1 text-[11px] text-[#F4EFE6] hover:border-[#D9A773]"
+                              >
+                                分配
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleResetPassword(u)}
+                                className="whitespace-nowrap rounded-lg border border-[#F4EFE6]/15 px-2.5 py-1 text-[11px] text-[#9C9387] hover:text-[#F4EFE6]"
+                              >
+                                改密
+                              </button>
+                              {u.id !== currentAdmin.id && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleBan(u)}
+                                  className="whitespace-nowrap rounded-lg border border-[#F4EFE6]/15 px-2.5 py-1 text-[11px] text-[#9C9387] hover:text-[#E05263]"
+                                >
+                                  {u.banned ? "解禁" : "禁用"}
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -2150,6 +2284,19 @@ export function AdminConsole({
             </div>
           </div>
         </div>
+      )}
+
+      {usageDrawerUser && (
+        <AiUsageDrawer
+          user={{
+            id: usageDrawerUser.id,
+            name: usageDrawerUser.name,
+            email: usageDrawerUser.email,
+          }}
+          assignedCount={usageDrawerUser.assignments.length}
+          days={usageDays}
+          onClose={() => setUsageDrawerUser(null)}
+        />
       )}
     </div>
   );

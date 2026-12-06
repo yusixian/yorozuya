@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class CloudSessionUiState(
     val busy: Boolean = false,
@@ -47,6 +48,7 @@ class CloudSessionManager(
     private val userPreferences: UserPreferencesRepository,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val usageSyncInFlight = AtomicBoolean(false)
     private val _state = MutableStateFlow(CloudSessionUiState())
     val state: StateFlow<CloudSessionUiState> = _state.asStateFlow()
 
@@ -186,6 +188,7 @@ class CloudSessionManager(
                         isError = false,
                     )
                 }
+                syncPendingAiUsageAsync()
                 Result.success(bootstrap)
             },
             onFailure = { e ->
@@ -325,6 +328,53 @@ class CloudSessionManager(
             )
         }
         return syncNow(silent = false).map { Unit }
+    }
+
+    /**
+     * 异步批量上报尚未同步的云端 AI 脱敏用量事件（仅 source == "cloud"，不含任何正文或媒体内容）。
+     */
+    fun syncPendingAiUsageAsync() {
+        if (!usageSyncInFlight.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                val baseUrl = getEffectiveBaseUrl()
+                val token = getSessionToken()
+                if (baseUrl.isBlank() || token.isNullOrBlank()) return@launch
+
+                while (true) {
+                    val pending = repository.getPendingCloudUsageLogs(limit = 50)
+                    if (pending.isEmpty()) break
+                    val payload = pending.map { log ->
+                        CloudAiUsageEventDto(
+                            id = log.id,
+                            cloudProfileId = log.cloudProfileId,
+                            profileName = log.providerName,
+                            protocol = log.protocol,
+                            model = log.model,
+                            operation = log.operation,
+                            scene = log.scene,
+                            success = log.success,
+                            httpStatus = log.httpStatus,
+                            latencyMs = log.latencyMs,
+                            inputTokens = log.inputTokens,
+                            outputTokens = log.outputTokens,
+                            occurredAt = log.createdAt,
+                        )
+                    }
+                    val result = apiClient.reportAiUsageEvents(baseUrl, token, payload)
+                    if (result.isSuccess) {
+                        repository.markRequestLogsSynced(pending.map { it.id })
+                        if (pending.size < 50) break
+                    } else {
+                        break
+                    }
+                }
+            } catch (_: Throwable) {
+                // 静默容错，待下次调用或同步时自动补报
+            } finally {
+                usageSyncInFlight.set(false)
+            }
+        }
     }
 
     private suspend fun clearLocalCloudSession() {

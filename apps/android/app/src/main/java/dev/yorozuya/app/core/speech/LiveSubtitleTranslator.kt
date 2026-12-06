@@ -199,6 +199,7 @@ class LiveSubtitleTranslator(
             systemPrompt = SYSTEM_PROMPT,
             userPrompt = "${contextBlock}请将下面这句话翻译为自然简洁的简体中文：\n$cleaned",
             attachments = emptyList(),
+            scene = "subtitle",
         )
 
         val sb = StringBuilder()

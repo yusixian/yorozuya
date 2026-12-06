@@ -248,6 +248,28 @@ CREATE TABLE IF NOT EXISTS "user_backups" (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "user_backups_user_record_idx" ON "user_backups" ("user_id", "client_record_id");
 CREATE INDEX IF NOT EXISTS "user_backups_user_idx" ON "user_backups" ("user_id");
+
+CREATE TABLE IF NOT EXISTS "ai_usage_events" (
+  "id" text PRIMARY KEY NOT NULL,
+  "user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+  "cloud_profile_id" text REFERENCES "cloud_ai_profiles"("id") ON DELETE SET NULL,
+  "profile_name" text NOT NULL DEFAULT '',
+  "protocol" text NOT NULL DEFAULT 'openai_compatible',
+  "model" text NOT NULL DEFAULT '',
+  "operation" text NOT NULL DEFAULT 'chat_stream',
+  "scene" text NOT NULL DEFAULT 'other',
+  "success" boolean NOT NULL DEFAULT true,
+  "http_status" integer,
+  "latency_ms" integer NOT NULL DEFAULT 0,
+  "input_tokens" integer NOT NULL DEFAULT 0,
+  "output_tokens" integer NOT NULL DEFAULT 0,
+  "estimated_cost_micro_usd" integer NOT NULL DEFAULT 0,
+  "occurred_at" timestamp NOT NULL,
+  "created_at" timestamp NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS "ai_usage_events_user_occurred_idx" ON "ai_usage_events" ("user_id", "occurred_at");
+CREATE INDEX IF NOT EXISTS "ai_usage_events_profile_idx" ON "ai_usage_events" ("cloud_profile_id");
+CREATE INDEX IF NOT EXISTS "ai_usage_events_occurred_idx" ON "ai_usage_events" ("occurred_at");
 `;
 
 /**

@@ -1,6 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import QRCode from "qrcode";
 import { z } from "zod";
+import { getAdminAiUsageOverview } from "@/lib/ai-usage";
 import { auth, getInternalSignupHeaders, requireAdminSession } from "@/lib/auth";
 import { generateSixDigitCode, generateUuidV7, sha256Hex } from "@/lib/crypto";
 import { db, ensureDatabaseSchema } from "@/lib/db";
@@ -15,10 +16,15 @@ export async function GET(request: Request) {
     await requireAdminSession(request.headers);
     await ensureDatabaseSchema();
 
-    const [usersList, assignments, usageSummary] = await Promise.all([
+    const { searchParams } = new URL(request.url);
+    const daysParam = Number(searchParams.get("usageDays") ?? "30");
+    const usageDays = daysParam === 7 || daysParam === 90 ? daysParam : 30;
+
+    const [usersList, assignments, usageSummary, aiOverview] = await Promise.all([
       db.select().from(user).orderBy(desc(user.createdAt)),
       db.select().from(userAiAssignments).where(eq(userAiAssignments.active, true)),
       getStorageUsageSummary(),
+      getAdminAiUsageOverview(usageDays),
     ]);
 
     const usageMap = new Map(usageSummary.byUser.map((u) => [u.userId, u]));
@@ -32,6 +38,7 @@ export async function GET(request: Request) {
     return jsonOk({
       users: usersList.map((u) => {
         const usage = usageMap.get(u.id);
+        const aiUsage = aiOverview.byUser.get(u.id);
         return {
           id: u.id,
           name: u.name,
@@ -44,8 +51,29 @@ export async function GET(request: Request) {
           storageObjectCount: usage?.objectCount ?? 0,
           backupCount: usage?.backupCount ?? 0,
           screenshotCount: usage?.screenshotCount ?? 0,
+          aiUsage: aiUsage ?? {
+            totalTokens: 0,
+            inputTokens: 0,
+            outputTokens: 0,
+            requestCount: 0,
+            successCount: 0,
+            estimatedCostMicroUsd: 0,
+            lastUsedAt: null,
+            recentDailyTokens: [0, 0, 0, 0, 0],
+          },
         };
       }),
+      aiSummary: {
+        days: aiOverview.days,
+        totalTokens: aiOverview.totalTokens,
+        inputTokens: aiOverview.inputTokens,
+        outputTokens: aiOverview.outputTokens,
+        requestCount: aiOverview.requestCount,
+        successCount: aiOverview.successCount,
+        activeUserCount: aiOverview.activeUserCount,
+        estimatedCostMicroUsd: aiOverview.estimatedCostMicroUsd,
+        topProfile: aiOverview.topProfile,
+      },
       perUserQuotaMb: usageSummary.perUserQuotaMb,
     });
   });

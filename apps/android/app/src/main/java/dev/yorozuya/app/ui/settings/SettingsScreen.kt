@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.DeleteOutline
 import dev.yorozuya.app.core.cloud.CloudSessionManager
@@ -99,6 +100,7 @@ import com.google.mlkit.nl.translate.TranslateLanguage
 import dev.yorozuya.app.BuildConfig
 import dev.yorozuya.app.core.ai.AiClient
 import dev.yorozuya.app.core.ai.AiConnectionTestResult
+import dev.yorozuya.app.core.ai.AiPricing
 import dev.yorozuya.app.core.ai.ProviderModelCatalog
 import dev.yorozuya.app.core.data.db.RequestLogEntity
 import dev.yorozuya.app.core.data.prefs.LiveTranslateMode
@@ -159,6 +161,7 @@ private enum class SettingsCategory(val label: String, val icon: ImageVector) {
     CLOUD("云端与反馈", Icons.Outlined.Cloud),
     APPEARANCE("外观与显示", Icons.Outlined.Tune),
     PROVIDERS("接口与重命名", Icons.Outlined.VpnKey),
+    AI_USAGE("AI 用量", Icons.Outlined.CalendarMonth),
     SPEECH("离线语音字幕", Icons.Outlined.GraphicEq),
     PRESETS("场景预设", Icons.Outlined.AutoAwesome),
     TRASH("回收站", Icons.Outlined.DeleteOutline),
@@ -251,9 +254,19 @@ fun SettingsScreen(
     val selectedCategoryState = rememberSaveable { mutableStateOf(SettingsCategory.APPEARANCE) }
     var confirmEmptyTrash by remember { mutableStateOf(false) }
 
+    val aiUsage30dCostBadge = remember(requestLogs) {
+        val summary30d = computeAiUsageSummary(
+            logs = requestLogs,
+            timeRange = UsageTimeRange.DAYS_30,
+            sourceFilter = UsageSourceFilter.ALL,
+        )
+        AiPricing.formatCompactJpyBadge(summary30d.totalCostMicroUsd)
+    }
+
     fun categoryBadge(cat: SettingsCategory): String? = when (cat) {
         SettingsCategory.CLOUD -> if (cloudState.loggedIn) "已连" else null
         SettingsCategory.PROVIDERS -> providers.size.takeIf { it > 0 }?.toString()
+        SettingsCategory.AI_USAGE -> aiUsage30dCostBadge
         SettingsCategory.PRESETS -> presets.size.takeIf { it > 0 }?.toString()
         SettingsCategory.TRASH -> trashRecords.size.takeIf { it > 0 }?.toString()
         SettingsCategory.ABOUT -> when (val ds = downloadState) {
@@ -382,6 +395,16 @@ fun SettingsScreen(
                 CloudAccountAndFeedbackSection(
                     cloudSessionManager = cloudSessionManager,
                     onOpenBugReport = { showBugReportDialog = true },
+                )
+            }
+        }
+
+        if (category == SettingsCategory.AI_USAGE) {
+            item {
+                AiUsagePanel(
+                    requestLogs = requestLogs,
+                    onInspectLog = { inspectingLog = it },
+                    onClearLogs = onClearRequestLogs,
                 )
             }
         }

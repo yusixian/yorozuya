@@ -200,6 +200,7 @@ class ScreenTranslationEngine(
             userPrompt = cleaned,
             attachments = emptyList(),
             modelOverride = effectiveModel,
+            scene = "lens",
         )
 
         val sb = StringBuilder()

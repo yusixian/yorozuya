@@ -277,12 +277,21 @@ class YorozuyaRepository(
 
     // --- Request Logs (本地脱敏请求流水，滚动保留最近 200 条) ---
 
-    fun observeRequestLogs(limit: Int = 200): Flow<List<RequestLogEntity>> =
+    fun observeRequestLogs(limit: Int = 1000): Flow<List<RequestLogEntity>> =
         db.requestLogDao().observeRecent(limit)
 
     suspend fun recordRequestLog(log: RequestLogEntity) {
         db.requestLogDao().insert(log)
-        db.requestLogDao().pruneOldest(200)
+        db.requestLogDao().pruneOldest(2000)
+    }
+
+    suspend fun getPendingCloudUsageLogs(limit: Int = 50): List<RequestLogEntity> =
+        db.requestLogDao().getPendingCloudUsage(limit)
+
+    suspend fun markRequestLogsSynced(ids: List<String>) {
+        if (ids.isNotEmpty()) {
+            db.requestLogDao().markSyncedToCloud(ids)
+        }
     }
 
     suspend fun clearRequestLogs() {

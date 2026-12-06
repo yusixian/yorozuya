@@ -32,6 +32,7 @@ data class AiRequest(
     val history: List<FollowUpMessage> = emptyList(),
     val historyAttachments: Map<Int, List<AiMediaAttachment>> = emptyMap(),
     val modelOverride: String? = null,
+    val scene: String = "other",
 )
 
 data class AiConnectionTestResult(
