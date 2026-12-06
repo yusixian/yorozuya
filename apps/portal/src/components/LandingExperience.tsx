@@ -1,82 +1,97 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import {
-  ArrowUpRight,
-  Check,
-  Copy,
-  Download,
-  Pause,
-  Play,
-  QrCode,
-  RefreshCw,
-  X,
-} from "lucide-react";
+import { Download, Pause, Play, X } from "lucide-react";
 import { formatBytes } from "@/lib/format";
 import type { PublicReleaseDto } from "@/lib/releases";
 import { PortalNav } from "./PortalNav";
 
-type SceneId = "lens" | "doc" | "live" | "offline";
+type SceneId = "lens" | "cards" | "tools" | "ai";
 
-const SCENES: { id: SceneId; label: string; module: string; telemetry: string }[] = [
+const SCENES: { id: SceneId; name: string; desc: string; short: string }[] = [
   {
     id: "lens",
-    label: "贴边吸附翻译",
-    module: "Screen Lens ›",
-    telemetry: "已吸附文字块 · 180ms 译出 · 长按透视原图",
+    name: "贴边划译",
+    short: "贴边划译",
+    desc: "拖近屏幕日文自动吸附，松手译卡、按住透视",
   },
   {
-    id: "doc",
-    label: "拍照解公文",
-    module: "Vision OCR ›",
-    telemetry: "已识别缴费期限 10/31 · ¥18,400 · 生成 2 条待办",
+    id: "cards",
+    name: "日语出示卡",
+    short: "出示卡",
+    desc: "忌口过敏、便利店沟通、个人地址片假名一键亮屏",
   },
   {
-    id: "live",
-    label: "离线同传",
-    module: "Audio ASR ›",
-    telemetry: "端侧日语识别中 · 延迟 240ms · 断网可用",
+    id: "tools",
+    name: "断网小工具",
+    short: "小工具",
+    desc: "三币种汇率走势、和历换算、租房坪畳、应急电话",
   },
   {
-    id: "offline",
-    label: "断网工具",
-    module: "Offline Kit ›",
-    telemetry: "税率计算 / 忌口展示卡 / 应急短语 · 0 网络依赖",
+    id: "ai",
+    name: "AI 自定义",
+    short: "AI 自定义",
+    desc: "自备模型与 Prompt，一句话让 AI 造专属小工具",
   },
+];
+
+const VIDEO_PHASES = [
+  { label: "拖近段落自动吸附", step: "1 / 3" },
+  { label: "松手原地出译卡", step: "2 / 3" },
+  { label: "按住透视日文原图", step: "3 / 3" },
 ];
 
 const SANDBOX_ITEMS = [
   {
-    step: "01 · MAGNETIC SNAP",
-    title: "靠近段落自动贴边",
-    desc: "海獭悬浮球拖到日文附近，识别文字边界自动吸附。",
+    title: "靠近段落自动吸附",
+    desc: "自动识别文字边界，不用自己慢慢拉框。",
     jp: "国民健康保険料のお支払い方法",
     zh: "国民健康保险费的缴纳方式",
+    meta: "标题块 · 120ms",
     isHeading: true,
-    meta: "标题块 · 120ms 译出",
   },
   {
-    step: "02 · STREAMING CARD",
     title: "松手原地出译卡",
-    desc: "离线粗译秒出、AI 紧随精校，不打断浏览上下文。",
+    desc: "离线先出、AI 紧随精校，看完随手划走。",
     jp: "毎月15日頃に区役所から納付書が郵送されます。コンビニまたはモバイル決済で期限内にお支払いください。",
     zh: "每月 15 日左右，区役所会邮寄缴费通知书。请在截止日期前前往便利店，或使用手机支付完成缴纳。",
-    isHeading: false,
     meta: "离线 + AI 精校 · 180ms",
+    isHeading: false,
   },
   {
-    step: "03 · HOLD TO X-RAY",
-    title: "按住透视，松手恢复",
-    desc: "译卡淡隐、仅留暖琥珀虚线框，对照原文零残影。",
+    title: "按住透视原图",
+    desc: "译卡淡隐仅留虚线框，对照日文原字零残影。",
     jp: "口座振替をご登録済みの方は、毎月末日に自動で引き落とされるため、窓口でのお手続きは不要です。",
     zh: "已登记银行自动扣款的用户将在每月底自动扣缴，无需前往区役所窗口办理。",
+    meta: "按住透视 · 零残影",
     isHeading: false,
-    meta: "已启透视兜底 · 零残影",
   },
 ];
 
-const SAMPLE_CODES = ["482 · 917", "739 · 204", "615 · 842", "904 · 361"];
+const SHOW_CARDS = [
+  {
+    tab: "忌口过敏卡",
+    cat: "餐厅点单 · 全屏出示给店员",
+    ja: "甲殻類（えび・かに）アレルギーがあります。抜いていただけますか？",
+    kana: "こうかくるい（えび・かに）アレルギーがあります。ぬいていただけますか？",
+    zh: "我对虾蟹甲壳类过敏，可以去掉不要放吗？支持自由新增常用短语卡。",
+  },
+  {
+    tab: "个人地址名片",
+    cat: "填表 / 快递 · 个人片假名地址卡",
+    ja: "〒155-0031 東京都世田谷区北沢 2-14-8 下北沢メゾン 302",
+    kana: "氏名：林 悠真（リン ユウマ） · TEL：080-0000-0123",
+    zh: "办理手续、医院初诊或收快递时直接亮屏，含片假名读音与紧急联系人。",
+  },
+  {
+    tab: "便利店 / 免税",
+    cat: "便利店 / 药妆结账 · 快捷短语卡",
+    ja: "免税（めんぜい）をお願いできますか？袋は大丈夫です。",
+    kana: "めんぜい をおねがいできますか？ ふくろは だいじょうぶです。",
+    zh: "请问可以办理免税吗？不需要塑料袋。支持慢速朗读或大字全屏展示。",
+  },
+];
 
 interface LandingExperienceProps {
   latest: PublicReleaseDto | null;
@@ -90,17 +105,22 @@ export function LandingExperience({
   qrDataUrl,
 }: LandingExperienceProps) {
   const [activeScene, setActiveScene] = useState<SceneId>("lens");
+  const [videoPhase, setVideoPhase] = useState(0);
   const [videoPaused, setVideoPaused] = useState(false);
-  const [taxRate, setTaxRate] = useState<8 | 10>(8);
+
   const [sandboxIdx, setSandboxIdx] = useState(1);
+  const [glideStyle, setGlideStyle] = useState<{ top: number; height: number }>({
+    top: 0,
+    height: 48,
+  });
   const [xrayHolding, setXrayHolding] = useState(false);
-  const [codeIdx, setCodeIdx] = useState(0);
-  const [codeCopied, setCodeCopied] = useState(false);
+
+  const [cardIdx, setCardIdx] = useState(0);
   const [qrOpen, setQrOpen] = useState(false);
   const [isWechat, setIsWechat] = useState(false);
-  const [activeRuler, setActiveRuler] = useState(0);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const sbTargetRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   useEffect(() => {
     if (typeof navigator !== "undefined" && /MicroMessenger/i.test(navigator.userAgent)) {
@@ -108,28 +128,20 @@ export function LandingExperience({
     }
   }, []);
 
-  useEffect(() => {
-    const ids = ["hero", "sandbox", "privacy", "release"];
-    const elements = ids
-      .map((id) => document.getElementById(id))
-      .filter((el): el is HTMLElement => Boolean(el));
-    if (elements.length === 0) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            const idx = ids.indexOf(entry.target.id);
-            if (idx >= 0) setActiveRuler(idx);
-          }
-        }
-      },
-      { rootMargin: "-35% 0px -45% 0px" },
-    );
-
-    elements.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
+  const syncGlideRect = useCallback((idx: number) => {
+    const el = sbTargetRefs.current[idx];
+    if (!el) return;
+    setGlideStyle({ top: el.offsetTop, height: el.offsetHeight });
   }, []);
+
+  useEffect(() => {
+    syncGlideRect(sandboxIdx);
+    const el = sbTargetRefs.current[sandboxIdx];
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => syncGlideRect(sandboxIdx));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [sandboxIdx, syncGlideRect]);
 
   useEffect(() => {
     const stopXray = () => setXrayHolding(false);
@@ -162,248 +174,16 @@ export function LandingExperience({
     }
   };
 
-  const handleCopyCode = () => {
-    const raw = SAMPLE_CODES[codeIdx].replace(/\s*·\s*/g, "");
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(raw).catch(() => {});
-    }
-    setCodeCopied(true);
-    window.setTimeout(() => setCodeCopied(false), 1400);
+  const handleTimeUpdate = () => {
+    const t = videoRef.current?.currentTime ?? 0;
+    const next = t < 2.6 ? 0 : t < 5.2 ? 1 : 2;
+    setVideoPhase((prev) => (prev === next ? prev : next));
   };
 
-  const activeSceneMeta = SCENES.find((s) => s.id === activeScene) ?? SCENES[0];
-  const sceneIndex = SCENES.findIndex((s) => s.id === activeScene);
-
-  const getDeckPosition = (id: SceneId): "center" | "left" | "right" | "back" => {
-    const idx = SCENES.findIndex((s) => s.id === id);
-    if (idx === sceneIndex) return "center";
-    if (idx === (sceneIndex + 1) % SCENES.length) return "left";
-    if (idx === (sceneIndex + 2) % SCENES.length) return "right";
-    return "back";
-  };
-
-  const renderSceneBody = (id: SceneId, compact = false) => {
-    if (id === "lens") {
-      return (
-        <div
-          className={`relative overflow-hidden bg-[#11100F] ${compact ? "aspect-[840/1180] w-full" : "h-[calc(100%-42px)]"}`}
-        >
-          <video
-            ref={compact ? undefined : videoRef}
-            src="/demo/screen-lens-demo.mp4"
-            poster="/demo/screen-lens-poster.jpg"
-            autoPlay
-            muted
-            loop
-            playsInline
-            className="block h-full w-full object-cover object-top"
-          />
-          {!compact && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleVideo();
-              }}
-              className="absolute bottom-3.5 right-3.5 inline-flex items-center gap-1.5 rounded-full border border-[#F3EEE5]/15 bg-[#11100F]/85 px-3 py-1.5 font-mono text-[11px] text-[#F3EEE5] backdrop-blur-md transition hover:border-[#D9A773]/50"
-            >
-              {videoPaused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
-              <span>{videoPaused ? "播放" : "暂停"}</span>
-            </button>
-          )}
-        </div>
-      );
-    }
-
-    if (id === "doc") {
-      return (
-        <div className="flex h-[calc(100%-42px)] flex-col gap-3.5 p-4 sm:p-5">
-          <div
-            className="rounded-xl border p-3.5"
-            style={{ backgroundColor: "var(--bg-elev)", borderColor: "var(--line)" }}
-          >
-            <div className="font-mono text-[11px] tracking-wide" style={{ color: "var(--ink-3)" }}>
-              渋谷区役所 · 国民健康保険料
-            </div>
-            <div className="mt-1 text-[15px] font-semibold" style={{ color: "var(--ink)" }}>
-              第 5 期 納付通知書
-            </div>
-            <div
-              className="mt-2 flex items-center justify-between font-mono text-xs"
-              style={{ color: "var(--ink-2)" }}
-            >
-              <span>期限：10月31日</span>
-              <span>¥18,400</span>
-            </div>
-          </div>
-
-          <div
-            className="rounded-xl border p-3.5"
-            style={{ backgroundColor: "var(--accent-soft)", borderColor: "var(--accent-line)" }}
-          >
-            <div className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
-              核心待办 · 已提取
-            </div>
-            <p className="mt-1.5 text-[13.5px] leading-relaxed" style={{ color: "var(--ink)" }}>
-              10 月 31 日前持条码至便利店，或用 PayPay 扫码缴纳 ¥18,400，回执保留 2 年。
-            </p>
-          </div>
-
-          <div className="space-y-2 text-[13px]" style={{ color: "var(--ink-2)" }}>
-            <div
-              className="flex items-center justify-between rounded-lg border px-3 py-2.5"
-              style={{ backgroundColor: "var(--bg-elev)", borderColor: "var(--line)" }}
-            >
-              <span>是否需去区役所</span>
-              <strong style={{ color: "var(--green)" }}>不用跑窗口</strong>
-            </div>
-            <div
-              className="flex items-center justify-between rounded-lg border px-3 py-2.5"
-              style={{ backgroundColor: "var(--bg-elev)", borderColor: "var(--line)" }}
-            >
-              <span>已绑自动扣款</span>
-              <span>月底自动划扣</span>
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    if (id === "live") {
-      const delays = [0, 0.12, 0.24, 0.36, 0.18, 0.42, 0.08, 0.3, 0.16];
-      return (
-        <div className="flex h-[calc(100%-42px)] flex-col gap-3.5 p-4 sm:p-5">
-          <div
-            className="flex h-14 items-center justify-center gap-1.5 rounded-xl border"
-            style={{ backgroundColor: "var(--bg-elev)", borderColor: "var(--line)" }}
-            aria-hidden="true"
-          >
-            {delays.map((d, i) => (
-              <span
-                key={i}
-                className="yoru-wave-bar"
-                style={{ animationDelay: `${d}s` }}
-              />
-            ))}
-          </div>
-
-          <div
-            className="rounded-xl border p-3.5"
-            style={{ backgroundColor: "var(--bg-elev)", borderColor: "var(--line)" }}
-          >
-            <div className="text-xs" style={{ color: "var(--ink-3)" }}>
-              「保険証と在留カードをお持ちでしょうか？」
-            </div>
-            <div className="mt-1.5 text-[14.5px] font-medium leading-snug" style={{ color: "var(--ink)" }}>
-              「请问您带医保卡和在留卡了吗？」
-            </div>
-          </div>
-
-          <div
-            className="rounded-xl border p-3.5"
-            style={{ backgroundColor: "var(--bg-elev)", borderColor: "var(--line)" }}
-          >
-            <div className="text-xs" style={{ color: "var(--ink-3)" }}>
-              「こちらの窓口で記入をお願いします。」
-            </div>
-            <div className="mt-1.5 text-[14.5px] font-medium leading-snug" style={{ color: "var(--ink)" }}>
-              「请在这个窗口填写表格。」
-            </div>
-          </div>
-
-          <div className="mt-auto font-mono text-[11.5px]" style={{ color: "var(--ink-3)" }}>
-            SenseVoice / Moonshine-JA · 端侧推理 · 断网可用
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div className="flex h-[calc(100%-42px)] flex-col gap-3.5 p-4 sm:p-5">
-        <div className="grid grid-cols-2 gap-2">
-          {([8, 10] as const).map((rate) => {
-            const active = taxRate === rate;
-            return (
-              <button
-                key={rate}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setTaxRate(rate);
-                }}
-                className="rounded-lg border px-3 py-2 text-xs font-medium transition"
-                style={{
-                  backgroundColor: active ? "var(--accent-soft)" : "var(--bg-elev)",
-                  borderColor: active ? "var(--accent-line)" : "var(--line)",
-                  color: active ? "var(--accent)" : "var(--ink-2)",
-                }}
-              >
-                {rate === 8 ? "8% 食品外带" : "10% 堂食日用"}
-              </button>
-            );
-          })}
-        </div>
-
-        <div
-          className="flex items-baseline justify-between rounded-xl border px-4 py-3.5 font-mono"
-          style={{ backgroundColor: "var(--bg-elev)", borderColor: "var(--line)" }}
-        >
-          <span className="text-xs" style={{ color: "var(--ink-2)" }}>
-            税抜 ¥1,200
-          </span>
-          <strong className="text-2xl font-bold" style={{ color: "var(--accent)" }}>
-            {taxRate === 8 ? "¥1,296" : "¥1,320"}
-          </strong>
-        </div>
-
-        <div
-          className="flex flex-1 flex-col justify-center gap-1.5 rounded-xl border border-dashed p-4"
-          style={{ backgroundColor: "var(--bg-elev)", borderColor: "var(--accent-line)" }}
-        >
-          <div className="font-mono text-[11px]" style={{ color: "var(--accent)" }}>
-            点餐忌口全屏展示卡
-          </div>
-          <div className="text-[17px] font-bold leading-snug" style={{ color: "var(--ink)" }}>
-            甲殻類（えび・かに）アレルギーがあります。
-          </div>
-          <div className="text-xs" style={{ color: "var(--ink-2)" }}>
-            我对虾蟹甲壳类过敏，请不要加入。
-          </div>
-        </div>
-      </div>
-    );
-  };
+  const currentCard = SHOW_CARDS[cardIdx];
 
   return (
-    <div className="yoru-grid relative min-h-screen overflow-x-clip">
-      {/* 左侧建筑刻度尺（仅大屏显示，不挤占正文） */}
-      <aside
-        aria-hidden="true"
-        className="pointer-events-none fixed bottom-0 left-0 top-16 z-20 hidden w-11 flex-col justify-between border-r py-10 pb-20 font-mono text-[10px] xl:flex"
-        style={{ borderColor: "var(--line)" }}
-      >
-        {["00", "01", "02", "03"].map((label, idx) => {
-          const isActive = activeRuler === idx;
-          return (
-            <div
-              key={label}
-              className="flex items-center gap-1.5 pl-1 transition-colors"
-              style={{ color: isActive ? "var(--accent)" : "var(--ink-3)" }}
-            >
-              <span
-                className="block transition-all"
-                style={{
-                  width: isActive ? 15 : 9,
-                  height: isActive ? 2 : 1,
-                  backgroundColor: isActive ? "var(--accent)" : "var(--line-strong)",
-                }}
-              />
-              <span>{label}</span>
-            </div>
-          );
-        })}
-      </aside>
-
+    <div className="min-h-screen overflow-x-clip">
       <PortalNav
         active="home"
         downloadHref={latest?.downloadPath ?? null}
@@ -419,254 +199,348 @@ export function LandingExperience({
             color: "var(--ink)",
           }}
         >
-          微信内无法直接下载 APK，请点击右上角 <strong>···</strong> 选择「在浏览器中打开」。
+          微信内无法直接下载 APK，请点右上角 <strong>···</strong> 选择「在浏览器中打开」。
         </div>
       )}
 
-      <main className="mx-auto max-w-[1180px] px-4 pb-20 sm:px-8 xl:pl-16">
-        {/* HERO */}
-        <section id="hero" className="pt-12 text-center sm:pt-16">
-          <div
-            className="inline-flex items-center gap-2 font-mono text-[11.5px] tracking-wider"
-            style={{ color: "var(--ink-3)" }}
-          >
-            <span className="font-semibold" style={{ color: "var(--accent)" }}>
-              YOROZUYA
-            </span>
-            <span>·</span>
-            <span>LOCAL-FIRST ANDROID TOOLKIT</span>
-          </div>
+      <main className="mx-auto max-w-[1160px] px-4 pb-20 sm:px-10">
+        {/* 首屏：左排字与 4 项功能目录 × 右真实 Android 实机舞台 */}
+        <section className="grid items-center gap-10 py-10 sm:py-14 lg:min-h-[calc(100vh-64px)] lg:grid-cols-[1.06fr_0.94fr] lg:gap-14">
+          <div>
+            <p className="text-xs sm:text-[13px]" style={{ color: "var(--ink-3)" }}>
+              Android 本地优先 · 面向在日日常
+            </p>
 
-          <h1
-            className="mx-auto mt-5 max-w-3xl text-[30px] font-bold leading-[1.16] tracking-[-0.03em] sm:text-[56px] lg:text-[64px]"
-            style={{ color: "var(--ink)" }}
-          >
-            在日本生活，
-            <span
-              className="mx-1.5 inline-flex h-8 w-8 overflow-hidden rounded-lg border align-[-5px] shadow-lg sm:mx-2 sm:h-[52px] sm:w-[52px] sm:rounded-2xl sm:align-[-10px]"
-              style={{ borderColor: "var(--accent-line)" }}
+            <h1
+              className="mt-3 text-[34px] font-bold leading-[1.15] tracking-[-0.03em] sm:text-[50px] lg:text-[52px]"
+              style={{ color: "var(--ink)" }}
             >
-              <img
-                src="/brand/otter-icon-dark.jpg"
-                alt=""
-                className="h-full w-full object-cover"
-              />
-            </span>
-            <br />
-            一拖即译，一拍即懂。
-          </h1>
+              在日生活的
+              <br />
+              随身工具箱。
+            </h1>
 
-          <p
-            className="mx-auto mt-5 max-w-[540px] text-[15px] leading-relaxed sm:text-[16.5px]"
-            style={{ color: "var(--ink-2)" }}
-          >
-            贴边磁吸划译屏幕文字、拍照拆解日文公文、端侧离线日语同传。
-            <br className="hidden sm:inline" />
-            API Key 只留在本机，家人用 6 位口令 5 秒配好。
-          </p>
-
-          {/* 主操作区 */}
-          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-            {latest ? (
-              <a
-                href={latest.downloadPath}
-                className="inline-flex h-11 items-center gap-2 rounded-xl px-5 text-[14.5px] font-semibold shadow-md transition hover:-translate-y-0.5 hover:opacity-95"
-                style={{ backgroundColor: "var(--cta-bg)", color: "var(--cta-ink)" }}
-              >
-                <Download className="h-4 w-4" />
-                <span>下载 Android 版</span>
-              </a>
-            ) : (
-              <Link
-                href="/admin"
-                className="inline-flex h-11 items-center gap-2 rounded-xl border px-5 text-sm font-medium"
-                style={{
-                  backgroundColor: "var(--bg-elev)",
-                  borderColor: "var(--line-strong)",
-                  color: "var(--ink-2)",
-                }}
-              >
-                <Download className="h-4 w-4" />
-                <span>前往控制台发布首个版本</span>
-              </Link>
-            )}
-
-            {qrDataUrl && (
-              <button
-                type="button"
-                onClick={() => setQrOpen(true)}
-                className="inline-flex h-11 items-center gap-2 rounded-xl border px-4 text-sm font-medium transition hover:border-[var(--accent-line)]"
-                style={{
-                  backgroundColor: "var(--bg-elev)",
-                  borderColor: "var(--line-strong)",
-                  color: "var(--ink)",
-                }}
-              >
-                <QrCode className="h-4 w-4" style={{ color: "var(--accent)" }} />
-                <span>扫码安装</span>
-              </button>
-            )}
-
-            <Link
-              href="/changelog"
-              className="inline-flex h-11 items-center gap-1 px-2.5 text-[13.5px] transition hover:opacity-100"
+            <p
+              className="mt-4 max-w-[460px] text-[14.5px] leading-[1.68] sm:text-[15.5px]"
               style={{ color: "var(--ink-2)" }}
             >
-              <span>{latest ? `更新日志 v${latest.versionName}` : "更新日志"}</span>
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
+              屏幕划译、全屏日语出示卡、汇率与和历换算、拍照读信，也可以自备模型或让 AI 生成小工具。
+            </p>
 
-          <div
-            className="mt-3.5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 font-mono text-xs"
-            style={{ color: "var(--ink-3)" }}
-          >
-            {latest ? (
-              <>
-                <span>v{latest.versionName}</span>
-                <span>·</span>
-                <span>{formatBytes(latest.sizeBytes)} APK</span>
-                <span>·</span>
-              </>
-            ) : null}
-            <span>Android 10+</span>
-            <span>·</span>
-            <span>免登录即用</span>
-          </div>
-
-          {/* 首屏交互产品舞台：桌面扇形多卡 + 移动单焦卡片 */}
-          <div className="mt-10 sm:mt-14">
-            {/* Desktop fanned deck */}
-            <div className="relative hidden h-[556px] items-center justify-center [perspective:1400px] lg:flex">
-              {SCENES.map((scene) => {
-                const pos = getDeckPosition(scene.id);
-                const isCenter = pos === "center";
-                const posStyle: React.CSSProperties =
-                  pos === "center"
-                    ? {
-                        width: 472,
-                        height: 536,
-                        zIndex: 10,
-                        transform: "translate3d(0, 0, 0) rotate(0deg) scale(1)",
-                        boxShadow: "var(--shadow-hero)",
-                        borderColor: "var(--accent-line)",
-                        opacity: 1,
-                      }
-                    : pos === "left"
-                      ? {
-                          width: 390,
-                          height: 444,
-                          zIndex: 4,
-                          transform: "translate3d(-345px, 34px, -60px) rotate(-5.5deg) scale(0.94)",
-                          boxShadow: "var(--shadow-side)",
-                          borderColor: "var(--line-strong)",
-                          opacity: 0.72,
-                        }
-                      : pos === "right"
-                        ? {
-                            width: 390,
-                            height: 444,
-                            zIndex: 4,
-                            transform: "translate3d(345px, 34px, -60px) rotate(5.5deg) scale(0.94)",
-                            boxShadow: "var(--shadow-side)",
-                            borderColor: "var(--line-strong)",
-                            opacity: 0.72,
-                          }
-                        : {
-                            width: 380,
-                            height: 420,
-                            zIndex: 1,
-                            transform: "translate3d(0, 56px, -160px) scale(0.84)",
-                            borderColor: "var(--line)",
-                            opacity: 0,
-                            pointerEvents: "none",
-                          };
-
-                return (
-                  <article
-                    key={scene.id}
-                    onClick={() => {
-                      if (!isCenter) setActiveScene(scene.id);
-                    }}
-                    className={`absolute overflow-hidden rounded-[20px] border text-left transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                      isCenter ? "" : "cursor-pointer hover:opacity-95"
-                    }`}
-                    style={{
-                      backgroundColor: "var(--bg-panel)",
-                      ...posStyle,
-                    }}
-                  >
-                    <div
-                      className="flex h-[42px] items-center justify-between border-b px-4 text-xs"
-                      style={{
-                        backgroundColor: "var(--bg-elev)",
-                        borderColor: "var(--line)",
-                        color: "var(--ink-2)",
-                      }}
-                    >
-                      <span>
-                        <strong style={{ color: "var(--ink)" }}>{scene.label}</strong>
-                      </span>
-                      <span
-                        className="rounded-md border px-2 py-0.5 font-mono text-[10.5px]"
-                        style={{
-                          backgroundColor: isCenter ? "var(--accent-soft)" : "var(--bg-chip)",
-                          borderColor: isCenter ? "var(--accent-line)" : "var(--line)",
-                          color: isCenter ? "var(--accent)" : "var(--ink-3)",
-                        }}
-                      >
-                        {scene.id === "lens"
-                          ? "REAL CAPTURE"
-                          : scene.id === "doc"
-                            ? "OCR + ACTION"
-                            : scene.id === "live"
-                              ? "ON-DEVICE ASR"
-                              : "ZERO NETWORK"}
-                      </span>
-                    </div>
-                    {renderSceneBody(scene.id, false)}
-                  </article>
-                );
-              })}
-            </div>
-
-            {/* Mobile single focused showcase */}
-            <div className="lg:hidden">
-              <article
-                className="overflow-hidden rounded-[18px] border text-left"
-                style={{
-                  backgroundColor: "var(--bg-panel)",
-                  borderColor: "var(--accent-line)",
-                  boxShadow: "var(--shadow-hero)",
-                }}
-              >
-                <div
-                  className="flex h-[40px] items-center justify-between border-b px-3.5 text-xs"
+            {/* 下载与扫码操作 */}
+            <div className="mt-6 flex flex-wrap items-center gap-2.5 sm:mt-7">
+              {latest ? (
+                <a
+                  href={latest.downloadPath}
+                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-[11px] px-5 text-sm font-semibold transition-transform active:scale-[0.96] sm:w-auto"
+                  style={{ backgroundColor: "var(--cta-bg)", color: "var(--cta-ink)" }}
+                >
+                  <Download className="h-4 w-4" />
+                  <span>下载 Android 版</span>
+                </a>
+              ) : (
+                <Link
+                  href="/admin"
+                  className="inline-flex h-11 items-center gap-2 rounded-[11px] border px-5 text-sm font-medium"
                   style={{
                     backgroundColor: "var(--bg-elev)",
-                    borderColor: "var(--line)",
+                    borderColor: "var(--line-strong)",
                     color: "var(--ink-2)",
                   }}
                 >
-                  <strong style={{ color: "var(--ink)" }}>{activeSceneMeta.label}</strong>
-                  <span className="font-mono text-[10.5px]" style={{ color: "var(--accent)" }}>
-                    {activeScene === "lens" ? "REAL CAPTURE" : activeSceneMeta.module.replace(" ›", "")}
-                  </span>
-                </div>
-                {renderSceneBody(activeScene, true)}
-              </article>
+                  <span>前往控制台发布版本</span>
+                </Link>
+              )}
+
+              {qrDataUrl && (
+                <button
+                  type="button"
+                  onClick={() => setQrOpen(true)}
+                  className="hidden h-11 items-center rounded-[11px] border px-4 text-[13.5px] font-medium transition-colors hover:border-[var(--accent-line)] active:scale-[0.96] sm:inline-flex"
+                  style={{
+                    backgroundColor: "var(--bg-elev)",
+                    borderColor: "var(--line-strong)",
+                    color: "var(--ink)",
+                  }}
+                >
+                  扫码安装
+                </button>
+              )}
+
+              <Link
+                href="/changelog"
+                className="hidden h-11 items-center px-2 text-[13.5px] transition-colors sm:inline-flex"
+                style={{ color: "var(--ink-2)" }}
+              >
+                更新日志 ↗
+              </Link>
             </div>
 
-            {/* 底部场景切换与遥测条 */}
-            <div className="mt-5 flex flex-col items-center justify-between gap-3 sm:flex-row">
+            <div
+              className="mt-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 font-mono text-xs tabular-nums sm:justify-start"
+              style={{ color: "var(--ink-3)" }}
+            >
+              {latest && (
+                <>
+                  <span>v{latest.versionName}</span>
+                  <span>·</span>
+                  <span>{formatBytes(latest.sizeBytes)}</span>
+                  <span>·</span>
+                </>
+              )}
+              <span>Android 10+</span>
+              <span>·</span>
+              <span>免登录直接用</span>
+            </div>
+
+            {/* 桌面端 4 项垂直功能目录（直接控制右侧手机画面） */}
+            <div
+              className="mt-9 hidden border-t lg:block"
+              style={{ borderColor: "var(--line)" }}
+              role="tablist"
+              aria-label="实机画面切换"
+            >
+              {SCENES.map((scene, idx) => {
+                const active = activeScene === scene.id;
+                return (
+                  <button
+                    key={scene.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setActiveScene(scene.id)}
+                    className="relative grid w-full grid-cols-[28px_112px_1fr] items-center gap-2.5 border-b px-1 py-3 text-left transition-colors"
+                    style={{ borderColor: "var(--line)" }}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="absolute -left-3.5 top-1/2 w-[2.5px] -translate-y-1/2 rounded-full transition-[height] duration-200"
+                      style={{
+                        height: active ? 20 : 0,
+                        backgroundColor: "var(--accent)",
+                      }}
+                    />
+                    <span
+                      className="font-mono text-[11.5px] tabular-nums"
+                      style={{
+                        color: active ? "var(--accent)" : "var(--ink-3)",
+                        fontWeight: active ? 600 : 400,
+                      }}
+                    >
+                      0{idx + 1}
+                    </span>
+                    <span
+                      className="text-sm font-semibold"
+                      style={{ color: active ? "var(--ink)" : "var(--ink-2)" }}
+                    >
+                      {scene.name}
+                    </span>
+                    <span
+                      className="text-[13px]"
+                      style={{ color: active ? "var(--ink-2)" : "var(--ink-3)" }}
+                    >
+                      {scene.desc}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 右侧：哑光 Android 真机实播舞台 */}
+          <div className="relative flex flex-col items-center justify-center py-2">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-6"
+              style={{ background: "var(--ambient-glow)" }}
+            />
+
+            <div
+              className="relative z-10 w-[308px] rounded-[42px] border border-white/10 p-[9px] sm:w-[332px] sm:rounded-[44px] sm:p-[10px]"
+              style={{
+                background: "linear-gradient(155deg, var(--bezel-outer), var(--bezel-body))",
+                boxShadow: "var(--device-shadow)",
+              }}
+            >
+              {/* 顶框听筒细线 */}
               <div
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-[5px] z-20 h-[3px] w-11 -translate-x-1/2 rounded-full bg-white/15"
+              />
+
+              <div
+                className="relative aspect-[840/1180] w-full overflow-hidden rounded-[33px] bg-[#11100F] sm:rounded-[34px]"
+                style={{ outline: "1px solid rgba(255,255,255,0.08)", outlineOffset: "-1px" }}
+              >
+                {/* 01: 贴边划译实机视频 */}
+                <video
+                  ref={videoRef}
+                  src="/demo/screen-lens-demo.mp4"
+                  poster="/demo/screen-lens-poster.jpg"
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                  onTimeUpdate={handleTimeUpdate}
+                  className="block h-full w-full object-cover"
+                />
+
+                {/* 02: 日语出示卡真机画面 */}
+                <div
+                  className="absolute inset-0 flex flex-col gap-3 bg-[#12110F] px-[18px] pb-5 pt-7 text-[#F4EFE6] transition-opacity duration-200"
+                  style={{
+                    opacity: activeScene === "cards" ? 1 : 0,
+                    pointerEvents: activeScene === "cards" ? "auto" : "none",
+                  }}
+                >
+                  <div className="flex items-center justify-between border-b border-white/10 pb-2.5 text-[11.5px] text-[#9E9589]">
+                    <strong className="text-[13.5px] text-[#F4EFE6]">常用出示卡</strong>
+                    <span className="font-mono">离线全屏展示</span>
+                  </div>
+                  <div className="rounded-[15px] bg-[#F5F0E6] p-4 text-[#1B1815]">
+                    <div className="text-[10.5px] font-semibold text-[#A85E24]">
+                      饮食忌口 · 给店员看
+                    </div>
+                    <div className="mt-2 text-[17.5px] font-bold leading-snug">
+                      甲殻類（えび・かに）アレルギーがあります。
+                    </div>
+                    <div className="mt-1.5 text-[11.5px] text-[#6E665C]">
+                      我对虾蟹甲壳类过敏，请不要加入。
+                    </div>
+                  </div>
+                  <div className="rounded-[15px] border border-white/10 bg-[#1B1916] p-3.5">
+                    <div className="text-[10.5px] text-[#D99B66]">
+                      个人地址名片 · 填表/快递亮卡
+                    </div>
+                    <div className="mt-1.5 text-sm font-semibold">林 悠真（リン ユウマ）</div>
+                    <div className="mt-1 font-mono text-xs text-[#A69E92]">
+                      〒155-0031 東京都世田谷区北沢 2-14-8
+                    </div>
+                    <div className="mt-0.5 text-xs text-[#A69E92]">下北沢メゾン 302 号室</div>
+                  </div>
+                </div>
+
+                {/* 03: 汇率与断网小工具真机画面 */}
+                <div
+                  className="absolute inset-0 flex flex-col gap-3 bg-[#12110F] px-[18px] pb-5 pt-7 text-[#F4EFE6] transition-opacity duration-200"
+                  style={{
+                    opacity: activeScene === "tools" ? 1 : 0,
+                    pointerEvents: activeScene === "tools" ? "auto" : "none",
+                  }}
+                >
+                  <div className="flex items-center justify-between border-b border-white/10 pb-2.5 text-[11.5px] text-[#9E9589]">
+                    <strong className="text-[13.5px] text-[#F4EFE6]">汇率 &amp; 走势</strong>
+                    <span className="font-mono">ECB 1M–1Y</span>
+                  </div>
+                  <div className="space-y-2.5 rounded-[15px] border border-white/10 bg-[#1B1916] p-3.5 font-mono tabular-nums">
+                    <div className="flex items-baseline justify-between text-[13px]">
+                      <span className="text-[#9E9589]">JPY 日元</span>
+                      <strong className="text-[17px]">¥10,000</strong>
+                    </div>
+                    <div className="flex items-baseline justify-between text-[13px]">
+                      <span className="text-[#9E9589]">CNY 人民币</span>
+                      <strong className="text-[17px] text-[#D99B66]">¥468.50</strong>
+                    </div>
+                    <div className="flex items-baseline justify-between text-[13px]">
+                      <span className="text-[#9E9589]">USD 美元</span>
+                      <span>$64.90</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between rounded-[14px] border border-white/10 bg-[#1B1916] px-3.5 py-3 text-xs">
+                    <span className="text-[#9E9589]">和历对照</span>
+                    <strong className="font-mono tabular-nums">2026 = 令和 8 年</strong>
+                  </div>
+                  <div className="flex items-center justify-between rounded-[14px] border border-white/10 bg-[#1B1916] px-3.5 py-3 text-xs">
+                    <span className="text-[#9E9589]">租房面积</span>
+                    <strong className="font-mono tabular-nums">1 畳 ≈ 1.62 ㎡</strong>
+                  </div>
+                </div>
+
+                {/* 04: AI 自定义工具真机画面 */}
+                <div
+                  className="absolute inset-0 flex flex-col gap-3 bg-[#12110F] px-[18px] pb-5 pt-7 text-[#F4EFE6] transition-opacity duration-200"
+                  style={{
+                    opacity: activeScene === "ai" ? 1 : 0,
+                    pointerEvents: activeScene === "ai" ? "auto" : "none",
+                  }}
+                >
+                  <div className="flex items-center justify-between border-b border-white/10 pb-2.5 text-[11.5px] text-[#9E9589]">
+                    <strong className="text-[13.5px] text-[#F4EFE6]">AI 自造小工具</strong>
+                    <span className="font-mono">可二次改写</span>
+                  </div>
+                  <div className="rounded-[15px] border border-[#D99B66]/35 bg-[#D99B66]/10 p-3.5">
+                    <div className="text-[10.5px] font-medium text-[#D99B66]">
+                      AI 表单 · 内置示范
+                    </div>
+                    <div className="mt-1 text-sm font-semibold">日本垃圾分类查询</div>
+                    <p className="mt-1 text-xs leading-relaxed text-[#C4BCB0]">
+                      输入物品或拍包装，按所在区规则直接给出可燃、资源或粗大垃圾分类。
+                    </p>
+                  </div>
+                  <div className="rounded-[15px] border border-white/10 bg-[#1B1916] p-3.5">
+                    <div className="text-[10.5px] font-medium text-[#7EC098]">
+                      离线互动工具 · 内置示范
+                    </div>
+                    <div className="mt-1 text-sm font-semibold">初期租房费用计算器</div>
+                    <p className="mt-1 text-xs leading-relaxed text-[#A69E92]">
+                      敷金、礼金、仲介与保证会社一键算总价，也可让 AI 按需求改动。
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 桌面端轻旁注（仅贴边划译视频播放时显示） */}
+            <div
+              className="absolute -right-2 bottom-14 z-20 hidden w-[170px] rounded-[13px] border px-3.5 py-2.5 shadow-2xl backdrop-blur-md transition-opacity duration-200 lg:block"
+              style={{
+                backgroundColor: "color-mix(in srgb, var(--bg-elev) 92%, transparent)",
+                borderColor: "var(--line-strong)",
+                opacity: activeScene === "lens" ? 1 : 0,
+                pointerEvents: activeScene === "lens" ? "auto" : "none",
+              }}
+            >
+              <div className="font-mono text-[10px] tabular-nums" style={{ color: "var(--accent)" }}>
+                {VIDEO_PHASES[videoPhase].step}
+              </div>
+              <div className="mt-0.5 text-[12.5px] font-semibold" style={{ color: "var(--ink)" }}>
+                {VIDEO_PHASES[videoPhase].label}
+              </div>
+              <div className="mt-2 flex items-center justify-between">
+                <div className="flex gap-1.5">
+                  {[0, 1, 2].map((i) => (
+                    <span
+                      key={i}
+                      className="h-[2.5px] rounded-full transition-[width,background-color] duration-200"
+                      style={{
+                        width: videoPhase === i ? 20 : 12,
+                        backgroundColor: videoPhase === i ? "var(--accent)" : "var(--line-strong)",
+                      }}
+                    />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={toggleVideo}
+                  aria-label={videoPaused ? "播放演示视频" : "暂停演示视频"}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-full border transition-transform active:scale-[0.96]"
+                  style={{ borderColor: "var(--line-strong)", color: "var(--ink-2)" }}
+                >
+                  {videoPaused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+                </button>
+              </div>
+            </div>
+
+            {/* 手机端底部 4 项细线切换条 */}
+            <div className="mt-5 w-full max-w-[340px] lg:hidden">
+              <div
+                className="grid grid-cols-4 border-y"
+                style={{ borderColor: "var(--line)" }}
                 role="tablist"
-                aria-label="核心能力演示切换"
-                className="inline-flex max-w-full gap-1 overflow-x-auto rounded-xl border p-1 no-scrollbar"
-                style={{ backgroundColor: "var(--bg-elev)", borderColor: "var(--line-strong)" }}
+                aria-label="实机画面切换"
               >
                 {SCENES.map((scene) => {
-                  const active = scene.id === activeScene;
+                  const active = activeScene === scene.id;
                   return (
                     <button
                       key={scene.id}
@@ -674,315 +548,383 @@ export function LandingExperience({
                       role="tab"
                       aria-selected={active}
                       onClick={() => setActiveScene(scene.id)}
-                      className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition sm:px-3.5 sm:text-[13px]"
+                      className="relative py-2.5 text-center text-xs transition-colors"
                       style={{
-                        backgroundColor: active ? "var(--bg-chip)" : "transparent",
-                        color: active ? "var(--ink)" : "var(--ink-2)",
-                        boxShadow: active ? "inset 0 0 0 1px var(--line-strong)" : "none",
+                        color: active ? "var(--ink)" : "var(--ink-3)",
+                        fontWeight: active ? 600 : 400,
                       }}
                     >
-                      {scene.label}
+                      {scene.short}
+                      {active && (
+                        <span
+                          className="absolute inset-x-2 -bottom-px h-0.5 rounded-full"
+                          style={{ backgroundColor: "var(--accent)" }}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-2.5 text-center text-xs leading-relaxed" style={{ color: "var(--ink-2)" }}>
+                {SCENES.find((s) => s.id === activeScene)?.desc}
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* 区块一：屏幕贴边划译（在线试玩滑移吸附 + 按住透视） */}
+        <section id="tryout" className="border-t py-16 sm:py-20" style={{ borderColor: "var(--line)" }}>
+          <div className="grid gap-10 lg:grid-cols-[350px_1fr] lg:items-start lg:gap-14">
+            <div>
+              <h2
+                className="text-2xl font-bold tracking-tight sm:text-[32px] sm:leading-[1.22]"
+                style={{ color: "var(--ink)" }}
+              >
+                不截屏，也不切应用。
+              </h2>
+              <p className="mt-2.5 text-sm leading-relaxed sm:text-[15px]" style={{ color: "var(--ink-2)" }}>
+                看日文网页、点餐 App 或手机通知时，拖出悬浮球就能原地译出。点任意一段日文试一下。
+              </p>
+
+              <div className="mt-6 flex flex-col gap-1">
+                {SANDBOX_ITEMS.map((item, idx) => {
+                  const active = sandboxIdx === idx;
+                  return (
+                    <button
+                      key={item.title}
+                      type="button"
+                      onClick={() => setSandboxIdx(idx)}
+                      className="w-full rounded-[11px] border px-3.5 py-3 text-left transition-colors"
+                      style={{
+                        backgroundColor: active ? "var(--bg-elev)" : "transparent",
+                        borderColor: active ? "var(--accent-line)" : "transparent",
+                      }}
+                    >
+                      <div className="text-sm font-semibold" style={{ color: "var(--ink)" }}>
+                        {item.title}
+                      </div>
+                      <p className="mt-0.5 text-[12.5px] leading-relaxed" style={{ color: "var(--ink-2)" }}>
+                        {item.desc}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div
+              className="overflow-hidden rounded-[18px] border"
+              style={{ backgroundColor: "var(--bg-elev)", borderColor: "var(--line-strong)" }}
+            >
+              <div
+                className="flex h-10 items-center justify-between gap-3 border-b px-4 font-mono text-[11.5px]"
+                style={{
+                  backgroundColor: "var(--bg-2)",
+                  borderColor: "var(--line)",
+                  color: "var(--ink-3)",
+                }}
+              >
+                <span className="min-w-0 truncate">shibuya-guide.jp/insurance/payment</span>
+                <span className="shrink-0 whitespace-nowrap" style={{ color: "var(--accent)" }}>
+                  点击日文试试吸附
+                </span>
+              </div>
+
+              <div className="p-5 sm:p-6">
+                <div className="relative">
+                  {/* 真实物理滑移磁吸框 */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 z-10 rounded-[11px] border-[1.5px] transition-[top,height,background-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                    style={{
+                      top: glideStyle.top,
+                      height: glideStyle.height,
+                      borderColor: "var(--accent)",
+                      borderStyle: xrayHolding ? "dashed" : "solid",
+                      backgroundColor: xrayHolding ? "transparent" : "var(--accent-soft)",
+                    }}
+                  >
+                    <span
+                      className="absolute -top-2.5 right-2.5 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold transition-opacity duration-150"
+                      style={{
+                        backgroundColor: "var(--bg-elev)",
+                        borderColor: "var(--accent-line)",
+                        color: "var(--accent)",
+                        opacity: xrayHolding ? 0 : 1,
+                      }}
+                    >
+                      已吸附文字块
+                    </span>
+                  </div>
+
+                  {SANDBOX_ITEMS.map((item, idx) => (
+                    <button
+                      key={item.title}
+                      ref={(el) => {
+                        sbTargetRefs.current[idx] = el;
+                      }}
+                      type="button"
+                      onClick={() => setSandboxIdx(idx)}
+                      className="relative z-20 mb-2 block w-full rounded-[11px] px-3.5 py-3 text-left last:mb-0"
+                    >
+                      <div
+                        className={
+                          item.isHeading
+                            ? "text-[17px] font-bold sm:text-[19px]"
+                            : "text-[13.5px] leading-[1.7] sm:text-sm"
+                        }
+                        style={{ color: item.isHeading ? "var(--ink)" : "var(--ink-2)" }}
+                      >
+                        {item.jp}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                {/* 译卡 + 透视底部安全区胶囊 */}
+                <div className="relative mt-4">
+                  <div
+                    className="rounded-[13px] border p-4 transition-[opacity,transform] duration-150 sm:p-[18px]"
+                    style={{
+                      backgroundColor: "var(--bg-2)",
+                      borderColor: "var(--accent-line)",
+                      opacity: xrayHolding ? 0.03 : 1,
+                      transform: xrayHolding ? "scale(0.99)" : "scale(1)",
+                    }}
+                  >
+                    <div className="text-[14.5px] font-medium leading-relaxed" style={{ color: "var(--ink)" }}>
+                      {SANDBOX_ITEMS[sandboxIdx].zh}
+                    </div>
+                    <div
+                      className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-2.5"
+                      style={{ borderColor: "var(--line)" }}
+                    >
+                      <button
+                        type="button"
+                        onPointerDown={() => setXrayHolding(true)}
+                        onPointerUp={() => setXrayHolding(false)}
+                        onPointerLeave={() => setXrayHolding(false)}
+                        onKeyDown={(e) => {
+                          if (e.key === " " || e.key === "Enter") setXrayHolding(true);
+                        }}
+                        onKeyUp={() => setXrayHolding(false)}
+                        className="select-none rounded-lg border px-3 py-1.5 text-xs font-medium transition-transform active:scale-[0.96]"
+                        style={{
+                          backgroundColor: xrayHolding ? "var(--cta-bg)" : "var(--bg-chip)",
+                          borderColor: xrayHolding ? "var(--cta-bg)" : "var(--line-strong)",
+                          color: xrayHolding ? "var(--cta-ink)" : "var(--ink)",
+                        }}
+                      >
+                        按住透视原图
+                      </button>
+                      <span className="font-mono text-[11.5px] tabular-nums" style={{ color: "var(--ink-3)" }}>
+                        {SANDBOX_ITEMS[sandboxIdx].meta}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div
+                    aria-live="polite"
+                    className="pointer-events-none absolute bottom-2.5 left-1/2 -translate-x-1/2 rounded-full border px-3.5 py-1 text-xs font-medium transition-[opacity,transform] duration-150"
+                    style={{
+                      backgroundColor: "var(--bg-elev)",
+                      borderColor: "var(--accent-line)",
+                      color: "var(--ink)",
+                      opacity: xrayHolding ? 1 : 0,
+                      transform: xrayHolding ? "translate(-50%, 0)" : "translate(-50%, 6px)",
+                    }}
+                  >
+                    透视原图 · 松手恢复
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 区块二：常用日语小卡片 & 7 项断网小工具 */}
+        <section id="pocket" className="border-t py-16 sm:py-20" style={{ borderColor: "var(--line)" }}>
+          <h2
+            className="text-2xl font-bold tracking-tight sm:text-[32px] sm:leading-[1.22]"
+            style={{ color: "var(--ink)" }}
+          >
+            常用日语小卡片，与 7 项断网小工具。
+          </h2>
+          <p className="mt-2.5 max-w-[520px] text-sm leading-relaxed sm:text-[15px]" style={{ color: "var(--ink-2)" }}>
+            去便利店、餐厅、诊所或区役所，开口卡壳时直接亮出全屏和纸卡片；高频换算工具全部离线可用。
+          </p>
+
+          <div className="mt-8 grid gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:items-start">
+            <div>
+              <div className="mb-3.5 flex flex-wrap gap-2" role="tablist" aria-label="出示卡示例">
+                {SHOW_CARDS.map((card, idx) => {
+                  const active = cardIdx === idx;
+                  return (
+                    <button
+                      key={card.tab}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setCardIdx(idx)}
+                      className="rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors active:scale-[0.96]"
+                      style={{
+                        backgroundColor: active ? "var(--cta-bg)" : "transparent",
+                        borderColor: active ? "var(--cta-bg)" : "var(--line-strong)",
+                        color: active ? "var(--cta-ink)" : "var(--ink-2)",
+                      }}
+                    >
+                      {card.tab}
                     </button>
                   );
                 })}
               </div>
 
+              {/* 真实全屏和纸出示卡预览 */}
               <div
-                className="inline-flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-0.5 rounded-xl border px-3.5 py-2 text-center font-mono text-[11px] sm:text-xs"
+                className="flex min-h-[228px] flex-col justify-between rounded-[18px] border bg-[#F5F0E6] p-6 text-[#1B1815] sm:p-7"
+                style={{ borderColor: "var(--line-strong)" }}
+              >
+                <div>
+                  <div className="text-[11px] font-semibold tracking-wide text-[#A85E24]">
+                    {currentCard.cat}
+                  </div>
+                  <div className="mt-2.5 text-[21px] font-bold leading-[1.4] tracking-tight sm:text-[23px]">
+                    {currentCard.ja}
+                  </div>
+                  <div className="mt-1.5 text-xs text-[#6E665C]">{currentCard.kana}</div>
+                </div>
+                <div className="mt-4 border-t border-[#1B1815]/12 pt-3 text-[13px] text-[#5E574D]">
+                  {currentCard.zh}
+                </div>
+              </div>
+            </div>
+
+            <div className="border-t" style={{ borderColor: "var(--line)" }}>
+              {[
+                {
+                  name: "三币种汇率 & 1M–1Y 走势",
+                  desc: "JPY / CNY / USD 同屏直算，附欧洲央行历史曲线与 AI 换汇顾问。",
+                  val: "4.685",
+                },
+                {
+                  name: "和历 / 西历换算",
+                  desc: "令和、平成、昭和年份与出生年份一秒对照，填表格不用算。",
+                  val: "令和 8 年",
+                },
+                {
+                  name: "租房坪 / 畳 / ㎡ 与尺码换算",
+                  desc: "看房面积、衣物鞋码离线速查，附五十音表与应急求助号码。",
+                  val: "1 畳 = 1.62㎡",
+                },
+                {
+                  name: "首页工具栏自由排序",
+                  desc: "原生工具、快拍预设与自造工具平权管理，常用的置顶，不用的隐藏。",
+                  val: "自由置顶",
+                },
+              ].map((tool) => (
+                <div
+                  key={tool.name}
+                  className="flex items-baseline justify-between gap-4 border-b py-4"
+                  style={{ borderColor: "var(--line)" }}
+                >
+                  <div>
+                    <div className="text-[14.5px] font-semibold" style={{ color: "var(--ink)" }}>
+                      {tool.name}
+                    </div>
+                    <p className="mt-1 text-[13px] leading-relaxed" style={{ color: "var(--ink-2)" }}>
+                      {tool.desc}
+                    </p>
+                  </div>
+                  <span
+                    className="shrink-0 font-mono text-xs tabular-nums"
+                    style={{ color: "var(--accent)" }}
+                  >
+                    {tool.val}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 区块三：AI 自定义、拍照读信与本机优先 */}
+        <section id="ai" className="border-t py-16 sm:py-20" style={{ borderColor: "var(--line)" }}>
+          <h2
+            className="text-2xl font-bold tracking-tight sm:text-[32px] sm:leading-[1.22]"
+            style={{ color: "var(--ink)" }}
+          >
+            按你的习惯自定义 AI，也能自己造工具。
+          </h2>
+          <p className="mt-2.5 max-w-[500px] text-sm leading-relaxed sm:text-[15px]" style={{ color: "var(--ink-2)" }}>
+            模型、Prompt 都可以自己改，缺什么小工具也能让 AI 直接生成。
+          </p>
+
+          <div
+            className="mt-8 grid border-y md:grid-cols-3"
+            style={{ borderColor: "var(--line)" }}
+          >
+            <div className="flex flex-col gap-3 py-7 md:pr-7">
+              <h3 className="text-[17px] font-semibold" style={{ color: "var(--ink)" }}>
+                一句话让 AI 造小工具
+              </h3>
+              <p className="text-[13.5px] leading-relaxed" style={{ color: "var(--ink-2)" }}>
+                支持「AI 原生表单」和「离线互动小工具」双轨生成，装进首页工具栏随时用，也能让 AI 二次改写。
+              </p>
+              <div
+                className="mt-auto rounded-[11px] border px-3.5 py-3 text-xs leading-relaxed"
                 style={{
                   backgroundColor: "var(--bg-elev)",
                   borderColor: "var(--line)",
                   color: "var(--ink-2)",
                 }}
               >
-                <span className="font-semibold" style={{ color: "var(--green)" }}>
-                  {activeSceneMeta.module}
-                </span>
-                <span>{activeSceneMeta.telemetry}</span>
+                内置示范：<strong style={{ color: "var(--ink)" }}>日本垃圾分类查询</strong>（AI 表单）与{" "}
+                <strong style={{ color: "var(--ink)" }}>初期租房费用计算器</strong>（离线互动微应用）。
               </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 克制能力横带 */}
-        <div
-          className="mt-14 grid grid-cols-2 gap-3 border-y py-5 font-mono text-xs sm:grid-cols-3 lg:flex lg:items-center lg:justify-between"
-          style={{ borderColor: "var(--line)", color: "var(--ink-3)" }}
-        >
-          <span>
-            <strong style={{ color: "var(--ink-2)" }}>ML Kit</strong> 离线 OCR
-          </span>
-          <span>
-            <strong style={{ color: "var(--ink-2)" }}>SenseVoice / Moonshine</strong> 端侧语音
-          </span>
-          <span>
-            <strong style={{ color: "var(--ink-2)" }}>Gemini / OpenAI</strong> 自备密钥
-          </span>
-          <span>
-            <strong style={{ color: "var(--ink-2)" }}>Android Keystore</strong> 硬件加密
-          </span>
-          <span>
-            <strong style={{ color: "var(--ink-2)" }}>7 项</strong> 断网生活工具
-          </span>
-        </div>
-
-        {/* 01 · Screen Lens 可交互沙盒 */}
-        <section id="sandbox" className="pt-16 sm:pt-24">
-          <div className="font-mono text-xs tracking-widest" style={{ color: "var(--accent)" }}>
-            01 / SCREEN LENS
-          </div>
-          <h2
-            className="mt-2.5 text-2xl font-bold tracking-tight sm:text-4xl"
-            style={{ color: "var(--ink)" }}
-          >
-            拖到哪，贴着哪翻译。
-          </h2>
-          <p className="mt-2.5 max-w-md text-sm leading-relaxed sm:text-[15.5px]" style={{ color: "var(--ink-2)" }}>
-            不用截屏切应用。点下面任意一段日文试试吸附译卡，再按住「按住透视原图」对照原文。
-          </p>
-
-          <div className="mt-8 grid gap-6 lg:grid-cols-[340px_1fr] lg:items-start lg:gap-10">
-            <div className="flex flex-col gap-2.5">
-              {SANDBOX_ITEMS.map((item, idx) => {
-                const active = sandboxIdx === idx;
-                return (
-                  <button
-                    key={item.step}
-                    type="button"
-                    onClick={() => setSandboxIdx(idx)}
-                    className="w-full rounded-2xl border p-4 text-left transition"
-                    style={{
-                      backgroundColor: active ? "var(--bg-elev)" : "transparent",
-                      borderColor: active ? "var(--accent-line)" : "var(--line)",
-                    }}
-                  >
-                    <div className="font-mono text-[11px]" style={{ color: "var(--accent)" }}>
-                      {item.step}
-                    </div>
-                    <div className="mt-1 text-[15px] font-semibold" style={{ color: "var(--ink)" }}>
-                      {item.title}
-                    </div>
-                    <p className="mt-1 text-[13px] leading-relaxed" style={{ color: "var(--ink-2)" }}>
-                      {item.desc}
-                    </p>
-                  </button>
-                );
-              })}
             </div>
 
             <div
-              className="overflow-hidden rounded-[18px] border"
-              style={{ backgroundColor: "var(--bg-panel)", borderColor: "var(--line-strong)" }}
+              className="flex flex-col gap-3 border-t py-7 md:border-l md:border-t-0 md:px-7"
+              style={{ borderColor: "var(--line)" }}
             >
+              <h3 className="text-[17px] font-semibold" style={{ color: "var(--ink)" }}>
+                拍照读信与离线长录音
+              </h3>
+              <p className="text-[13.5px] leading-relaxed" style={{ color: "var(--ink-2)" }}>
+                内置公文账单、医嘱药袋、租房避坑、菜单点菜等 6 套 Prompt，均可改写；长录音支持 SenseVoice / Moonshine 端侧离线转写。
+              </p>
               <div
-                className="flex h-10 items-center justify-between border-b px-4 font-mono text-[11.5px]"
+                className="mt-auto rounded-[11px] border px-3.5 py-3 text-xs leading-relaxed"
                 style={{
                   backgroundColor: "var(--bg-elev)",
                   borderColor: "var(--line)",
-                  color: "var(--ink-3)",
+                  color: "var(--ink-2)",
                 }}
               >
-                <span>shibuya-guide.jp/insurance/payment</span>
-                <span style={{ color: "var(--accent)" }}>点击段落体验吸附</span>
-              </div>
-
-              <div className="p-5 sm:p-6">
-                <div className="space-y-2.5">
-                  {SANDBOX_ITEMS.map((item, idx) => {
-                    const selected = sandboxIdx === idx;
-                    const xrayActive = selected && xrayHolding;
-                    return (
-                      <button
-                        key={item.step}
-                        type="button"
-                        onClick={() => setSandboxIdx(idx)}
-                        className="block w-full rounded-xl border-[1.5px] px-3.5 py-2.5 text-left transition"
-                        style={{
-                          borderColor: selected ? "var(--accent)" : "transparent",
-                          borderStyle: xrayActive ? "dashed" : "solid",
-                          backgroundColor:
-                            selected && !xrayActive ? "var(--accent-soft)" : "transparent",
-                        }}
-                      >
-                        <div
-                          className={
-                            item.isHeading
-                              ? "text-lg font-bold sm:text-xl"
-                              : "text-sm leading-relaxed sm:text-[14.5px]"
-                          }
-                          style={{ color: item.isHeading ? "var(--ink)" : "var(--ink-2)" }}
-                        >
-                          {item.jp}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* 译卡 */}
-                <div
-                  className="mt-4 rounded-2xl border p-4 transition-all duration-150 sm:p-5"
-                  style={{
-                    backgroundColor: "var(--bg-elev)",
-                    borderColor: "var(--accent-line)",
-                    opacity: xrayHolding ? 0.04 : 1,
-                    transform: xrayHolding ? "scale(0.99)" : "scale(1)",
-                  }}
-                >
-                  <div className="text-[15px] font-medium leading-relaxed" style={{ color: "var(--ink)" }}>
-                    {SANDBOX_ITEMS[sandboxIdx].zh}
-                  </div>
-                  <div
-                    className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t pt-3"
-                    style={{ borderColor: "var(--line)" }}
-                  >
-                    <button
-                      type="button"
-                      onPointerDown={() => setXrayHolding(true)}
-                      onPointerUp={() => setXrayHolding(false)}
-                      onPointerLeave={() => setXrayHolding(false)}
-                      onKeyDown={(e) => {
-                        if (e.key === " " || e.key === "Enter") setXrayHolding(true);
-                      }}
-                      onKeyUp={() => setXrayHolding(false)}
-                      className="select-none rounded-lg border px-3 py-1.5 text-xs font-medium transition"
-                      style={{
-                        backgroundColor: xrayHolding ? "var(--cta-bg)" : "var(--bg-chip)",
-                        borderColor: "var(--line-strong)",
-                        color: xrayHolding ? "var(--cta-ink)" : "var(--ink)",
-                      }}
-                    >
-                      按住透视原图
-                    </button>
-                    <span className="font-mono text-[11.5px]" style={{ color: "var(--ink-3)" }}>
-                      {SANDBOX_ITEMS[sandboxIdx].meta}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 02 · 本机隐私与 6 位家人配对 */}
-        <section id="privacy" className="pt-16 sm:pt-24">
-          <div className="font-mono text-xs tracking-widest" style={{ color: "var(--accent)" }}>
-            02 / LOCAL-FIRST & FAMILY
-          </div>
-          <h2
-            className="mt-2.5 text-2xl font-bold tracking-tight sm:text-4xl"
-            style={{ color: "var(--ink)" }}
-          >
-            密钥留本机，家人零折腾。
-          </h2>
-          <p className="mt-2.5 max-w-md text-sm leading-relaxed sm:text-[15.5px]" style={{ color: "var(--ink-2)" }}>
-            自用直连自己 API Key，给家人装机只需输 6 位口令同步配置。
-          </p>
-
-          <div
-            className="mt-8 grid overflow-hidden rounded-[18px] border md:grid-cols-2"
-            style={{ backgroundColor: "var(--bg-panel)", borderColor: "var(--line-strong)" }}
-          >
-            <div className="p-6 sm:p-8">
-              <h3 className="text-lg font-semibold" style={{ color: "var(--ink)" }}>
-                本机硬件保管，不经第三方中转
-              </h3>
-              <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--ink-2)" }}>
-                API Key 写入 Android Keystore 硬件安全区，请求直接发往你配置的模型端点。无广告、无强制账号墙，录音与拍照默认只留手机本地。
-              </p>
-
-              <div className="mt-6 flex items-center gap-2 font-mono text-xs">
-                <div
-                  className="flex-1 rounded-xl border px-2.5 py-3 text-center"
-                  style={{ backgroundColor: "var(--bg-elev)", borderColor: "var(--line)" }}
-                >
-                  <strong className="block text-[13px]" style={{ color: "var(--ink)" }}>
-                    API Key
-                  </strong>
-                  <span className="mt-0.5 block text-[11px]" style={{ color: "var(--ink-3)" }}>
-                    仅存本机
-                  </span>
-                </div>
-                <span style={{ color: "var(--accent)" }}>→</span>
-                <div
-                  className="flex-1 rounded-xl border px-2.5 py-3 text-center"
-                  style={{ backgroundColor: "var(--bg-elev)", borderColor: "var(--line)" }}
-                >
-                  <strong className="block text-[13px]" style={{ color: "var(--ink)" }}>
-                    Keystore
-                  </strong>
-                  <span className="mt-0.5 block text-[11px]" style={{ color: "var(--ink-3)" }}>
-                    硬件加密
-                  </span>
-                </div>
-                <span style={{ color: "var(--accent)" }}>→</span>
-                <div
-                  className="flex-1 rounded-xl border px-2.5 py-3 text-center"
-                  style={{ backgroundColor: "var(--bg-elev)", borderColor: "var(--line)" }}
-                >
-                  <strong className="block text-[13px]" style={{ color: "var(--ink)" }}>
-                    模型端点
-                  </strong>
-                  <span className="mt-0.5 block text-[11px]" style={{ color: "var(--ink-3)" }}>
-                    直连调用
-                  </span>
-                </div>
+                解读默认先给 <strong style={{ color: "var(--ink)" }}>核心结论与行动项</strong>（金额、截止日、是否需要跑窗口）。
               </div>
             </div>
 
             <div
-              className="border-t p-6 sm:p-8 md:border-l md:border-t-0"
+              className="flex flex-col gap-3 border-t py-7 md:border-l md:border-t-0 md:pl-7"
               style={{ borderColor: "var(--line)" }}
             >
-              <h3 className="text-lg font-semibold" style={{ color: "var(--ink)" }}>
-                6 位口令，5 秒帮家人配好模型
+              <h3 className="text-[17px] font-semibold" style={{ color: "var(--ink)" }}>
+                自备模型，数据留在本机
               </h3>
-              <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--ink-2)" }}>
-                在自托管控制台生成 6 位一次性配对码，家人 App 内输入即可免密同步可用模型配置；遇到 Bug 点一下即带脱敏日志直达后台。
+              <p className="text-[13.5px] leading-relaxed" style={{ color: "var(--ink-2)" }}>
+                兼容 Gemini 与 OpenAI 协议，一键拉取模型列表，不同场景可分派快/强模型。密钥存 Android Keystore，直连端点。
               </p>
-
               <div
-                className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3.5"
-                style={{ backgroundColor: "var(--bg-elev)", borderColor: "var(--line)" }}
+                className="mt-auto rounded-[11px] border px-3.5 py-3 text-xs leading-relaxed"
+                style={{
+                  backgroundColor: "var(--bg-elev)",
+                  borderColor: "var(--line)",
+                  color: "var(--ink-2)",
+                }}
               >
-                <div
-                  className="font-mono text-2xl font-bold tracking-[0.14em]"
-                  style={{ color: "var(--ink)" }}
-                >
-                  {SAMPLE_CODES[codeIdx]}
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleCopyCode}
-                    className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition"
-                    style={{
-                      backgroundColor: "var(--bg-chip)",
-                      borderColor: "var(--line-strong)",
-                      color: "var(--ink)",
-                    }}
-                  >
-                    {codeCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                    <span>{codeCopied ? "已复制" : "复制"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCodeIdx((prev) => (prev + 1) % SAMPLE_CODES.length);
-                      setCodeCopied(false);
-                    }}
-                    aria-label="切换示例配对码"
-                    className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition"
-                    style={{
-                      backgroundColor: "var(--bg-chip)",
-                      borderColor: "var(--line-strong)",
-                      color: "var(--ink-2)",
-                    }}
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    <span>换一组</span>
-                  </button>
-                </div>
+                日常照片、录音和历史记录默认{" "}
+                <strong style={{ color: "var(--ink)" }}>100% 留在手机本地</strong>，无广告、免强制账号。
               </div>
             </div>
           </div>
@@ -990,76 +932,88 @@ export function LandingExperience({
 
         {/* 最新版本单行条 */}
         <section
-          id="release"
-          className="mt-16 flex flex-col items-start justify-between gap-3 rounded-2xl border px-5 py-4 sm:mt-20 sm:flex-row sm:items-center"
-          style={{ backgroundColor: "var(--bg-elev)", borderColor: "var(--line)" }}
+          className="flex flex-col items-start justify-between gap-3 border-b py-5 sm:flex-row sm:items-center"
+          style={{ borderColor: "var(--line)" }}
         >
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <span
-              className="rounded-md border px-2 py-0.5 font-mono text-xs font-semibold"
+              className="rounded-md border px-2 py-0.5 font-mono text-xs font-semibold tabular-nums"
               style={{
                 backgroundColor: "var(--accent-soft)",
                 borderColor: "var(--accent-line)",
                 color: "var(--accent)",
               }}
             >
-              {latest ? `v${latest.versionName}` : "CHANGELOG"}
+              {latest ? `v${latest.versionName}` : "更新日志"}
             </span>
             <span style={{ color: "var(--ink)" }}>
               {latest?.title && latest.title !== `v${latest.versionName}`
                 ? latest.title
-                : "持续更新中，完整保留历史版本更新说明"}
+                : "查看历次功能更新与修复记录"}
             </span>
           </div>
           <Link
             href="/changelog"
-            className="shrink-0 font-mono text-xs transition hover:underline sm:text-[13px]"
+            className="shrink-0 font-mono text-xs hover:underline sm:text-[13px]"
             style={{ color: "var(--accent)" }}
           >
-            {totalReleases > 0 ? `查看全部 ${totalReleases} 个版本 →` : "查看更新日志 →"}
+            {totalReleases > 0 ? `全部 ${totalReleases} 个版本 ↗` : "查看更新日志 ↗"}
           </Link>
         </section>
 
-        {/* 页脚 CTA */}
-        <footer
-          className="mt-16 flex flex-col items-start justify-between gap-6 border-t pt-12 sm:mt-20 sm:flex-row sm:items-end"
-          style={{ borderColor: "var(--line)" }}
-        >
+        {/* 页脚 */}
+        <footer className="flex flex-col items-start justify-between gap-6 pt-12 sm:flex-row sm:items-end">
           <div>
-            <div className="text-2xl font-bold tracking-tight sm:text-3xl" style={{ color: "var(--ink)" }}>
-              把日文变成顺手的日常。
+            <div className="flex items-center gap-2.5">
+              <img
+                src="/brand/app-icon.png"
+                alt="万事屋"
+                className="h-7 w-7 rounded-[7.5px] object-cover"
+                style={{ outline: "1px solid var(--img-outline)", outlineOffset: "-1px" }}
+              />
+              <strong className="text-[15.5px]" style={{ color: "var(--ink)" }}>
+                万事屋 Yorozuya
+              </strong>
             </div>
-            <p className="mt-2 text-xs sm:text-[13px]" style={{ color: "var(--ink-3)" }}>
+            <p className="mt-2.5 text-xs sm:text-[13px]" style={{ color: "var(--ink-3)" }}>
               微信内无法直接下载时，请点右上角「··· → 在浏览器中打开」。覆盖安装保留全部本地数据。
             </p>
           </div>
-          <div className="flex flex-col items-start gap-3 sm:items-end">
-            <div className="flex flex-wrap items-center gap-2.5">
-              {latest && (
-                <a
-                  href={latest.downloadPath}
-                  className="inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition hover:opacity-90"
-                  style={{ backgroundColor: "var(--cta-bg)", color: "var(--cta-ink)" }}
-                >
-                  <Download className="h-4 w-4" />
-                  <span>下载 Android 版</span>
-                </a>
-              )}
-              <Link
-                href="/faq"
-                className="inline-flex h-10 items-center rounded-xl border px-4 text-sm font-medium transition hover:border-[var(--accent-line)]"
+          <div className="flex flex-wrap items-center gap-2.5">
+            {latest && (
+              <a
+                href={latest.downloadPath}
+                className="inline-flex h-10 items-center rounded-[10px] px-4 text-sm font-semibold transition-transform active:scale-[0.96]"
+                style={{ backgroundColor: "var(--cta-bg)", color: "var(--cta-ink)" }}
+              >
+                下载 Android 版
+              </a>
+            )}
+            {qrDataUrl && (
+              <button
+                type="button"
+                onClick={() => setQrOpen(true)}
+                className="hidden h-10 items-center rounded-[10px] border px-4 text-sm font-medium transition-colors hover:border-[var(--accent-line)] active:scale-[0.96] sm:inline-flex"
                 style={{
                   backgroundColor: "var(--bg-elev)",
                   borderColor: "var(--line-strong)",
-                  color: "var(--ink-2)",
+                  color: "var(--ink)",
                 }}
               >
-                常见问题 FAQ
-              </Link>
-            </div>
-            <div className="font-mono text-[11.5px]" style={{ color: "var(--ink-3)" }}>
-              万事屋 Yorozuya · Local-First Android
-            </div>
+                扫码安装
+              </button>
+            )}
+            <Link
+              href="/faq"
+              className="inline-flex h-10 items-center rounded-[10px] border px-4 text-sm font-medium transition-colors hover:border-[var(--accent-line)]"
+              style={{
+                backgroundColor: "var(--bg-elev)",
+                borderColor: "var(--line-strong)",
+                color: "var(--ink-2)",
+              }}
+            >
+              常见问题 FAQ
+            </Link>
           </div>
         </footer>
       </main>
@@ -1075,29 +1029,29 @@ export function LandingExperience({
             aria-modal="true"
             aria-labelledby="qr-modal-title"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[320px] rounded-2xl border p-6 text-center shadow-2xl"
+            className="w-full max-w-[312px] rounded-2xl border p-6 text-center shadow-2xl"
             style={{ backgroundColor: "var(--bg-elev)", borderColor: "var(--line-strong)" }}
           >
             <div className="flex items-center justify-between">
-              <h2 id="qr-modal-title" className="text-base font-semibold" style={{ color: "var(--ink)" }}>
+              <h2 id="qr-modal-title" className="text-[15px] font-semibold" style={{ color: "var(--ink)" }}>
                 手机扫码下载 Android 版
               </h2>
               <button
                 type="button"
                 onClick={() => setQrOpen(false)}
                 aria-label="关闭弹窗"
-                className="rounded-full p-1 transition hover:opacity-80"
+                className="rounded-full p-1 transition-opacity hover:opacity-80"
                 style={{ color: "var(--ink-3)" }}
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             {latest && (
-              <p className="mt-1 text-left font-mono text-xs" style={{ color: "var(--ink-3)" }}>
+              <p className="mt-1 text-left font-mono text-xs tabular-nums" style={{ color: "var(--ink-3)" }}>
                 v{latest.versionName} · {formatBytes(latest.sizeBytes)} · 覆盖安装不丢数据
               </p>
             )}
-            <div className="mx-auto my-5 inline-block rounded-xl bg-[#F6F2EA] p-2.5">
+            <div className="mx-auto my-5 inline-block rounded-xl bg-[#F5F0E6] p-2.5">
               <img src={qrDataUrl} alt="Android APK 下载二维码" className="h-44 w-44" />
             </div>
             <p className="text-xs leading-relaxed" style={{ color: "var(--ink-2)" }}>

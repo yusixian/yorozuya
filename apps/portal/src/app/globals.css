@@ -2,48 +2,68 @@
 
 :root,
 html[data-theme="dark"] {
-  --bg: #080807;
-  --bg-elev: #11100e;
+  --bg: #0e0d0b;
+  --bg-2: #141210;
+  --bg-elev: #191714;
   --bg-panel: #151311;
-  --bg-chip: #1c1916;
-  --ink: #f3eee5;
-  --ink-2: #b2aa9e;
-  --ink-3: #787166;
-  --line: rgba(243, 238, 229, 0.085);
-  --line-strong: rgba(243, 238, 229, 0.16);
-  --grid-line: rgba(243, 238, 229, 0.032);
-  --accent: #d9a773;
-  --accent-soft: rgba(217, 167, 115, 0.12);
-  --accent-line: rgba(217, 167, 115, 0.42);
-  --cta-bg: #f3eee5;
-  --cta-ink: #11100e;
-  --green: #7eb894;
+  --bg-chip: #221f1b;
+  --ink: #f4efe6;
+  --ink-2: #a69e92;
+  --ink-3: #70695f;
+  --line: rgba(244, 239, 230, 0.085);
+  --line-strong: rgba(244, 239, 230, 0.16);
+  --accent: #d99b66;
+  --accent-soft: rgba(217, 155, 102, 0.11);
+  --accent-line: rgba(217, 155, 102, 0.36);
+  --cta-bg: #f4efe6;
+  --cta-ink: #12100e;
+  --green: #7ec098;
   --danger: #e05263;
-  --shadow-hero: 0 36px 90px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(243, 238, 229, 0.09);
-  --shadow-side: 0 24px 60px rgba(0, 0, 0, 0.56);
+  --img-outline: rgba(255, 255, 255, 0.12);
+  --bezel-outer: #2a2723;
+  --bezel-body: #141311;
+  --device-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.08) inset,
+    0 24px 60px rgba(0, 0, 0, 0.62),
+    0 48px 96px rgba(0, 0, 0, 0.68);
+  --ambient-glow: radial-gradient(
+    ellipse 66% 56% at 50% 46%,
+    rgba(217, 155, 102, 0.095),
+    transparent 72%
+  );
   color-scheme: dark;
 }
 
 html[data-theme="light"] {
-  --bg: #f6f2ea;
-  --bg-elev: #ffffff;
-  --bg-panel: #fbf9f5;
-  --bg-chip: #efe9dd;
-  --ink: #191613;
-  --ink-2: #5c554c;
-  --ink-3: #8d8579;
-  --line: rgba(25, 22, 19, 0.09);
-  --line-strong: rgba(25, 22, 19, 0.18);
-  --grid-line: rgba(25, 22, 19, 0.045);
-  --accent: #a86728;
-  --accent-soft: rgba(168, 103, 40, 0.1);
-  --accent-line: rgba(168, 103, 40, 0.36);
-  --cta-bg: #191613;
-  --cta-ink: #f6f2ea;
-  --green: #2f7d57;
+  --bg: #f5f0e6;
+  --bg-2: #efe9dc;
+  --bg-elev: #fdfbf7;
+  --bg-panel: #faf6ee;
+  --bg-chip: #ede7db;
+  --ink: #1b1815;
+  --ink-2: #5e574d;
+  --ink-3: #8f877b;
+  --line: rgba(27, 24, 21, 0.09);
+  --line-strong: rgba(27, 24, 21, 0.17);
+  --accent: #a85e24;
+  --accent-soft: rgba(168, 94, 36, 0.085);
+  --accent-line: rgba(168, 94, 36, 0.32);
+  --cta-bg: #1b1815;
+  --cta-ink: #faf6ee;
+  --green: #2b7a53;
   --danger: #c63646;
-  --shadow-hero: 0 30px 70px rgba(25, 22, 19, 0.12), 0 0 0 1px rgba(25, 22, 19, 0.08);
-  --shadow-side: 0 18px 44px rgba(25, 22, 19, 0.08);
+  --img-outline: rgba(0, 0, 0, 0.1);
+  --bezel-outer: #302c28;
+  --bezel-body: #181614;
+  --device-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.16) inset,
+    0 24px 54px rgba(27, 24, 21, 0.2),
+    0 44px 80px rgba(27, 24, 21, 0.13);
+  --ambient-glow: radial-gradient(
+    ellipse 66% 56% at 50% 46%,
+    rgba(168, 94, 36, 0.075),
+    transparent 72%
+  );
   color-scheme: light;
 }
 
@@ -65,48 +85,18 @@ body {
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans",
     "Noto Sans CJK SC", "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
-  transition: background-color 0.22s ease, color 0.22s ease;
-}
-
-.yoru-grid {
-  background-image:
-    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
-  background-size: 56px 56px;
-  background-position: center top;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 220ms ease, color 220ms ease;
 }
 
 ::selection {
-  background: rgba(217, 167, 115, 0.28);
+  background: rgba(217, 155, 102, 0.26);
   color: var(--ink);
-}
-
-@keyframes wavePulse {
-  0%,
-  100% {
-    height: 10px;
-    opacity: 0.45;
-  }
-  50% {
-    height: 32px;
-    opacity: 1;
-  }
-}
-
-.yoru-wave-bar {
-  width: 4px;
-  border-radius: 999px;
-  background: var(--accent);
-  animation: wavePulse 1.4s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
-  }
-  .yoru-wave-bar {
-    animation: none;
-    height: 20px;
   }
 }
 
@@ -223,7 +213,6 @@ body {
   border-top: 1px solid var(--line);
 }
 
-/* 隐藏移动端横向滚动条但保持丝滑滚动 */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
