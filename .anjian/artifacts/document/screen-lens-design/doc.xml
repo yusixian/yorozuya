@@ -1,0 +1,190 @@
+<doc>
+  <h1 id="mF7AnRJd">万事屋 · 屏幕翻译（悬浮球取词与译屏）方案与工程评审</h1>
+  <alert id="NWyCWpoG" type="note">
+    <p><b>定位</b>：万事屋便携小工具里最重的一个核心工具，平时在首页工具栏直接露出，也可通过系统下拉快捷开关随时启停。底层采用<b>「日常无障碍 + 重度/游戏按需投影 + 双开自动互补」</b>的双通道架构，上层悬浮球与译文体验完全复用。配套 5 张交互画板见 Anjian <b>Page 7（屏幕翻译 · 悬浮球与多模式交互）</b>。</p>
+  </alert>
+  <h2 id="D7qbT7-3">1. 双通道采集架构（吃满无障碍与屏幕共享各自优势）</h2>
+  <p id="aRkcX-ZV">将底层画面/文本采集抽象为统一接口 <code>ScreenCaptureProvider</code>，三种运行模式按场景热切换，互不绑定死：</p>
+  <table id="6R43NKDG">
+    <tr>
+      <th>
+        <p>运行模式</p>
+      </th>
+      <th>
+        <p>底层通道</p>
+      </th>
+      <th>
+        <p>适用场景</p>
+      </th>
+      <th>
+        <p>核心优势</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p><b>日常轻量模式</b></p>
+      </td>
+      <td>
+        <p>仅开无障碍（文本树直读 + 单帧 <code>takeScreenshot</code>）</p>
+      </td>
+      <td>
+        <p>LINE / 推特 / 网页 / 邮件 / 偶尔截一张菜单公告</p>
+      </td>
+      <td>
+        <p>一次授权长期有效、锁屏不断、不占录屏状态、原生文本跳过 OCR、支持输入框回填</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><b>投影 / 游戏模式</b></p>
+      </td>
+      <td>
+        <p>仅开 <code>MediaProjection</code>（支持 Android 14+ 单应用捕获）</p>
+      </td>
+      <td>
+        <p>日服手游、Galgame、漫画连看、生肉实时字幕、有风控检测无障碍的 App</p>
+      </td>
+      <td>
+        <p>零限频、取帧毫秒级、可设固定区域自动监听字幕变化、可完全不开无障碍避开风控</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><b>混合模式（都开）</b></p>
+      </td>
+      <td>
+        <p>无障碍读文本 + <code>MediaProjection</code> 取图像帧</p>
+      </td>
+      <td>
+        <p>重度图文混看与连续切图</p>
+      </td>
+      <td>
+        <p>可读文字走无障碍直读；遇图片或圈选直接从投影缓存零延迟取帧，绕开 <code>takeScreenshot</code> 限频</p>
+      </td>
+    </tr>
+  </table>
+  <mermaid id="ye743u4v">flowchart TD
+    A[拖出浮球 / 触发手势 / 固定字幕区监听] --&gt; B{ScreenCaptureProvider 调度}
+    B --&gt;|无障碍开启且命中可读文本| L0[L0 无障碍节点树直读&lt;br/&gt;跳过截屏与OCR]
+    B --&gt;|投影模式活跃（图像/圈选/连续字幕）| L2[L2 MediaProjection VirtualDisplay&lt;br/&gt;ImageReader 零限频取帧 + 帧差分防抖]
+    B --&gt;|仅无障碍模式（图片/圈选）| L1[L1 AccessibilityService.takeScreenshot&lt;br/&gt;380ms 节流 + HardwareBuffer 安全拷贝释放]
+
+    L0 --&gt; CACHE{本地 LRU 缓存}
+    L1 --&gt; OCR[ML Kit Text Recognition v2&lt;br/&gt;日语/中文 ROI 局部离线识别]
+    L2 --&gt; OCR
+    OCR --&gt; CACHE
+
+    CACHE --&gt;|命中| UI0[立即弹出译文卡片]
+    CACHE --&gt;|未命中| MODE{翻译策略}
+
+    MODE --&gt;|离线先出 + AI| LOCAL[ML Kit Translate 离线先出大意]
+    MODE --&gt;|仅 AI 流式| LLM[BYOK 低延迟模型 SSE 流式输出]
+    MODE --&gt;|精读| VLM[裁剪图直发多模态模型 / 存入万事屋]
+
+    LOCAL --&gt; UI1[先显示离线译文]
+    UI1 --&gt; LLM
+    LLM --&gt; UI2[流式替换为润色译文 + 假名注音]
+    VLM --&gt; UI3[折叠屏对侧伴读卡 / 写入记录本]</mermaid>
+  <h2 id="LwSAzX_S">2. 深度工程 Review：已识别并修补的 6 个硬坑</h2>
+  <steps id="bR6Lyr50">
+    <step id="s_e8oj6g6i" title="坑 1：只开投影不开无障碍时，悬浮球画不出来">
+      <p><b>问题</b>：若悬浮窗强绑定 <code>AccessibilityService</code> 的 <code>TYPE_ACCESSIBILITY_OVERLAY</code>，当用户为了避开游戏反作弊而只开投影模式时，服务未运行会导致无悬浮球。</p>
+      <p><b>修补</b>：做成双宿主悬浮层——无障碍开启时优先 <code>TYPE_ACCESSIBILITY_OVERLAY</code>；未开无障碍时自动退回独立前台服务的 <code>TYPE_APPLICATION_OVERLAY</code>（需悬浮窗权限）。</p>
+    </step>
+    <step id="s_ux77y9dl" title="坑 2：贴边 6dp 耳标与 Android 全面屏侧滑返回手势打架">
+      <p><b>问题</b>：手指从屏幕边缘拖出半隐耳标时，系统会直接触发返回手势把底层 App 退回上一页。</p>
+      <p><b>修补</b>：在耳标 View 布局和拖拽结束时动态设置 <code>View.systemGestureExclusionRects</code>，仅精准排除耳标本身约 56dp 高度（满足系统单边 200dp 上限），正常区域仍保留系统返回。</p>
+    </step>
+    <step id="s_adhx9ow4" title="坑 3：takeScreenshot 的 333ms 系统限频与 HardwareBuffer 泄漏">
+      <p><b>问题</b>：连续调用会触发 <code>ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT</code>；<code>HardwareBuffer</code> 未显式 <code>close()</code> 会引发原生显存泄漏，直接裁剪 Hardware Bitmap 会抛异常。</p>
+      <p><b>修补</b>：增加 380ms 最小间隔节流与冻结帧复用（框选调整边框不重截）；严格按 <code>wrapHardwareBuffer → copy(ARGB_8888, false) → recycle → finally { hardwareBuffer.close() }</code> 释放。</p>
+    </step>
+    <step id="s_rdl6f5fb" title="坑 4：Android 14–16 下拉快捷磁贴直接启投影服务会崩溃">
+      <p><b>问题</b>：从 <code>TileService.onClick()</code> 直接调 <code>startForegroundService(mediaProjection)</code> 会触发后台启动限制崩溃；且 <code>startActivityAndCollapse(Intent)</code> 在 API 34+ 已废弃抛异常。</p>
+      <p><b>修补</b>：统一改用 <code>startActivityAndCollapse(PendingIntent)</code> 拉起透明中转 <code>ScreenCaptureProxyActivity</code> 申请授权，拿到 <code>RESULT_OK</code> 后先启动 <code>foregroundServiceType=&quot;mediaProjection&quot;</code> 前台服务，再获取 <code>MediaProjection</code> 实例。</p>
+    </step>
+    <step id="s_pf1a7r8g" title="坑 5：折叠屏开合与单应用投影时的分辨率拉伸、坐标错位">
+      <p><b>问题</b>：外屏切展开屏、旋转或调整小窗时，固定尺寸的 <code>VirtualDisplay</code> 会产生黑边变形，导致选区坐标与截图错位。</p>
+      <p><b>修补</b>：监听 Android 14+ 的 <code>MediaProjection.Callback.onCapturedContentResize(w, h)</code> 实时重建 <code>ImageReader</code> 并调用 <code>virtualDisplay.resize()</code>；使用 <code>WindowManager.maximumWindowMetrics</code> 统一物理像素坐标系。</p>
+    </step>
+    <step id="s_qjhkidwv" title="坑 6：全屏原位双语覆盖在页面滚动后残留「鬼影」">
+      <p><b>问题</b>：覆盖层不会随底层列表同步滚动，一滑就错位遮挡新内容。</p>
+      <p><b>修补</b>：译文覆盖层默认设 <code>FLAG_NOT_TOUCHABLE</code> 触摸穿透，并监听 <code>TYPE_VIEW_SCROLLED</code> / <code>TYPE_WINDOW_STATE_CHANGED</code>——底层一旦滚动或切页即平滑淡出收起。</p>
+    </step>
+  </steps>
+  <h2 id="ec1FvDfS">3. 结合最新 Android（14–16）的 6 项体验优化</h2>
+  <ul id="J9bJ7w1x">
+    <li><b>单应用投影天然 0 闪烁防自拍</b>：Android 14+ 选择「共享单个应用」时，SurfaceFlinger 在合成层天然排除其他应用的悬浮窗，截图不会把自己的悬浮球/译卡截进去，无需隐身 1 帧；配合 <code>onCapturedContentVisibilityChanged(isVisible)</code>，切出游戏回消息时自动暂停检测省电。</li>
+    <li><b>细腻线性马达吸附触感</b>：拖出准星在段落间磁吸切换、或滑过 4 键轮盘选项时，使用 Android 14+ <code>HapticFeedbackConstants.SEGMENT_FREQUENT_TICK</code>（旧版回退 <code>CLOCK_TICK</code>），手感光洁轻脆。</li>
+    <li><b>双窗口分离 + Compose 主题复用</b>：常驻窗口仅包住 6dp 耳标本身（极低内存与零触摸干扰），交互浮层按需挂载并绑定自定义 <code>OverlayLifecycleOwner</code>（Lifecycle + SavedStateRegistry + ViewModelStore），直接复用万事屋深夜咖啡/生成和纸 Compose 组件。</li>
+    <li><b>游戏/生肉自动字幕防抖帧差分</b>：在固定字幕区每 250ms 计算一次 <code>32×16</code> 缩略图均值哈希（CPU &lt; 1%），仅在画面变化且稳定 180ms（避开打字机逐字输出）后才触发 OCR 与翻译，省电省 token。</li>
+    <li><b>Android 13+ 侧载无障碍一键引导 + <code>FLAG_SECURE</code> 兜底</b>：针对 GitHub Release 侧载 APK 被系统「受限制的设置」拦截的问题，在权限页提供一键直达应用信息页的引导；遇加密防截屏页面时安静回退无障碍文本或清晰提示。</li>
+    <li><b>零权限补位：系统选中菜单 <code>ACTION_PROCESS_TEXT</code></b>：注册系统文本处理动作，在浏览器、微信、备忘录长按选中日文时直接出现「万事屋翻译」，无需开悬浮窗或无障碍即可即点即译。</li>
+  </ul>
+  <h2 id="ioe6ZM-U">4. 悬浮球状态与 5 种手势</h2>
+  <mermaid id="2pvqpbNX">stateDiagram-v2
+    [*] --&gt; EdgeDock: 开启屏幕翻译 / 下拉磁贴唤出
+    EdgeDock --&gt; SemiHidden: 贴边闲置 2 秒（收窄为 6dp 细条）
+    SemiHidden --&gt; EdgeDock: 轻触边缘唤醒
+
+    EdgeDock --&gt; DragSnap: 拖出（实时高亮吸附文字块或框图）
+    DragSnap --&gt; FloatCard: 松手弹出译文卡片
+
+    EdgeDock --&gt; RadialMenu: 轻点（展开 4 键扇形轮盘）
+    RadialMenu --&gt; LassoCrop: 圈选截译（冻结屏框选/套索）
+    RadialMenu --&gt; FullOverlay: 全屏双语译（原位对照）
+    RadialMenu --&gt; WordPicker: 屏幕取字（分词查义与复制）
+    RadialMenu --&gt; InputReply: 输入框回译（中译日敬语填入）
+
+    EdgeDock --&gt; FullOverlay: 双击浮球
+    EdgeDock --&gt; LassoCrop: 长按浮球
+    EdgeDock --&gt; Stashed: 拖到底部暂隐至通知栏</mermaid>
+  <h2 id="_qRtnx1Y">5. 分期落地路线</h2>
+  <table id="VsWRW0QF">
+    <tr>
+      <th>
+        <p>阶段</p>
+      </th>
+      <th>
+        <p>交付范围</p>
+      </th>
+      <th>
+        <p>真机体验</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p><b>Phase 1（双通道核心闭环）</b></p>
+      </td>
+      <td>
+        <p>双宿主悬浮耳标（含边缘手势防冲突）+ <code>ScreenCaptureProvider</code> 双通道（无障碍直读/单帧截屏 + <code>MediaProjection</code> 单应用/全屏投影）+ 拖出译卡 + 冻结框选 + BYOK 流式快速模型 + 折叠屏避中缝 + 下拉磁贴 + <code>ACTION_PROCESS_TEXT</code></p>
+      </td>
+      <td>
+        <p>日常无障碍免弹窗，游戏/漫画一键切投影零限频，选中文本也可直接呼出译卡</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><b>Phase 2（多模式与离线加速）</b></p>
+      </td>
+      <td>
+        <p>4 键扇形轮盘 + 套索圈选 + ML Kit 离线 OCR 与离线翻译包 + 全屏原位双语覆盖（滚动自动收起）+ 屏幕取字查词</p>
+      </td>
+      <td>
+        <p>离线先出大意、AI 流式润色，图文皆可分词查假名与复制</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><b>Phase 3（回译、自动字幕与万事屋联动）</b></p>
+      </td>
+      <td>
+        <p>输入框中→日敬语一键回填 + 投影模式固定字幕框帧差分自动翻 + 一键精读存入万事屋记录本</p>
+      </td>
+      <td>
+        <p>阅读、游戏生肉、查词、回复、归档全打通</p>
+      </td>
+    </tr>
+  </table>
+</doc>
+

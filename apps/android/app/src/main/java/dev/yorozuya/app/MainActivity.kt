@@ -10,11 +10,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.yorozuya.app.tools.lens.ScreenLensTileService
 import dev.yorozuya.app.ui.YorozuyaApp
 
 class MainActivity : ComponentActivity() {
     private var sharedImageUris by mutableStateOf<List<Uri>>(emptyList())
     private var sharedAudioUri by mutableStateOf<Uri?>(null)
+    private var openScreenLensRequested by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,6 +31,8 @@ class MainActivity : ComponentActivity() {
                 onConsumeSharedImages = { sharedImageUris = emptyList() },
                 incomingSharedAudio = sharedAudioUri,
                 onConsumeSharedAudio = { sharedAudioUri = null },
+                openScreenLensRequest = openScreenLensRequested,
+                onConsumeOpenScreenLens = { openScreenLensRequested = false },
             )
         }
     }
@@ -41,6 +45,10 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         intent ?: return
+        if (intent.getBooleanExtra(ScreenLensTileService.EXTRA_OPEN_SCREEN_LENS, false)) {
+            openScreenLensRequested = true
+            intent.removeExtra(ScreenLensTileService.EXTRA_OPEN_SCREEN_LENS)
+        }
         val type = intent.type.orEmpty()
         when (intent.action) {
             Intent.ACTION_SEND -> {

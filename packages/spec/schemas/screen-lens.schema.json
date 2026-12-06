@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yorozuya.local/schemas/screen-lens.schema.json",
+  "title": "ScreenLensConfig",
+  "description": "万事屋屏幕翻译（悬浮球取词与译屏）本地持久化配置规范",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "capturePreference",
+    "translationMode",
+    "sourceLanguage",
+    "targetLanguage",
+    "edgeAutoHide",
+    "showFuriganaHint",
+    "avoidFoldHinge",
+    "hideOnSensitiveApps"
+  ],
+  "properties": {
+    "capturePreference": {
+      "type": "string",
+      "enum": ["AUTO_HYBRID", "ACCESSIBILITY_ONLY", "PROJECTION_ONLY"],
+      "description": "采集通道偏好：自动互补、仅无障碍、仅屏幕共享"
+    },
+    "translationMode": {
+      "type": "string",
+      "enum": ["AI_STREAM", "OFFLINE_OCR_THEN_AI", "LOCAL_OCR_ONLY"],
+      "description": "翻译策略：BYOK 流式翻译 / 离线 OCR + AI 润色 / 仅提取文字"
+    },
+    "sourceLanguage": {
+      "type": "string",
+      "enum": ["auto", "ja", "en", "ko"]
+    },
+    "targetLanguage": {
+      "type": "string",
+      "enum": ["zh-Hans", "ja", "en"]
+    },
+    "fastModelOverride": {
+      "type": ["string", "null"],
+      "description": "屏幕翻译独立快速模型覆盖（空则跟随默认接口模型）"
+    },
+    "edgeAutoHide": {
+      "type": "boolean",
+      "default": true
+    },
+    "showFuriganaHint": {
+      "type": "boolean",
+      "default": true
+    },
+    "avoidFoldHinge": {
+      "type": "boolean",
+      "default": true
+    },
+    "hideOnSensitiveApps": {
+      "type": "boolean",
+      "default": true
+    },
+    "dockOnRight": {
+      "type": "boolean",
+      "default": true
+    },
+    "dockYFractionOuter": {
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 0.9,
+      "default": 0.42
+    },
+    "dockYFractionInner": {
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 0.9,
+      "default": 0.46
+    }
+  }
+}

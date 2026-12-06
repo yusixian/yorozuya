@@ -1,3 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">万事屋 Yorozuya</string>
+    <string name="screen_lens_a11y_label">万事屋 · 屏幕翻译</string>
+    <string name="screen_lens_a11y_description">仅在你主动拖出悬浮球或触发翻译时读取当前页面文本与局部画面；不采集密码框或支付页面。</string>
+    <string name="screen_lens_tile_label">万事屋译屏</string>
+    <string name="screen_lens_process_text_label">万事屋翻译</string>
 </resources>
