@@ -290,6 +290,9 @@ fun PocketToolsHubScreen(
                             onSetManualLock = { enabled, rate ->
                                 scope.launch { configStore.setFxManualLock(enabled, rate) }
                             },
+                            onSaveFxDataSources = { spotId, historyId ->
+                                scope.launch { configStore.setFxDataSources(spotId, historyId) }
+                            },
                             onSaveFxAiModel = { pid, model ->
                                 scope.launch { configStore.setFxAiModelConfig(pid, model) }
                             },

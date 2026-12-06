@@ -158,4 +158,124 @@ class FxMarketAndModelCatalogTest {
         catalog.fetchModels(profile, forceRefresh = true).getOrThrow()
         assertEquals(2, fetchCalls)
     }
+
+    @Test
+    fun `supports multi year rolling windows calendar year replay yoy overlay and custom spans`() {
+        val multiYearHistory = listOf(
+            FxHistoryPoint("2021-01-10", usdToJpy = 104.0, usdToCny = 6.47), // 6.221
+            FxHistoryPoint("2021-12-10", usdToJpy = 113.5, usdToCny = 6.37), // 5.612
+            FxHistoryPoint("2023-06-15", usdToJpy = 141.0, usdToCny = 7.15), // 5.071
+            FxHistoryPoint("2024-07-05", usdToJpy = 160.8, usdToCny = 7.27), // 4.521
+            FxHistoryPoint("2025-03-18", usdToJpy = 148.0, usdToCny = 7.27), // 4.912
+            FxHistoryPoint("2025-10-29", usdToJpy = 158.0, usdToCny = 7.05), // 4.462
+            FxHistoryPoint("2025-12-31", usdToJpy = 155.0, usdToCny = 7.04), // 4.542
+            FxHistoryPoint("2026-01-05", usdToJpy = 154.0, usdToCny = 7.02), // 4.558
+            FxHistoryPoint("2026-12-04", usdToJpy = 161.0, usdToCny = 6.67), // 4.143
+        )
+
+        // 1. 去年 (2025) 回看 + 叠加 2026 同比曲线
+        val y2025 = FxMarketEngine.summarizeWindow(
+            history = multiYearHistory,
+            pair = FxPair.JPY_100_CNY,
+            window = FxTrendWindow.CalendarYear(2025),
+            liveOverride = 4.150,
+            includeCompareOverlay = true,
+        )
+        assertNotNull(y2025)
+        assertTrue(y2025!!.isHistorical)
+        assertEquals("2025", y2025.windowLabel)
+        assertEquals(3, y2025.totalTradingDays)
+        assertEquals(4.462, y2025.min, 0.01)
+        assertEquals(4.912, y2025.max, 0.01)
+        assertEquals("2026", y2025.compareLabel)
+        assertEquals(2, y2025.comparePoints.size)
+        assertTrue(y2025.positionHint.contains("4.150"))
+
+        // 2. 多年跨度：全部历史
+        val allSummary = FxMarketEngine.summarizeWindow(
+            history = multiYearHistory,
+            pair = FxPair.JPY_100_CNY,
+            window = FxTrendWindow.Rolling(FxRange.ALL),
+            liveOverride = 4.150,
+        )
+        assertNotNull(allSummary)
+        assertEquals(9, allSummary!!.totalTradingDays)
+        assertEquals(6.221, allSummary.max, 0.01)
+        assertEquals(4.150, allSummary.min, 0.01)
+
+        // 3. 自定义跨度 2023-2025
+        val custom = FxMarketEngine.summarizeWindow(
+            history = multiYearHistory,
+            pair = FxPair.JPY_100_CNY,
+            window = FxTrendWindow.CustomYears(2025, 2023),
+            liveOverride = 4.150,
+        )
+        assertNotNull(custom)
+        assertEquals("2023–2025", custom!!.windowLabel)
+        assertEquals(5, custom.totalTradingDays)
+        assertTrue(custom.isHistorical)
+
+        // 4. 年度总览按年份倒序聚合
+        val annual = FxMarketEngine.summarizeAnnualStats(multiYearHistory, FxPair.JPY_100_CNY)
+        assertEquals(listOf(2026, 2025, 2024, 2023, 2021), annual.map { it.year })
+        assertEquals(3, annual.first { it.year == 2025 }.tradingDays)
+    }
+
+    @Test
+    fun `downsampling preserves extrema merges history and parses yahoo daily alignment`() {
+        val dense = (0 until 1000).map { i ->
+            val v = when (i) {
+                237 -> 9.999
+                612 -> 1.111
+                else -> 5.0 + (i % 7) * 0.1
+            }
+            FxSeriesPoint(date = "2020-01-%02d".format((i % 28) + 1), value = v)
+        }
+        val sampled = FxMarketEngine.downsamplePreservingExtrema(dense, maxPoints = 120)
+        assertTrue(sampled.size <= 122)
+        assertEquals(9.999, sampled.maxOf { it.value }, 0.0001)
+        assertEquals(1.111, sampled.minOf { it.value }, 0.0001)
+
+        val merged = FxMarketEngine.mergeHistoryPoints(
+            existing = listOf(
+                FxHistoryPoint("2025-01-02", 156.0, 7.29),
+                FxHistoryPoint("2026-01-02", 154.0, 7.00),
+            ),
+            incoming = listOf(
+                FxHistoryPoint("2026-01-02", 155.0, 7.01),
+                FxHistoryPoint("2026-12-04", 161.0, 6.67),
+            ),
+        )
+        assertEquals(3, merged.size)
+        assertEquals(155.0, merged[1].usdToJpy, 0.001)
+
+        val yahooJpy = """
+            {
+              "chart": {
+                "result": [{
+                  "timestamp": [1735776000, 1735862400],
+                  "indicators": { "quote": [{ "close": [157.2, 157.5] }] }
+                }]
+              }
+            }
+        """.trimIndent()
+        val yahooCny = """
+            {
+              "chart": {
+                "result": [{
+                  "timestamp": [1735776000, 1735862400],
+                  "indicators": { "quote": [{ "close": [7.299, 7.310] }] }
+                }]
+              }
+            }
+        """.trimIndent()
+        val parsedYahoo = FxMarketEngine.parseYahooChartHistory(yahooJpy, yahooCny).getOrThrow()
+        assertEquals(2, parsedYahoo.size)
+        assertEquals("2025-01-02", parsedYahoo[0].date)
+        assertEquals(157.2, parsedYahoo[0].usdToJpy, 0.001)
+        assertEquals(7.299, parsedYahoo[0].usdToCny, 0.001)
+
+        assertEquals(FxSpotSourcePreference.AUTO, FxSpotSourcePreference.fromId("unknown"))
+        assertEquals(FxHistorySourcePreference.YAHOO, FxHistorySourcePreference.fromId("yahoo"))
+    }
 }

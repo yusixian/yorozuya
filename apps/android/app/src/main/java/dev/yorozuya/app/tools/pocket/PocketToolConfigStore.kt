@@ -66,6 +66,13 @@ class PocketToolConfigStore(private val context: Context) {
         )
     }
 
+    suspend fun setFxDataSources(spotSourceId: String, historySourceId: String) = update { cfg ->
+        cfg.copy(
+            fxSpotSource = FxSpotSourcePreference.fromId(spotSourceId).id,
+            fxHistorySource = FxHistorySourcePreference.fromId(historySourceId).id,
+        )
+    }
+
     suspend fun setFxAiModelConfig(providerId: String, modelOverride: String) = update { cfg ->
         cfg.copy(
             fxAiProviderId = providerId.trim(),
@@ -287,7 +294,7 @@ object PocketToolRegistry {
             id = PocketToolIds.TAX_FX,
             title = "汇率 & 走势",
             shortTitle = "汇率走势",
-            subtitle = "日元/人民币/美元三币种直算 · 1M–1Y 权威曲线 · AI 顾问",
+            subtitle = "三币种直算 · 多年周期 & 历史回溯 · 可选数据源 · AI 顾问",
             badge = "自动同步 · AI",
             iconKey = "calculator",
             group = BuiltinToolGroup.OFFLINE_NATIVE,
