@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.yorozuya.app.core.theme.YorozuyaTheme
 import dev.yorozuya.app.core.translate.OfflinePackStatus
@@ -53,6 +54,12 @@ class UiLayoutAndSnapshotTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    // 允许 macOS（本地录制）与 Ubuntu Linux（CI 校验）间 <= 2.5% 的字体亚像素抗锯齿微差，
+    // 同时对任何真实布局错位、裁切、颜色/组件回归保持强拦截。
+    private val crossPlatformOptions = RoborazziOptions(
+        compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0.025f),
+    )
 
     @Test
     @Config(qualifiers = "w340dp-h780dp-xhdpi")
@@ -94,7 +101,7 @@ class UiLayoutAndSnapshotTest {
         assertTrue("「推荐」徽章高度异常($recHeight)，疑似发生竖排折行", recHeight <= 28.dp)
         assertTrue("「免下载」徽章高度异常($freeHeight)，疑似发生竖排折行", freeHeight <= 28.dp)
 
-        composeRule.onRoot().captureRoboImage()
+        composeRule.onRoot().captureRoboImage(roborazziOptions = crossPlatformOptions)
     }
 
     @Test
@@ -134,7 +141,7 @@ class UiLayoutAndSnapshotTest {
         }
 
         composeRule.onNodeWithText("取消").assertIsDisplayed()
-        composeRule.onRoot().captureRoboImage()
+        composeRule.onRoot().captureRoboImage(roborazziOptions = crossPlatformOptions)
     }
 
     @Test
@@ -173,7 +180,7 @@ class UiLayoutAndSnapshotTest {
         composeRule.onNodeWithText("确认保存").assertIsDisplayed().performClick()
         assertTrue("横屏矮屏下弹窗确认按钮未能响应点击", confirmed)
 
-        composeRule.onRoot().captureRoboImage()
+        composeRule.onRoot().captureRoboImage(roborazziOptions = crossPlatformOptions)
     }
 
     @Test
@@ -203,6 +210,6 @@ class UiLayoutAndSnapshotTest {
         composeRule.onNodeWithText("下载").assertIsDisplayed().performClick()
         assertTrue("快捷设置中点击 PP-OCRv5 下载未触发回调", downloadTriggered)
 
-        composeRule.onRoot().captureRoboImage()
+        composeRule.onRoot().captureRoboImage(roborazziOptions = crossPlatformOptions)
     }
 }
