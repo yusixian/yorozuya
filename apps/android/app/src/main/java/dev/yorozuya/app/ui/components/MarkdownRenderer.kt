@@ -20,6 +20,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -31,7 +32,7 @@ import androidx.compose.ui.unit.sp
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.core.theme.LocalYorozuyaSpacing
 
-private data class MarkdownSection(
+internal data class MarkdownSection(
     val heading: String?,
     val lines: List<String>,
 )
@@ -39,25 +40,27 @@ private data class MarkdownSection(
 /**
  * 轻量原生 Markdown 渲染组件：
  * - 置顶 `## 核心结论与行动项` 自动高亮为暖色便利贴卡片；
- * - 支持标题、无序列表、`- [ ]` / `- [x]` 清单、`**粗体**`、行内代码与表格行；
- * - 完整支持长按选字复制，响应全局密度与字号缩放。
+ * - 支持标题、多级缩进无序/有序列表、`- [ ]` / `- [x]` 清单、`**粗体**`（支持内嵌行内代码）、行内代码胶囊与表格行；
+ * - 完整支持长按选字复制，响应全局密度与字号缩放；`compact = true` 适用于更新日志等嵌入式紧凑卡片。
  */
 @Composable
 fun YorozuyaMarkdown(
     markdown: String,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val sections = splitMarkdownSections(markdown)
     val spacing = LocalYorozuyaSpacing.current
     val extColors = LocalYorozuyaColors.current
+    val sectionGap = if (compact) 8.dp else spacing.itemGap
 
     SelectionContainer(modifier = modifier) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(spacing.itemGap),
+            verticalArrangement = Arrangement.spacedBy(sectionGap),
         ) {
             sections.forEach { section ->
-                val isKeySummary = section.heading?.contains("核心结论") == true
+                val isKeySummary = !compact && section.heading?.contains("核心结论") == true
                 if (isKeySummary) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -74,27 +77,27 @@ fun YorozuyaMarkdown(
                                 style = MaterialTheme.typography.titleMedium,
                                 color = extColors.brandWarm,
                             )
-                            MarkdownBodyLines(section.lines)
+                            MarkdownBodyLines(section.lines, compact = false)
                         }
                     }
                 } else {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 5.dp),
                     ) {
                         section.heading?.let { title ->
                             Text(
                                 text = title,
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 12.sp,
+                                    fontSize = if (compact) 11.5.sp else 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.5.sp,
                                 ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+                                color = if (compact) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = if (compact) 2.dp else 6.dp, bottom = 2.dp),
                             )
                         }
-                        MarkdownBodyLines(section.lines)
+                        MarkdownBodyLines(section.lines, compact = compact)
                     }
                 }
             }
@@ -103,11 +106,29 @@ fun YorozuyaMarkdown(
 }
 
 @Composable
-private fun MarkdownBodyLines(lines: List<String>) {
+private fun MarkdownBodyLines(
+    lines: List<String>,
+    compact: Boolean,
+) {
     val extColors = LocalYorozuyaColors.current
+    val bodyStyle = if (compact) {
+        MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp)
+    } else {
+        MaterialTheme.typography.bodyMedium
+    }
+    val codeColor = extColors.brandWarm
+    val codeBackground = extColors.brandWarm.copy(alpha = if (extColors.isDark) 0.13f else 0.10f)
+    val boldColor = MaterialTheme.colorScheme.onSurface
+    val bodyColor = if (compact) {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+
     var idx = 0
     while (idx < lines.size) {
-        val trimmed = lines[idx].trim()
+        val rawLine = lines[idx]
+        val trimmed = rawLine.trim()
         if (trimmed.startsWith("```")) {
             val codeLines = mutableListOf<String>()
             idx++
@@ -119,7 +140,7 @@ private fun MarkdownBodyLines(lines: List<String>) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                color = extColors.recessedSurface,
                 border = BorderStroke(1.dp, extColors.hairline),
             ) {
                 Text(
@@ -132,6 +153,7 @@ private fun MarkdownBodyLines(lines: List<String>) {
             continue
         }
         idx++
+        val indentLevel = computeListIndentLevel(rawLine)
         val orderedMatch = ORDERED_LIST_REGEX.matchEntire(trimmed)
         when {
             trimmed.isEmpty() -> Unit
@@ -145,7 +167,7 @@ private fun MarkdownBodyLines(lines: List<String>) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp),
-                    color = MaterialTheme.colorScheme.surface,
+                    color = extColors.recessedSurface,
                 ) {
                     Row(modifier = Modifier.height(IntrinsicSize.Min)) {
                         Box(
@@ -155,7 +177,12 @@ private fun MarkdownBodyLines(lines: List<String>) {
                                 .background(extColors.brandWarm),
                         )
                         Text(
-                            text = parseInlineMarkdown(trimmed.removePrefix(">").trim()),
+                            text = parseInlineMarkdown(
+                                text = trimmed.removePrefix(">").trim(),
+                                boldColor = boldColor,
+                                codeColor = codeColor,
+                                codeBackground = codeBackground,
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -163,68 +190,122 @@ private fun MarkdownBodyLines(lines: List<String>) {
                     }
                 }
             }
+            trimmed.startsWith("# ") -> {
+                Text(
+                    text = trimmed.removePrefix("# ").trim(),
+                    style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                )
+            }
             trimmed.startsWith("### ") -> {
                 Text(
                     text = trimmed.removePrefix("### ").trim(),
-                    style = MaterialTheme.typography.titleSmall,
+                    style = if (compact) {
+                        MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                    } else {
+                        MaterialTheme.typography.titleSmall
+                    },
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }
             orderedMatch != null -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.padding(start = (indentLevel * 14).dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Text(
                         text = "${orderedMatch.groupValues[1]}.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = bodyStyle,
                         color = extColors.brandWarm,
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        text = parseInlineMarkdown(orderedMatch.groupValues[2]),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        text = parseInlineMarkdown(
+                            text = orderedMatch.groupValues[2],
+                            boldColor = boldColor,
+                            codeColor = codeColor,
+                            codeBackground = codeBackground,
+                        ),
+                        style = bodyStyle,
+                        color = bodyColor,
                     )
                 }
             }
             trimmed.startsWith("- [ ] ") || trimmed.startsWith("* [ ] ") -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.padding(start = (indentLevel * 14).dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Text(
                         text = "☐",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = bodyStyle,
                         color = extColors.brandWarm,
                     )
                     Text(
-                        text = parseInlineMarkdown(trimmed.drop(6)),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        text = parseInlineMarkdown(
+                            text = trimmed.drop(6),
+                            boldColor = boldColor,
+                            codeColor = codeColor,
+                            codeBackground = codeBackground,
+                        ),
+                        style = bodyStyle,
+                        color = bodyColor,
                     )
                 }
             }
             trimmed.startsWith("- [x] ") || trimmed.startsWith("- [X] ") -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.padding(start = (indentLevel * 14).dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Text(
                         text = "☑",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = bodyStyle,
                         color = extColors.success,
                     )
                     Text(
-                        text = parseInlineMarkdown(trimmed.drop(6)),
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = parseInlineMarkdown(
+                            text = trimmed.drop(6),
+                            boldColor = boldColor,
+                            codeColor = codeColor,
+                            codeBackground = codeBackground,
+                        ),
+                        style = bodyStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
             trimmed.startsWith("- ") || trimmed.startsWith("* ") -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val bulletGlyph = when (indentLevel) {
+                    0 -> "•"
+                    1 -> "◦"
+                    else -> "▪"
+                }
+                val bulletColor = if (indentLevel == 0) {
+                    extColors.brandWarm
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Row(
+                    modifier = Modifier.padding(start = (indentLevel * 14).dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Text(
-                        text = "•",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = extColors.brandWarm,
+                        text = bulletGlyph,
+                        style = bodyStyle,
+                        color = bulletColor,
                     )
                     Text(
-                        text = parseInlineMarkdown(trimmed.drop(2)),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        text = parseInlineMarkdown(
+                            text = trimmed.drop(2),
+                            boldColor = boldColor,
+                            codeColor = codeColor,
+                            codeBackground = codeBackground,
+                        ),
+                        style = bodyStyle,
+                        color = bodyColor,
                     )
                 }
             }
@@ -235,12 +316,17 @@ private fun MarkdownBodyLines(lines: List<String>) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        color = extColors.recessedSurface,
                     ) {
                         Text(
-                            text = parseInlineMarkdown(cells.joinToString("  ·  ")),
+                            text = parseInlineMarkdown(
+                                text = cells.joinToString("  ·  "),
+                                boldColor = boldColor,
+                                codeColor = codeColor,
+                                codeBackground = codeBackground,
+                            ),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = bodyColor,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                         )
                     }
@@ -248,9 +334,14 @@ private fun MarkdownBodyLines(lines: List<String>) {
             }
             else -> {
                 Text(
-                    text = parseInlineMarkdown(trimmed),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    text = parseInlineMarkdown(
+                        text = trimmed,
+                        boldColor = boldColor,
+                        codeColor = codeColor,
+                        codeBackground = codeBackground,
+                    ),
+                    style = bodyStyle,
+                    color = bodyColor,
                 )
             }
         }
@@ -259,7 +350,19 @@ private fun MarkdownBodyLines(lines: List<String>) {
 
 private val ORDERED_LIST_REGEX = Regex("^(\\d+)\\.\\s+(.+)$")
 
-private fun splitMarkdownSections(markdown: String): List<MarkdownSection> {
+internal fun computeListIndentLevel(rawLine: String): Int {
+    var spaces = 0
+    for (ch in rawLine) {
+        when (ch) {
+            ' ' -> spaces += 1
+            '\t' -> spaces += 2
+            else -> break
+        }
+    }
+    return (spaces / 2).coerceAtMost(3)
+}
+
+internal fun splitMarkdownSections(markdown: String): List<MarkdownSection> {
     val result = mutableListOf<MarkdownSection>()
     var currentHeading: String? = null
     val currentLines = mutableListOf<String>()
@@ -282,14 +385,45 @@ private fun splitMarkdownSections(markdown: String): List<MarkdownSection> {
     return result
 }
 
-private fun parseInlineMarkdown(text: String): AnnotatedString = buildAnnotatedString {
+internal fun parseInlineMarkdown(
+    text: String,
+    boldColor: Color = Color.Unspecified,
+    codeColor: Color = Color.Unspecified,
+    codeBackground: Color = Color.Unspecified,
+): AnnotatedString = buildAnnotatedString {
+    appendInlineRuns(
+        text = text,
+        isBold = false,
+        boldColor = boldColor,
+        codeColor = codeColor,
+        codeBackground = codeBackground,
+    )
+}
+
+private fun AnnotatedString.Builder.appendInlineRuns(
+    text: String,
+    isBold: Boolean,
+    boldColor: Color,
+    codeColor: Color,
+    codeBackground: Color,
+) {
     var index = 0
     while (index < text.length) {
-        if (text.startsWith("**", index)) {
+        if (!isBold && text.startsWith("**", index)) {
             val end = text.indexOf("**", index + 2)
             if (end > index + 2) {
-                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
-                    append(text.substring(index + 2, end))
+                val style = SpanStyle(
+                    fontWeight = FontWeight.SemiBold,
+                    color = boldColor,
+                )
+                withStyle(style) {
+                    appendInlineRuns(
+                        text = text.substring(index + 2, end),
+                        isBold = true,
+                        boldColor = boldColor,
+                        codeColor = codeColor,
+                        codeBackground = codeBackground,
+                    )
                 }
                 index = end + 2
                 continue
@@ -298,8 +432,14 @@ private fun parseInlineMarkdown(text: String): AnnotatedString = buildAnnotatedS
         if (text[index] == '`') {
             val end = text.indexOf('`', index + 1)
             if (end > index + 1) {
-                withStyle(SpanStyle(fontWeight = FontWeight.Medium)) {
-                    append(text.substring(index + 1, end))
+                val codeStyle = SpanStyle(
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = if (isBold) FontWeight.SemiBold else FontWeight.Medium,
+                    color = codeColor,
+                    background = codeBackground,
+                )
+                withStyle(codeStyle) {
+                    append(" ${text.substring(index + 1, end)} ")
                 }
                 index = end + 1
                 continue

@@ -2,6 +2,7 @@ package dev.yorozuya.app.ui.settings
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,7 +49,6 @@ import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -103,6 +104,8 @@ import dev.yorozuya.app.core.util.UuidV7
 import dev.yorozuya.app.ui.components.YorozuyaChoiceChip
 import dev.yorozuya.app.ui.components.YorozuyaDialog
 import dev.yorozuya.app.ui.components.YorozuyaDropdownMenu
+import dev.yorozuya.app.ui.components.YorozuyaMarkdown
+import dev.yorozuya.app.ui.components.YorozuyaProgressBar
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaGhostIconButton
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
@@ -382,17 +385,16 @@ fun SettingsScreen(
                     }
 
                     val info = updateInfo
+                    if (info != null && info.notes.isNotBlank()) {
+                        ReleaseNotesMarkdownBox(
+                            tagName = info.tagName,
+                            markdown = info.notes.trim(),
+                        )
+                    }
                     if (info != null && info.isNewer) {
-                        if (info.notes.isNotBlank()) {
-                            Text(
-                                text = info.notes.trim(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
                         downloadProgress?.let { progress ->
-                            LinearProgressIndicator(
-                                progress = { progress },
+                            YorozuyaProgressBar(
+                                progress = progress,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Text(
@@ -607,8 +609,8 @@ fun SettingsScreen(
 
                             when (st) {
                                 is ModelInstallState.Downloading -> {
-                                    LinearProgressIndicator(
-                                        progress = { st.progress },
+                                    YorozuyaProgressBar(
+                                        progress = st.progress,
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                     Row(
@@ -629,7 +631,7 @@ fun SettingsScreen(
                                     }
                                 }
                                 is ModelInstallState.Extracting -> {
-                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                    YorozuyaProgressBar(modifier = Modifier.fillMaxWidth())
                                     Text(
                                         text = "正在解压模型文件，请稍候...",
                                         style = MaterialTheme.typography.labelSmall,
@@ -2086,4 +2088,114 @@ private fun remainingTrashDays(deletedAtIso: String?, retentionDays: Long = 30L)
         val elapsedDays = java.time.Duration.between(deletedInstant, java.time.Instant.now()).toDays()
         (retentionDays - elapsedDays).coerceIn(1L, retentionDays).toInt()
     }.getOrDefault(retentionDays.toInt())
+}
+
+/**
+ * GitHub Release 更新说明 Markdown 凹槽卡片：
+ * 完整支持多级缩进列表、粗体与行内代码胶囊渲染；超长说明默认收起至 220dp 并提供一键展开/收起。
+ */
+@Composable
+private fun ReleaseNotesMarkdownBox(
+    tagName: String,
+    markdown: String,
+) {
+    val extColors = LocalYorozuyaColors.current
+    val isLong = remember(markdown) {
+        markdown.lines().count { it.isNotBlank() } > 7 || markdown.length > 260
+    }
+    var expanded by remember(tagName, markdown) { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(extColors.recessedSurface)
+            .border(1.dp, extColors.hairline, shape)
+            .animateContentSize(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (tagName.isNotBlank()) "更新说明 · $tagName" else "更新说明",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.4.sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (isLong) {
+                Text(
+                    text = if (expanded) "收起" else "展开全部",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = extColors.brandWarm,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { expanded = !expanded }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
+        HorizontalDivider(color = extColors.hairline)
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (isLong && !expanded) {
+                        Modifier.heightIn(max = 220.dp)
+                    } else {
+                        Modifier
+                    },
+                )
+                .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)),
+        ) {
+            YorozuyaMarkdown(
+                markdown = markdown,
+                compact = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            )
+            if (isLong && !expanded) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    extColors.recessedSurface.copy(alpha = 0.96f),
+                                ),
+                            ),
+                        )
+                        .clickable { expanded = true },
+                )
+            }
+        }
+
+        if (isLong) {
+            HorizontalDivider(color = extColors.hairline)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (expanded) "收起更新说明" else "展开完整更新说明",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = extColors.brandWarm,
+                )
+            }
+        }
+    }
 }

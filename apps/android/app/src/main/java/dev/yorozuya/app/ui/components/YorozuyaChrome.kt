@@ -1,8 +1,14 @@
 package dev.yorozuya.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -12,12 +18,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -886,4 +894,63 @@ fun YorozuyaDropdownMenu(
         shadowElevation = 10.dp,
         content = content,
     )
+}
+
+/**
+ * 极简静奢细轨进度条（彻底替代带末梢圆点的原生 M3 LinearProgressIndicator）：
+ * - `progress != null` 时以暖琥珀平滑过渡进度；
+ * - `progress == null` 时以柔和无限扫光表现不确定加载态。
+ */
+@Composable
+fun YorozuyaProgressBar(
+    modifier: Modifier = Modifier,
+    progress: Float? = null,
+    height: Dp = 4.dp,
+    fillColor: Color = LocalYorozuyaColors.current.brandWarm,
+) {
+    val extColors = LocalYorozuyaColors.current
+    val trackShape = RoundedCornerShape(999.dp)
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(trackShape)
+            .background(extColors.recessedSurface)
+            .border(0.5.dp, extColors.hairline, trackShape),
+    ) {
+        if (progress != null) {
+            val animated by animateFloatAsState(
+                targetValue = progress.coerceIn(0f, 1f),
+                animationSpec = tween(durationMillis = 160),
+                label = "yorozuya_progress",
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(animated)
+                    .fillMaxHeight()
+                    .clip(trackShape)
+                    .background(fillColor),
+            )
+        } else {
+            val transition = rememberInfiniteTransition(label = "yorozuya_indeterminate")
+            val fraction by transition.animateFloat(
+                initialValue = -0.35f,
+                targetValue = 1.0f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1150, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "yorozuya_indeterminate_offset",
+            )
+            val barWidth = maxWidth * 0.35f
+            Box(
+                modifier = Modifier
+                    .offset(x = maxWidth * fraction)
+                    .width(barWidth)
+                    .fillMaxHeight()
+                    .clip(trackShape)
+                    .background(fillColor),
+            )
+        }
+    }
 }
