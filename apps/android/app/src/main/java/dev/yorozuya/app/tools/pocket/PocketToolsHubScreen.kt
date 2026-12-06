@@ -78,8 +78,10 @@ fun PocketToolsHubScreen(
     config: PocketToolsConfig,
     configStore: PocketToolConfigStore,
     imagePreprocessor: ImagePreprocessor,
+    hasAiProvider: Boolean,
     screenLensActive: Boolean,
     initialToolId: String?,
+    resetToolSignal: Int = 0,
     onConsumeInitialTool: () -> Unit,
     onOpenScreenLens: () -> Unit,
     onQuickJumpAudio: () -> Unit,
@@ -118,6 +120,12 @@ fun PocketToolsHubScreen(
         if (!initialToolId.isNullOrBlank()) {
             selectedToolId = initialToolId
             onConsumeInitialTool()
+        }
+    }
+
+    LaunchedEffect(resetToolSignal) {
+        if (resetToolSignal > 0) {
+            selectedToolId = null
         }
     }
 
@@ -237,6 +245,7 @@ fun PocketToolsHubScreen(
                         PocketToolIds.TAX_FX -> TaxFxToolPane(
                             jpyToCnyRate = config.jpyToCnyRate,
                             onUpdateRate = { rate -> scope.launch { configStore.setExchangeRate(rate) } },
+                            onRefreshLiveRate = { configStore.fetchLiveJpyToCnyRate() },
                         )
 
                         PocketToolIds.ERA_CONVERTER -> JapaneseEraToolPane(
@@ -259,6 +268,7 @@ fun PocketToolsHubScreen(
                                 when (customTool.kind) {
                                     CustomToolKind.DECLARATIVE_FORM -> DeclarativeFormToolPane(
                                         tool = customTool,
+                                        configStore = configStore,
                                         imagePreprocessor = imagePreprocessor,
                                         onStreamAi = onStreamAi,
                                         onSaveToRecords = onSaveToRecords,
@@ -376,6 +386,7 @@ fun PocketToolsHubScreen(
     // AI 一键自制小工具弹窗
     if (showCreatorDialog) {
         PocketToolAiCreatorDialog(
+            hasAiProvider = hasAiProvider,
             onDismiss = { showCreatorDialog = false },
             onGenerateViaAi = { sys, user -> onAskAiSimple(sys, user, emptyList()) },
             onImportJson = { raw -> configStore.importCustomToolJson(raw) },
@@ -675,6 +686,13 @@ fun PocketToolManagerDialog(
         subtitle = "开启超过 4 项时，首页 2×2 自动置顶前 3 项 +「全部工具」收口",
         onDismissRequest = onDismiss,
         actions = {
+            if (config.dismissedBuiltinCustomIds.isNotEmpty()) {
+                YorozuyaGhostButton(
+                    text = "恢复示范工具",
+                    height = 36.dp,
+                    onClick = { scope.launch { configStore.restoreBuiltinCustomTemplates() } },
+                )
+            }
             YorozuyaIvoryButton("完成", height = 36.dp, onClick = onDismiss)
         },
     ) {

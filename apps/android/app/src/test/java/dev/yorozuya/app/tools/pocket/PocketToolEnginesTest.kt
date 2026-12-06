@@ -120,4 +120,23 @@ class PocketToolEnginesTest {
         assertTrue(htmlTool.htmlContent?.contains("<h1>Test Calc</h1>") == true)
         assertFalse(htmlTool.allowNetwork)
     }
+
+    @Test
+    fun `gojuon transliterator splits katakana loanwords and gemination accurately`() {
+        val cafe = GojuonCatalog.transliterateKana("カフェラテ")
+        assertEquals(listOf("カ" to "ka", "フェ" to "fe", "ラ" to "ra", "テ" to "te"), cafe)
+
+        val med = GojuonCatalog.transliterateKana("コーヒー")
+        assertEquals(listOf("コ" to "ko", "ー" to "o", "ヒ" to "hi", "ー" to "i"), med)
+
+        val smallTsu = GojuonCatalog.transliterateKana("カップ")
+        assertEquals(listOf("カ" to "ka", "ッ" to "p", "プ" to "pu"), smallTsu)
+    }
+
+    @Test
+    fun `reverse cny to jpy and era max years behave consistently`() {
+        assertEquals(4255.0, TaxFxEngine.cnyToJpy(200.0, 0.047), 1.0)
+        assertEquals(64, JapaneseEraEngine.maxEraYear(JapaneseEra.SHOWA, 2026))
+        assertEquals(31, JapaneseEraEngine.maxEraYear(JapaneseEra.HEISEI, 2026))
+    }
 }

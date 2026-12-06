@@ -42,6 +42,11 @@ object JapaneseEraEngine {
         return year
     }
 
+    fun maxEraYear(era: JapaneseEra, currentYear: Int = 2026): Int {
+        val end = era.endYear ?: (currentYear + 10)
+        return (end - era.startYear + 1).coerceAtLeast(1)
+    }
+
     fun fromGregorian(year: Int, currentYear: Int = 2026): EraConversionResult {
         val age = if (year in 1900..currentYear) (currentYear - year) else null
         val match = when {
@@ -88,6 +93,11 @@ data class TaxFxResult(
 )
 
 object TaxFxEngine {
+    fun cnyToJpy(amountCny: Double, jpyToCnyRate: Double): Double {
+        val safeRate = jpyToCnyRate.coerceIn(0.001, 10.0)
+        return (amountCny.coerceAtLeast(0.0) / safeRate).roundToInt().toDouble()
+    }
+
     fun calculate(amountJpy: Double, mode: TaxCalcMode, jpyToCnyRate: Double): TaxFxResult {
         val safeAmt = amountJpy.coerceAtLeast(0.0)
         val safeRate = jpyToCnyRate.coerceIn(0.001, 10.0)
@@ -255,6 +265,77 @@ object GojuonCatalog {
         c("びゃ", "ビャ", "bya"), c("びゅ", "ビュ", "byu"), c("びょ", "ビョ", "byo"),
         c("ぴゃ", "ピャ", "pya"), c("ぴゅ", "ピュ", "pyu"), c("ぴょ", "ピョ", "pyo"),
     )
+
+    private val lookupMap: Map<String, String> by lazy {
+        val map = mutableMapOf<String, String>()
+        (seion + dakuon + yoon).filterNotNull().forEach { cell ->
+            map[cell.hira] = cell.roma
+            map[cell.kata] = cell.roma
+        }
+        // 外来语常见片假名组合（药袋/菜单高频）
+        mapOf(
+            "ファ" to "fa", "フィ" to "fi", "フェ" to "fe", "フォ" to "fo",
+            "ティ" to "ti", "ディ" to "di", "トゥ" to "tu", "ドゥ" to "du",
+            "ウィ" to "wi", "ウェ" to "we", "ウォ" to "wo",
+            "チェ" to "che", "シェ" to "she", "ジェ" to "je",
+            "ヴァ" to "va", "ヴィ" to "vi", "ヴ" to "vu", "ヴェ" to "ve", "ヴォ" to "vo",
+            "ツァ" to "tsa", "ツィ" to "tsi", "ツェ" to "tse", "ツォ" to "tso",
+            "ぁ" to "a", "ぃ" to "i", "ぅ" to "u", "ぇ" to "e", "ぉ" to "o",
+            "ァ" to "a", "ィ" to "i", "ゥ" to "u", "ェ" to "e", "ォ" to "o",
+            "ゃ" to "ya", "ゅ" to "yu", "ょ" to "yo",
+            "ャ" to "ya", "ュ" to "yu", "ョ" to "yo",
+        ).forEach { (k, v) -> map[k] = v }
+        map
+    }
+
+    /**
+     * 将任意平/片假名或外来语词逐音节拆解为 (假名片段, 罗马音)，方便认店名/药袋/菜单。
+     */
+    fun transliterateKana(input: String): List<Pair<String, String>> {
+        val text = input.trim()
+        if (text.isEmpty()) return emptyList()
+        val out = mutableListOf<Pair<String, String>>()
+        var i = 0
+        while (i < text.length) {
+            val ch = text[i]
+            if (ch.isWhitespace()) {
+                i++
+                continue
+            }
+            if (ch == 'ー') {
+                val prevVowel = out.lastOrNull()?.second?.lastOrNull()?.takeIf { it in "aeiou" }
+                out.add("ー" to (prevVowel?.toString() ?: "-"))
+                i++
+                continue
+            }
+            if (ch == 'っ' || ch == 'ッ') {
+                val nextRoma = if (i + 1 < text.length) {
+                    val two = if (i + 2 < text.length) text.substring(i + 1, i + 3) else ""
+                    lookupMap[two] ?: lookupMap[text[i + 1].toString()]
+                } else null
+                val doubled = nextRoma?.firstOrNull()?.takeIf { it.isLetter() }?.toString() ?: "t"
+                out.add(ch.toString() to doubled)
+                i++
+                continue
+            }
+            if (i + 1 < text.length) {
+                val pair = text.substring(i, i + 2)
+                val pairRoma = lookupMap[pair]
+                if (pairRoma != null) {
+                    out.add(pair to pairRoma)
+                    i += 2
+                    continue
+                }
+            }
+            val single = ch.toString()
+            val singleRoma = lookupMap[single]
+            if (singleRoma != null) {
+                out.add(single to singleRoma)
+            }
+            i++
+        }
+        return out
+    }
 }
 
 /**
@@ -447,7 +528,7 @@ object BuiltinCustomToolTemplates {
   .row:first-of-type { border-top: none; }
   .btns { display: flex; gap: 8px; margin-top: 12px; }
   button { flex: 1; border: none; border-radius: 11px; padding: 10px 12px; font-size: 12.5px; font-weight: 700; cursor: pointer; }
-  .btn-primary { background: var(--ivory); color: #161412; }
+  .btn-primary { background: var(--btn-primary-bg, var(--ivory)); color: var(--btn-primary-fg, #161412); }
   .btn-ghost { background: var(--recessed); color: var(--text); border: 1px solid var(--hairline); }
 </style>
 </head>

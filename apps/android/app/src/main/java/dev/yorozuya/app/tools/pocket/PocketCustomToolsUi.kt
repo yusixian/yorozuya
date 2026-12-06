@@ -51,6 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -98,6 +100,7 @@ import java.io.File
 @Composable
 internal fun DeclarativeFormToolPane(
     tool: CustomPocketTool,
+    configStore: PocketToolConfigStore,
     imagePreprocessor: ImagePreprocessor,
     onStreamAi: suspend (
         systemPrompt: String,
@@ -119,6 +122,21 @@ internal fun DeclarativeFormToolPane(
     val values = remember(tool.id, tool.updatedAt) {
         mutableStateMapOf<String, String>().apply {
             spec.fields.forEach { put(it.key, it.defaultValue) }
+        }
+    }
+    // 自动恢复上次填写的表单字段（如常住市区等），避免每次重复输入
+    LaunchedEffect(tool.id, tool.updatedAt) {
+        val raw = withContext(Dispatchers.IO) { configStore.loadMicroAppState("form_${tool.id}") }
+        if (raw.isNotBlank()) {
+            runCatching {
+                val obj = JSONObject(raw)
+                spec.fields.forEach { f ->
+                    if (obj.has(f.key)) {
+                        val v = obj.optString(f.key, "")
+                        if (v.isNotBlank()) values[f.key] = v
+                    }
+                }
+            }
         }
     }
     var pickedImageUri by remember(tool.id) { mutableStateOf<Uri?>(null) }
@@ -279,6 +297,12 @@ internal fun DeclarativeFormToolPane(
                         }.joinToString("\n").ifBlank { "请直接给出简明实用说明。" }
 
                         scope.launch {
+                            // 持久化用户本次输入，下次打开自动记住常住区/常用选项
+                            withContext(Dispatchers.IO) {
+                                val obj = JSONObject()
+                                values.forEach { (k, v) -> obj.put(k, v) }
+                                configStore.saveMicroAppState("form_${tool.id}", obj.toString())
+                            }
                             val attachments = pickedImageUri?.let { uri ->
                                 withContext(Dispatchers.IO) {
                                     readCompressedJpegBytes(context, uri)?.let { bytes ->
@@ -434,8 +458,12 @@ internal fun SandboxedMicroAppPane(
         }
     }
 
-    val cssThemeBlock = remember(cs.background, extColors.cardSurface, extColors.brandWarm) {
+    val isDarkTheme = cs.background.luminance() < 0.5f
+    val cssThemeBlock = remember(cs.background, extColors.cardSurface, extColors.brandWarm, isDarkTheme) {
         fun Color.toCssHex(): String = String.format("#%06X", 0xFFFFFF and this.toArgb())
+        val hairlineCss = if (isDarkTheme) "rgba(244,239,230,0.10)" else "rgba(30,26,22,0.12)"
+        val btnPrimaryBg = if (isDarkTheme) "#EFE9DE" else "#1E1A16"
+        val btnPrimaryFg = if (isDarkTheme) "#161412" else "#FAF7F2"
         """
         <style id="yorozuya-theme-vars">
           :root {
@@ -446,15 +474,17 @@ internal fun SandboxedMicroAppPane(
             --text: ${cs.onBackground.toCssHex()};
             --muted: ${cs.onSurfaceVariant.toCssHex()};
             --accent: ${extColors.brandWarm.toCssHex()};
-            --ivory: #EFE9DE;
-            --hairline: rgba(244,239,230,0.10);
+            --ivory: $btnPrimaryBg;
+            --btn-primary-bg: $btnPrimaryBg;
+            --btn-primary-fg: $btnPrimaryFg;
+            --hairline: $hairlineCss;
           }
         </style>
         """.trimIndent()
     }
 
-    val wrappedHtml = remember(tool.id, tool.htmlContent, tool.updatedAt, cssThemeBlock) {
-        injectBridgeAndTheme(tool.htmlContent.orEmpty(), cssThemeBlock)
+    val wrappedHtml = remember(tool.id, tool.htmlContent, tool.updatedAt, cssThemeBlock, isDarkTheme) {
+        injectBridgeAndTheme(tool.htmlContent.orEmpty(), cssThemeBlock, isDarkTheme)
     }
 
     fun deliverBridgeResult(callId: String, ok: Boolean, payload: String) {
@@ -773,7 +803,8 @@ internal fun SandboxedMicroAppPane(
     }
 }
 
-private fun injectBridgeAndTheme(rawHtml: String, cssThemeBlock: String): String {
+private fun injectBridgeAndTheme(rawHtml: String, cssThemeBlock: String, isDarkTheme: Boolean): String {
+    val themeName = if (isDarkTheme) "dark" else "light"
     val bridgeScript = """
         <script id="yorozuya-bridge">
         (function(){
@@ -793,6 +824,7 @@ private fun injectBridgeAndTheme(rawHtml: String, cssThemeBlock: String): String
             });
           }
           window.Yorozuya = {
+            getTheme: () => '$themeName',
             askAi: (prompt, systemPrompt = '', imageBase64 = '') =>
               makeCall(id => window.__YorozuyaNative.askAiAsync(id, String(prompt || ''), String(systemPrompt || ''), String(imageBase64 || ''))),
             pickImage: () => makeCall(id => window.__YorozuyaNative.pickImageAsync(id)),
@@ -831,6 +863,7 @@ private fun injectBridgeAndTheme(rawHtml: String, cssThemeBlock: String): String
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PocketToolAiCreatorDialog(
+    hasAiProvider: Boolean,
     onDismiss: () -> Unit,
     onGenerateViaAi: suspend (systemPrompt: String, userPrompt: String) -> Result<String>,
     onImportJson: (String) -> Result<CustomPocketTool>,
@@ -923,7 +956,7 @@ internal fun PocketToolAiCreatorDialog(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             YorozuyaSegmentedBar(
-                options = listOf("AI 一句话生成", "导入工具 JSON"),
+                options = listOf("AI 一句话生成", "导入 JSON / HTML"),
                 selectedIndex = tab,
                 onSelect = {
                     tab = it
@@ -933,6 +966,13 @@ internal fun PocketToolAiCreatorDialog(
             )
 
             if (tab == 0) {
+                if (!hasAiProvider) {
+                    Text(
+                        text = "提示：尚未配置 AI 接口，可先去「设置 → 接口与重命名」添加接口，或切到右侧直接粘贴 HTML 源码导入。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = extColors.warning,
+                    )
+                }
                 YorozuyaSegmentedBar(
                     options = AiCreatorTrackChoice.entries.map { it.label },
                     selectedIndex = AiCreatorTrackChoice.entries.indexOf(track),
@@ -962,10 +1002,10 @@ internal fun PocketToolAiCreatorDialog(
                 }
             } else {
                 YorozuyaLabeledField(
-                    label = "粘贴导出的小工具 JSON",
+                    label = "粘贴工具 JSON 或单文件 HTML 源码",
                     value = importText,
                     onValueChange = { importText = it },
-                    placeholder = "{ \"title\": ... }",
+                    placeholder = "支持粘贴导出的 JSON，或任意 <!doctype html>... 单页 HTML 工具",
                     singleLine = false,
                     minHeight = 110.dp,
                 )

@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -33,6 +34,8 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -108,6 +111,7 @@ internal fun PhraseCardToolPane(
 
     var aiPromptInput by remember { mutableStateOf("") }
     var aiGenerating by remember { mutableStateOf(false) }
+    var editingManualCard by remember { mutableStateOf<PhraseCardItem?>(null) }
 
     Column(
         modifier = Modifier
@@ -116,21 +120,41 @@ internal fun PhraseCardToolPane(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 分类胶囊
+        // 分类胶囊 + 离线手动新建按钮
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            BuiltinPhraseCatalog.categories.forEach { cat ->
-                val count = if (cat == "自定义") config.customPhraseCards.size else BuiltinPhraseCatalog.builtinPhrases.count { it.category == cat }
-                YorozuyaChoiceChip(
-                    label = if (cat == "自定义" && count > 0) "$cat ($count)" else cat,
-                    selected = selectedCategory == cat,
-                    onClick = { selectedCategory = cat },
-                )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                BuiltinPhraseCatalog.categories.forEach { cat ->
+                    val count = if (cat == "自定义") config.customPhraseCards.size else BuiltinPhraseCatalog.builtinPhrases.count { it.category == cat }
+                    YorozuyaChoiceChip(
+                        label = if (cat == "自定义" && count > 0) "$cat ($count)" else cat,
+                        selected = selectedCategory == cat,
+                        onClick = { selectedCategory = cat },
+                    )
+                }
             }
+            YorozuyaGhostButton(
+                text = "手写卡",
+                icon = Icons.Outlined.Add,
+                height = 30.dp,
+                onClick = {
+                    editingManualCard = PhraseCardItem(
+                        id = "manual_${System.currentTimeMillis()}",
+                        category = "自定义",
+                        zhTitle = "",
+                        jaText = "",
+                        isCustom = true,
+                    )
+                },
+            )
         }
 
         // 高对比和纸预览卡
@@ -154,21 +178,51 @@ internal fun PhraseCardToolPane(
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = Color(0xFF8C5B32),
                     )
-                    if (activeCard.isCustom) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(Color(0x18191512))
                                 .yorozuyaClickable(pressedScale = 0.94f, haptic = true) {
-                                    onDeleteCustomPhrase(activeCard.id)
-                                    Toast.makeText(context, "已删除自定义出示卡", Toast.LENGTH_SHORT).show()
+                                    copyPocketText(context, activeCard.jaText, "已复制日文句子")
                                 }
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            Icon(Icons.Outlined.DeleteOutline, null, tint = Color(0xFF6B5E50), modifier = Modifier.size(12.dp))
-                            Text("删除", style = MaterialTheme.typography.labelSmall, color = Color(0xFF6B5E50))
+                            Icon(Icons.Outlined.ContentCopy, null, tint = Color(0xFF4A4036), modifier = Modifier.size(12.dp))
+                            Text("复制", style = MaterialTheme.typography.labelSmall, color = Color(0xFF4A4036))
+                        }
+                        if (activeCard.isCustom) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0x18191512))
+                                    .yorozuyaClickable(pressedScale = 0.94f, haptic = true) {
+                                        editingManualCard = activeCard
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(Icons.Outlined.Edit, null, tint = Color(0xFF4A4036), modifier = Modifier.size(12.dp))
+                                Text("改", style = MaterialTheme.typography.labelSmall, color = Color(0xFF4A4036))
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0x18191512))
+                                    .yorozuyaClickable(pressedScale = 0.94f, haptic = true) {
+                                        onDeleteCustomPhrase(activeCard.id)
+                                        Toast.makeText(context, "已删除自定义出示卡", Toast.LENGTH_SHORT).show()
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(Icons.Outlined.DeleteOutline, null, tint = Color(0xFF6B5E50), modifier = Modifier.size(12.dp))
+                                Text("删", style = MaterialTheme.typography.labelSmall, color = Color(0xFF6B5E50))
+                            }
                         }
                     }
                 }
@@ -359,10 +413,53 @@ internal fun PhraseCardToolPane(
             )
         }
     }
+
+    editingManualCard?.let { draftCard ->
+        var title by remember(draftCard.id) { mutableStateOf(draftCard.zhTitle) }
+        var ja by remember(draftCard.id) { mutableStateOf(draftCard.jaText) }
+        var furi by remember(draftCard.id) { mutableStateOf(draftCard.furigana) }
+        var zh by remember(draftCard.id) { mutableStateOf(draftCard.zhExplain) }
+
+        YorozuyaDialog(
+            title = if (draftCard.jaText.isBlank()) "离线手写日文出示卡" else "编辑自定义出示卡",
+            subtitle = "断网也能直接创建，保存在「自定义」分类",
+            onDismissRequest = { editingManualCard = null },
+            actions = {
+                YorozuyaGhostButton("取消", height = 36.dp, onClick = { editingManualCard = null })
+                YorozuyaIvoryButton(
+                    text = "保存卡片",
+                    height = 36.dp,
+                    enabled = ja.isNotBlank(),
+                    onClick = {
+                        val saved = draftCard.copy(
+                            category = "自定义",
+                            zhTitle = title.trim().ifBlank { ja.trim().take(12) },
+                            jaText = ja.trim(),
+                            furigana = furi.trim(),
+                            zhExplain = zh.trim(),
+                            isCustom = true,
+                        )
+                        onSaveCustomPhrase(saved)
+                        selectedCategory = "自定义"
+                        selectedCardId = saved.id
+                        editingManualCard = null
+                        Toast.makeText(context, "已保存自定义出示卡", Toast.LENGTH_SHORT).show()
+                    },
+                )
+            },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                YorozuyaLabeledField("场景标题（中文）", title, { title = it }, placeholder = "例如：免税袋不要拆封确认")
+                YorozuyaLabeledField("日文正文（必填）", ja, { ja = it }, placeholder = "例：免税品は出国まで開封しないでくださいか？", singleLine = false, minHeight = 76.dp)
+                YorozuyaLabeledField("假名读音（可选）", furi, { furi = it }, placeholder = "例：めんぜいひん は...")
+                YorozuyaLabeledField("中文核对说明（可选）", zh, { zh = it }, placeholder = "方便自己一眼确认含义")
+            }
+        }
+    }
 }
 
 /**
- * 2. 个人地址 & 片假名卡（纯本地保存、绝不自动发给 AI，支持按次勾选要露出的字段并全屏亮屏）。
+ * 2. 个人地址 & 片假名卡（纯本地保存、绝不自动发给 AI，支持场景一键勾选、合并复制与全屏亮屏）。
  */
 @Composable
 internal fun PersonalAddressCardPane(
@@ -414,20 +511,47 @@ internal fun PersonalAddressCardPane(
             )
         }
 
+        // 快捷场景勾选预设（打车只亮住址 / 寄件填表 / 就医全览）
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            val taxiSet = setOf("postal", "address", "building")
+            val deliverySet = setOf("name", "postal", "address", "building", "phone")
+            val clinicSet = setOf("name", "postal", "address", "building", "phone", "emergency", "medical")
+            YorozuyaChoiceChip(label = "打车只亮住址", selected = visibleFields == taxiSet, onClick = { visibleFields = taxiSet })
+            YorozuyaChoiceChip(label = "寄件/网购填表", selected = visibleFields == deliverySet, onClick = { visibleFields = deliverySet })
+            YorozuyaChoiceChip(label = "就医全览", selected = visibleFields == clinicSet, onClick = { visibleFields = clinicSet })
+        }
+
         // 操作栏
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             YorozuyaGhostButton(
-                text = "编辑个人信息",
+                text = "编辑",
                 icon = Icons.Outlined.Edit,
                 height = 38.dp,
                 onClick = { editing = true },
+                modifier = Modifier.weight(0.8f),
+            )
+            YorozuyaGhostButton(
+                text = "复制已勾",
+                icon = Icons.Outlined.ContentCopy,
+                height = 38.dp,
+                enabled = visibleFields.isNotEmpty(),
+                onClick = {
+                    val text = rows.filter { it.first in visibleFields && it.third.isNotBlank() }
+                        .joinToString("\n") { it.third }
+                    copyPocketText(context, text, "已复制勾选的 ${visibleFields.size} 项信息")
+                },
                 modifier = Modifier.weight(1f),
             )
             YorozuyaIvoryButton(
-                text = "全屏出示已勾字段",
+                text = "全屏出示",
                 icon = Icons.Outlined.Fullscreen,
                 height = 38.dp,
                 enabled = visibleFields.isNotEmpty(),
@@ -439,13 +563,13 @@ internal fun PersonalAddressCardPane(
                             eyebrow = "ADDRESS & CONTACT · ご案内",
                             badge = "仅展示本次勾选的 ${chosen.size} 项",
                             primaryJa = mainText,
-                            furigana = if ("name" in visibleFields) card.nameKatakana else "",
+                            furigana = "",
                             secondaryZh = "如需核对，请对照上方片假名与邮编",
                             speakText = card.addressJa,
                         ),
                     )
                 },
-                modifier = Modifier.weight(1.25f),
+                modifier = Modifier.weight(1.1f),
             )
         }
 
@@ -561,16 +685,23 @@ internal fun PersonalAddressCardPane(
 internal fun TaxFxToolPane(
     jpyToCnyRate: Double,
     onUpdateRate: (Double) -> Unit,
+    onRefreshLiveRate: suspend () -> Result<Double>,
 ) {
     val extColors = LocalYorozuyaColors.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var amountText by remember { mutableStateOf("5800") }
     var mode by remember { mutableStateOf(TaxCalcMode.DINE_IN_10) }
+    var reverseCnyToJpy by remember { mutableStateOf(false) }
     var editingRate by remember { mutableStateOf(false) }
+    var refreshingRate by remember { mutableStateOf(false) }
 
     val amount = amountText.toDoubleOrNull() ?: 0.0
     val result = remember(amount, mode, jpyToCnyRate) {
         TaxFxEngine.calculate(amount, mode, jpyToCnyRate)
+    }
+    val convertedJpyFromCny = remember(amount, jpyToCnyRate) {
+        TaxFxEngine.cnyToJpy(amount, jpyToCnyRate)
     }
 
     Column(
@@ -587,87 +718,165 @@ internal fun TaxFxToolPane(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "输入标价（JPY）",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Box(
+                Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .background(extColors.recessedSurface)
                         .border(1.dp, extColors.hairline, RoundedCornerShape(999.dp))
-                        .yorozuyaClickable(pressedScale = 0.94f, haptic = true) { editingRate = true }
+                        .yorozuyaClickable(pressedScale = 0.94f, haptic = true) {
+                            reverseCnyToJpy = !reverseCnyToJpy
+                            amountText = if (reverseCnyToJpy) "200" else "5800"
+                        }
                         .padding(horizontal = 9.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    Icon(Icons.Outlined.SwapHoriz, null, tint = extColors.brandWarm, modifier = Modifier.size(13.dp))
                     Text(
-                        text = String.format(Locale.US, "汇率 100¥ ≈ %.2f元 · 改", jpyToCnyRate * 100),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = extColors.brandWarm,
+                        text = if (reverseCnyToJpy) "人民币 → 日元" else "日元标价 (JPY)",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(extColors.recessedSurface)
+                            .border(1.dp, extColors.hairline, RoundedCornerShape(999.dp))
+                            .yorozuyaClickable(pressedScale = 0.94f, haptic = true) { editingRate = true }
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            text = String.format(Locale.US, "100¥≈%.2f元", jpyToCnyRate * 100),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = extColors.brandWarm,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(extColors.brandWarm.copy(alpha = 0.14f))
+                            .yorozuyaClickable(enabled = !refreshingRate, pressedScale = 0.93f, haptic = true) {
+                                refreshingRate = true
+                                scope.launch {
+                                    val r = onRefreshLiveRate()
+                                    refreshingRate = false
+                                    r.onSuccess { rate ->
+                                        Toast.makeText(
+                                            context,
+                                            String.format(Locale.US, "已更新实时汇率：100¥ ≈ %.2f元", rate * 100),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }.onFailure { err ->
+                                        Toast.makeText(context, "刷新失败（离线可手动改）：${err.message}", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Icon(Icons.Outlined.Refresh, null, tint = extColors.brandWarm, modifier = Modifier.size(12.dp))
+                            Text(
+                                text = if (refreshingRate) "刷新中" else "实时",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = extColors.brandWarm,
+                            )
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "¥ ${String.format(Locale.US, "%,.0f", amount)}",
+                text = if (reverseCnyToJpy) {
+                    "CNY ¥ ${String.format(Locale.US, "%,.0f", amount)}"
+                } else {
+                    "JPY ¥ ${String.format(Locale.US, "%,.0f", amount)}"
+                },
                 style = MaterialTheme.typography.headlineLarge.copy(
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 32.sp,
+                    fontSize = 30.sp,
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(Modifier.height(10.dp))
-            YorozuyaSegmentedBar(
-                options = TaxCalcMode.entries.map { it.shortLabel },
-                selectedIndex = TaxCalcMode.entries.indexOf(mode),
-                onSelect = { idx -> mode = TaxCalcMode.entries[idx] },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(10.dp))
+            if (!reverseCnyToJpy) {
+                YorozuyaSegmentedBar(
+                    options = TaxCalcMode.entries.map { it.shortLabel },
+                    selectedIndex = TaxCalcMode.entries.indexOf(mode),
+                    onSelect = { idx -> mode = TaxCalcMode.entries[idx] },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(10.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(extColors.brandWarm.copy(alpha = 0.12f))
+                            .border(1.dp, extColors.brandWarm.copy(alpha = 0.34f), RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                    ) {
+                        Text(result.primaryLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = "¥ ${String.format(Locale.US, "%,.0f", result.finalJpy)}",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = extColors.brandWarm,
+                        )
+                        Text(result.deltaLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(extColors.recessedSurface)
+                            .border(1.dp, extColors.hairline, RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                    ) {
+                        Text("约合人民币 (CNY)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = String.format(Locale.US, "≈ ¥ %.1f", result.finalCny),
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "按 ${String.format(Locale.US, "%.4f", jpyToCnyRate)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
                 Column(
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(extColors.brandWarm.copy(alpha = 0.12f))
                         .border(1.dp, extColors.brandWarm.copy(alpha = 0.34f), RoundedCornerShape(12.dp))
-                        .padding(12.dp),
+                        .padding(14.dp),
                 ) {
-                    Text(result.primaryLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("约合日元预算 (JPY)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        text = "¥ ${String.format(Locale.US, "%,.0f", result.finalJpy)}",
-                        style = MaterialTheme.typography.titleLarge.copy(
+                        text = "≈ ¥ ${String.format(Locale.US, "%,.0f", convertedJpyFromCny)}",
+                        style = MaterialTheme.typography.headlineSmall.copy(
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
                         ),
                         color = extColors.brandWarm,
                     )
-                    Text(result.deltaLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(extColors.recessedSurface)
-                        .border(1.dp, extColors.hairline, RoundedCornerShape(12.dp))
-                        .padding(12.dp),
-                ) {
-                    Text("约合人民币 (CNY)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        text = String.format(Locale.US, "≈ ¥ %.1f", result.finalCny),
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = "按 ${String.format(Locale.US, "%.4f", jpyToCnyRate)}",
+                        text = "含 10% 税商品约未税 ¥${String.format(Locale.US, "%,.0f", convertedJpyFromCny / 1.10)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -682,7 +891,12 @@ internal fun TaxFxToolPane(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            listOf("500", "1000", "3000", "5000", "10000", "25000").forEach { preset ->
+            val presets = if (reverseCnyToJpy) {
+                listOf("50", "100", "200", "500", "1000", "3000")
+            } else {
+                listOf("500", "1000", "3000", "5000", "10000", "25000")
+            }
+            presets.forEach { preset ->
                 YorozuyaChoiceChip(
                     label = "¥$preset",
                     selected = amountText == preset,
@@ -722,11 +936,16 @@ internal fun TaxFxToolPane(
                                         when (key) {
                                             "C" -> amountText = "0"
                                             "⌫" -> amountText = amountText.dropLast(1).ifBlank { "0" }
-                                            "复制" -> copyPocketText(
-                                                context,
-                                                "¥${result.finalJpy.roundToInt()}（约人民币 ¥${String.format(Locale.US, "%.1f", result.finalCny)}）",
-                                            )
+                                            "复制" -> {
+                                                val txt = if (reverseCnyToJpy) {
+                                                    "人民币 ¥${amount.roundToInt()} ≈ 日元 ¥${convertedJpyFromCny.roundToInt()}"
+                                                } else {
+                                                    "¥${result.finalJpy.roundToInt()}（约人民币 ¥${String.format(Locale.US, "%.1f", result.finalCny)}）"
+                                                }
+                                                copyPocketText(context, txt)
+                                            }
                                             "免税门槛" -> {
+                                                reverseCnyToJpy = false
                                                 amountText = "5500"
                                                 mode = TaxCalcMode.TAX_FREE_FROM_10
                                                 Toast.makeText(context, "日本免税门槛：未税满 ¥5,000（含税 ¥5,500）", Toast.LENGTH_SHORT).show()
@@ -856,44 +1075,137 @@ internal fun JapaneseEraToolPane(
             }
         }
 
-        // 任意年份双向换算
-        YorozuyaSectionLabel("任意年份快速换算")
+        // 任意年份双向换算（支持直接输入任意公历年 或 直接选年号+和历年反查西历）
+        var eraDir by remember { mutableIntStateOf(0) } // 0: 西历 -> 和历, 1: 和历 -> 西历
+        var westInput by remember(selectedYear) { mutableStateOf(selectedYear.toString()) }
+        var pickEra by remember { mutableStateOf(JapaneseEra.HEISEI) }
+        var eraYearInput by remember { mutableStateOf("10") }
+        val eraParsedYear = eraYearInput.toIntOrNull()
+        val eraToWestResult = remember(pickEra, eraParsedYear, currentYear) {
+            val gYear = eraParsedYear?.let { JapaneseEraEngine.toGregorian(pickEra, it) }
+            gYear?.let { JapaneseEraEngine.fromGregorian(it, currentYear) }
+        }
+
+        YorozuyaSectionLabel("任意年份双向换算")
         YorozuyaCard(padding = 14.dp) {
-            Row(
+            YorozuyaSegmentedBar(
+                options = listOf("西历 → 和历", "和历 → 西历"),
+                selectedIndex = eraDir,
+                onSelect = { eraDir = it },
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column {
-                    Text(
-                        text = activeConv.displayLabel,
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = "西历 ${activeConv.gregorianYear} 年" + (activeConv.age?.let { " · 距今年 $it 年/岁" } ?: ""),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    YorozuyaGhostButton("-1", height = 34.dp, onClick = { selectedYear = (selectedYear - 1).coerceAtLeast(1912) })
-                    YorozuyaGhostButton("+1", height = 34.dp, onClick = { selectedYear = (selectedYear + 1).coerceAtMost(2040) })
-                }
-            }
+            )
             Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                listOf(currentYear, 2025, 2020, 2019, 2005, 2000, 1998, 1995, 1990, 1989, 1985, 1975).distinct().forEach { yr ->
-                    YorozuyaChoiceChip(
-                        label = "$yr",
-                        selected = selectedYear == yr,
-                        onClick = { selectedYear = yr },
+
+            if (eraDir == 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    YorozuyaTextField(
+                        value = westInput,
+                        onValueChange = { raw ->
+                            val digits = raw.filter(Char::isDigit).take(4)
+                            westInput = digits
+                            val yr = digits.toIntOrNull()
+                            if (yr != null && yr in 1912..2050) selectedYear = yr
+                        },
+                        placeholder = "输入4位西历年，如 1993",
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
                     )
+                    YorozuyaGhostButton("-1", height = 38.dp, onClick = { selectedYear = (selectedYear - 1).coerceAtLeast(1912) })
+                    YorozuyaGhostButton("+1", height = 38.dp, onClick = { selectedYear = (selectedYear + 1).coerceAtMost(2040) })
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(extColors.recessedSurface)
+                        .yorozuyaClickable(pressedScale = 0.98f, haptic = true) {
+                            copyPocketText(context, "${activeConv.displayLabel}（${activeConv.gregorianYear}年）")
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(
+                            text = activeConv.displayLabel,
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "西历 ${activeConv.gregorianYear} 年" + (activeConv.age?.let { " · 距今年 $it 年/岁" } ?: ""),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(Icons.Outlined.ContentCopy, "复制", tint = extColors.brandWarm, modifier = Modifier.size(16.dp))
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(currentYear, 2025, 2020, 2019, 2005, 2000, 1998, 1995, 1990, 1989, 1985, 1975).distinct().forEach { yr ->
+                        YorozuyaChoiceChip(
+                            label = "$yr",
+                            selected = selectedYear == yr,
+                            onClick = { selectedYear = yr },
+                        )
+                    }
+                }
+            } else {
+                YorozuyaSegmentedBar(
+                    options = JapaneseEra.entries.map { it.label },
+                    selectedIndex = JapaneseEra.entries.indexOf(pickEra),
+                    onSelect = { idx ->
+                        pickEra = JapaneseEra.entries[idx]
+                        val maxY = JapaneseEraEngine.maxEraYear(pickEra, currentYear)
+                        if ((eraYearInput.toIntOrNull() ?: 1) > maxY) eraYearInput = "1"
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(10.dp))
+                val maxY = JapaneseEraEngine.maxEraYear(pickEra, currentYear)
+                YorozuyaTextField(
+                    value = eraYearInput,
+                    onValueChange = { raw -> eraYearInput = raw.filter(Char::isDigit).take(2) },
+                    placeholder = "输入${pickEra.label}年数（1 ~ $maxY）",
+                    singleLine = true,
+                )
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(extColors.recessedSurface)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    if (eraToWestResult != null) {
+                        Column {
+                            Text(
+                                text = "西历 ${eraToWestResult.gregorianYear} 年",
+                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                color = extColors.brandWarm,
+                            )
+                            Text(
+                                text = "${eraToWestResult.displayLabel}" + (eraToWestResult.age?.let { " · ${currentYear}年满 $it 岁" } ?: ""),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "${pickEra.label}有效范围：1 ~ $maxY 年（${pickEra.startYear} ~ ${pickEra.endYear ?: (currentYear + 10)}）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -965,12 +1277,14 @@ internal fun JapaneseEraToolPane(
 /**
  * 5. 五十音速查（清音 / 浊音半浊音 / 拗音 + 易混字对比 + 点按发声）。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GojuonToolPane(
     onSpeak: (String, Boolean) -> Unit,
 ) {
     val extColors = LocalYorozuyaColors.current
     var group by remember { mutableStateOf(KanaGroup.SEION) }
+    var lookupInput by remember { mutableStateOf("") }
     val cells = remember(group) {
         when (group) {
             KanaGroup.SEION -> GojuonCatalog.seion
@@ -980,6 +1294,8 @@ internal fun GojuonToolPane(
     }
     val columns = if (group == KanaGroup.YOON) 3 else 5
     var selected by remember(group) { mutableStateOf(cells.filterNotNull().first()) }
+    val breakdown = remember(lookupInput) { GojuonCatalog.transliterateKana(lookupInput) }
+    val romajiQuery = lookupInput.trim().lowercase()
 
     Column(
         modifier = Modifier
@@ -988,6 +1304,60 @@ internal fun GojuonToolPane(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // 假名/外来语拆音与罗马音速搜
+        YorozuyaCard(padding = 12.dp) {
+            YorozuyaTextField(
+                value = lookupInput,
+                onValueChange = { lookupInput = it },
+                placeholder = "输罗马音搜格(如 tsu)，或贴片假名词(如 カフェラテ)拆音朗读",
+                singleLine = true,
+            )
+            if (breakdown.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = breakdown.joinToString(" ") { it.second },
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = extColors.brandWarm,
+                        modifier = Modifier.weight(1f),
+                    )
+                    YorozuyaGhostButton(
+                        text = "朗读整词",
+                        icon = Icons.AutoMirrored.Outlined.VolumeUp,
+                        height = 30.dp,
+                        onClick = { onSpeak(lookupInput.trim(), true) },
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    breakdown.forEach { (kana, roma) ->
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(extColors.recessedSurface)
+                                .border(1.dp, extColors.hairline, RoundedCornerShape(8.dp))
+                                .yorozuyaClickable(pressedScale = 0.94f, haptic = true) { onSpeak(kana, false) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(kana, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                            Text(roma, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp), color = extColors.brandWarm)
+                        }
+                    }
+                }
+            }
+        }
+
         YorozuyaSegmentedBar(
             options = KanaGroup.entries.map { it.label },
             selectedIndex = KanaGroup.entries.indexOf(group),
@@ -1044,7 +1414,12 @@ internal fun GojuonToolPane(
                         if (cell == null) {
                             Spacer(Modifier.weight(1f))
                         } else {
-                            val isOn = cell.hira == selected.hira
+                            val isMatch = romajiQuery.isNotBlank() && (
+                                cell.roma.contains(romajiQuery) ||
+                                    cell.hira == romajiQuery ||
+                                    cell.kata == romajiQuery
+                                )
+                            val isOn = cell.hira == selected.hira || isMatch
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
