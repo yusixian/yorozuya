@@ -80,6 +80,7 @@ import dev.yorozuya.app.core.di.AppContainer
 import dev.yorozuya.app.core.model.ProviderProfile
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.core.translate.OfflinePackStatus
+import dev.yorozuya.app.ui.components.ProviderModelPickerDialog
 import dev.yorozuya.app.ui.components.YorozuyaCard
 import dev.yorozuya.app.ui.components.YorozuyaDialog
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
@@ -114,6 +115,7 @@ fun ScreenLensHubScreen(
 
     var editingModel by remember(config.fastModelOverride) { mutableStateOf(config.fastModelOverride) }
     var showPermissionGuideDialog by remember { mutableStateOf(false) }
+    var showModelPickerDialog by remember { mutableStateOf(false) }
     var cacheCount by remember { mutableIntStateOf(container.screenTranslationEngine.cacheSize()) }
 
     val hasCaptureChannel = runtime.accessibilityConnected || runtime.projectionActive
@@ -287,6 +289,7 @@ fun ScreenLensHubScreen(
                         updateCfg { it.copy(fastModelOverride = editingModel.trim()) }
                         Toast.makeText(context, "已保存快速翻译模型", Toast.LENGTH_SHORT).show()
                     },
+                    onOpenModelPicker = { showModelPickerDialog = true },
                     onUpdateConfig = ::updateCfg,
                     onDownloadPack = { langCode ->
                         scope.launch {
@@ -363,6 +366,27 @@ fun ScreenLensHubScreen(
                 ScreenCaptureProxyActivity.launch(context)
             },
             onDismiss = { showPermissionGuideDialog = false },
+        )
+    }
+
+    if (showModelPickerDialog) {
+        ProviderModelPickerDialog(
+            title = "屏幕翻译接口与模型",
+            providers = providers,
+            modelCatalog = container.providerModelCatalog,
+            initialProviderId = config.providerIdOverride,
+            initialModelOverride = config.fastModelOverride,
+            allowFollowDefaultProvider = true,
+            onDismiss = { showModelPickerDialog = false },
+            onConfirm = { pid, model ->
+                editingModel = model
+                updateCfg { it.copy(providerIdOverride = pid, fastModelOverride = model) }
+                Toast.makeText(
+                    context,
+                    if (model.isBlank()) "已切回接口默认模型" else "已切换屏幕翻译模型：$model",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            },
         )
     }
 }
@@ -521,6 +545,7 @@ private fun LensSettingsBlocks(
     cacheCount: Int,
     onEditingModelChange: (String) -> Unit,
     onSaveModel: () -> Unit,
+    onOpenModelPicker: () -> Unit,
     onUpdateConfig: ((ScreenLensConfig) -> ScreenLensConfig) -> Unit,
     onDownloadPack: (String) -> Unit,
     onDeletePack: (String) -> Unit,
@@ -645,11 +670,23 @@ private fun LensSettingsBlocks(
 
         HorizontalDivider(color = extColors.hairline)
 
-        Text(
-            text = "快速模型（留空用 ${selectedProvider?.defaultModel ?: defaultProvider?.defaultModel ?: "默认"}）",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "快速模型（留空用 ${selectedProvider?.defaultModel ?: defaultProvider?.defaultModel ?: "默认"}）",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            YorozuyaGhostButton(
+                text = "拉取模型",
+                height = 28.dp,
+                onClick = onOpenModelPicker,
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

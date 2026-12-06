@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>方案 C · 行情看板优先</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: #141210; color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", "Noto Sans CJK SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .shell { height: 100%; display: flex; flex-direction: column; }
+
+  .sysbar {
+    height: 32px; padding: 0 18px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 600; color: #9C9387;
+  }
+  .sys-dots { letter-spacing: 3px; opacity: 0.7; }
+  .main { flex: 1; display: flex; min-height: 0; border-top: 1px solid rgba(244,239,230,0.07); }
+
+  /* Left Sidebar (248px) */
+  .sidebar {
+    width: 248px; background: #141210;
+    border-right: 1px solid rgba(244,239,230,0.07);
+    padding: 14px 12px 10px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .sb-head { display: flex; align-items: center; justify-content: space-between; padding: 0 2px; }
+  .sb-title { font-size: 17px; font-weight: 700; }
+  .sb-sub { font-size: 11px; color: #8A8176; margin-top: 2px; }
+  .icon-btn {
+    width: 30px; height: 30px; border-radius: 9px;
+    background: #1F1C18; border: 1px solid rgba(244,239,230,0.08);
+    display: flex; align-items: center; justify-content: center; color: #9C9387;
+  }
+  .lens-card {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 11px; border-radius: 14px;
+    background: rgba(136,179,151,0.07);
+    border: 1px solid rgba(136,179,151,0.28);
+  }
+  .lens-ico {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: rgba(136,179,151,0.14); color: #88B397;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .lens-t { font-size: 13px; font-weight: 700; }
+  .lens-s { font-size: 10.5px; color: #88B397; margin-top: 1px; }
+  .ai-cta {
+    height: 38px; border-radius: 999px;
+    background: #EFE9DE; color: #161412;
+    font-size: 12.5px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; gap: 5px;
+  }
+  .sb-sec { font-size: 10.5px; font-weight: 600; color: #7C7368; padding: 4px 4px 0; }
+  .tool-list { display: flex; flex-direction: column; gap: 4px; flex: 1; overflow: hidden; }
+  .titem {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 10px; border-radius: 12px;
+    border: 1px solid transparent;
+  }
+  .titem.on { background: rgba(217,167,115,0.10); border-color: rgba(217,167,115,0.34); }
+  .tico {
+    width: 30px; height: 30px; border-radius: 9px;
+    background: #1C1916; color: #8E857A;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .titem.on .tico { background: rgba(217,167,115,0.16); color: #D9A773; }
+  .tname { font-size: 12.5px; font-weight: 600; color: #E5DED2; }
+  .titem.on .tname { color: #F4EFE6; font-weight: 700; }
+  .tbadge { font-size: 10px; color: #7C7368; margin-top: 1px; }
+
+  /* Right Workspace: Option C (Dashboard-First) */
+  .work {
+    flex: 1; background: #161411;
+    display: flex; flex-direction: column; min-width: 0;
+  }
+  .w-topbar {
+    height: 50px; padding: 0 16px;
+    border-bottom: 1px solid rgba(244,239,230,0.07);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .w-title-wrap { display: flex; align-items: center; gap: 9px; }
+  .w-ico {
+    width: 28px; height: 28px; border-radius: 8px;
+    background: rgba(217,167,115,0.14); color: #D9A773;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .w-title { font-size: 14px; font-weight: 700; }
+  .w-sync { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; color: #9C9387; margin-top: 1px; }
+  .dot-ok { width: 6px; height: 6px; border-radius: 999px; background: #88B397; }
+  .pin-btn {
+    height: 28px; padding: 0 10px; border-radius: 999px;
+    border: 1px solid rgba(217,167,115,0.36); color: #D9A773;
+    background: rgba(217,167,115,0.07);
+    font-size: 11px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+
+  .w-body {
+    flex: 1; padding: 12px 16px 14px;
+    display: flex; flex-direction: column; gap: 11px; overflow: hidden;
+  }
+
+  /* Hero Chart Card */
+  .hero-chart {
+    background: #1D1A17; border: 1px solid rgba(244,239,230,0.08);
+    border-radius: 16px; padding: 14px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .hc-top { display: flex; justify-content: space-between; align-items: flex-start; }
+  .hc-pair { font-size: 11.5px; font-weight: 600; color: #9C9387; }
+  .hc-rate { font-size: 28px; font-weight: 700; color: #F4EFE6; line-height: 1.1; margin-top: 2px; }
+  .hc-delta {
+    display: inline-flex; align-items: center; gap: 4px; margin-top: 4px;
+    font-size: 11px; font-weight: 600; color: #88B397;
+    background: rgba(136,179,151,0.12); padding: 2px 8px; border-radius: 999px;
+  }
+  .range-pills { display: flex; gap: 3px; background: #13110F; padding: 3px; border-radius: 9px; border: 1px solid rgba(244,239,230,0.06); }
+  .rpill { font-size: 10.5px; font-weight: 600; color: #8A8176; padding: 4px 8px; border-radius: 6px; }
+  .rpill.on { background: #EFE9DE; color: #161412; font-weight: 700; }
+
+  .svg-box {
+    background: #141210; border: 1px solid rgba(244,239,230,0.06);
+    border-radius: 12px; padding: 10px 10px 8px;
+  }
+  .axis-row { display: flex; justify-content: space-between; font-size: 9.5px; color: #746C62; margin-top: 4px; }
+
+  .stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+  .sbox { background: #141210; border: 1px solid rgba(244,239,230,0.06); border-radius: 10px; padding: 7px 9px; }
+  .sk { font-size: 9.5px; color: #8A8176; }
+  .sv { font-size: 13px; font-weight: 700; margin-top: 2px; color: #EFE9DE; }
+
+  /* Percentile Bar */
+  .pct-wrap { display: flex; flex-direction: column; gap: 5px; }
+  .pct-head { display: flex; justify-content: space-between; font-size: 10.5px; color: #9C9387; }
+  .pct-head b { color: #88B397; }
+  .pct-track { height: 6px; border-radius: 999px; background: #13110F; position: relative; overflow: visible; border: 1px solid rgba(244,239,230,0.06); }
+  .pct-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 22%; border-radius: 999px; background: linear-gradient(90deg, #88B397, #D9A773); }
+  .pct-dot { position: absolute; left: 22%; top: 50%; transform: translate(-50%,-50%); width: 11px; height: 11px; border-radius: 999px; background: #EFE9DE; border: 2px solid #88B397; }
+
+  /* All 3 Pairs Watchlist */
+  .sec-lbl { font-size: 10.5px; font-weight: 700; color: #8A8176; letter-spacing: 0.04em; }
+  .watch-card {
+    background: #1D1A17; border: 1px solid rgba(244,239,230,0.07);
+    border-radius: 14px; overflow: hidden;
+  }
+  .wrow {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 9px 12px; border-top: 1px solid rgba(244,239,230,0.06);
+  }
+  .wrow:first-child { border-top: none; }
+  .wrow.on { background: rgba(217,167,115,0.09); }
+  .wr-l { display: flex; flex-direction: column; gap: 1px; }
+  .wr-name { font-size: 12px; font-weight: 700; color: #F4EFE6; }
+  .wr-sub { font-size: 10px; color: #8A8176; }
+  .wr-r { display: flex; align-items: center; gap: 10px; }
+  .wr-val { text-align: right; }
+  .wr-num { font-size: 13.5px; font-weight: 700; }
+  .wr-chg { font-size: 10px; }
+  .dn { color: #88B397; }
+  .up { color: #E07A5F; }
+
+  /* Collapsed Quick Tax Bar (Drawer trigger) */
+  .quick-calc-dock {
+    margin-top: auto;
+    background: #1D1A17; border: 1px solid rgba(217,167,115,0.34);
+    border-radius: 15px; padding: 11px 13px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .qc-top { display: flex; align-items: center; justify-content: space-between; }
+  .qc-amt { font-size: 18px; font-weight: 700; color: #F4EFE6; }
+  .qc-res { font-size: 12.5px; color: #E2B47E; font-weight: 700; }
+  .qc-bot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .qc-pills { display: flex; gap: 5px; }
+  .qcp { font-size: 10px; padding: 3px 8px; border-radius: 999px; background: #13110F; color: #9C9387; border: 1px solid rgba(244,239,230,0.07); }
+  .qcp.on { background: #EFE9DE; color: #161412; font-weight: 700; }
+  .kbd-btn {
+    padding: 5px 11px; border-radius: 999px;
+    background: #EFE9DE; color: #161412; font-size: 11px; font-weight: 700;
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+
+  .bnav {
+    height: 58px; padding: 4px 20px 8px;
+    border-top: 1px solid rgba(244,239,230,0.07); background: #141210;
+    display: grid; grid-template-columns: repeat(5, 1fr); align-items: center;
+  }
+  .bn { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; color: #7C7368; }
+  .bn.on { color: #D9A773; font-weight: 600; }
+  .bn.on .bn-pill { background: rgba(217,167,115,0.16); padding: 3px 14px; border-radius: 999px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="sysbar">
+    <span>15:25</span>
+    <span class="sys-dots">•••</span>
+    <span>5G · 46%</span>
+  </div>
+
+  <div class="main">
+    <aside class="sidebar">
+      <div class="sb-head">
+        <div>
+          <div class="sb-title">工具箱</div>
+          <div class="sb-sub">离线工具 · AI 自制</div>
+        </div>
+        <div class="icon-btn"><anjian-icon name="sliders-horizontal" size="15"></anjian-icon></div>
+      </div>
+      <div class="lens-card">
+        <div class="lens-ico"><anjian-icon name="scan-text" size="17"></anjian-icon></div>
+        <div><div class="lens-t">屏幕翻译</div><div class="lens-s">已开启 · 点此设置</div></div>
+      </div>
+      <div class="ai-cta"><anjian-icon name="sparkles" size="14"></anjian-icon><span>+ AI 自制小工具</span></div>
+      <div class="sb-sec">外出离线工具 (7)</div>
+      <div class="tool-list">
+        <div class="titem"><div class="tico"><anjian-icon name="languages" size="15"></anjian-icon></div><div><div class="tname">五十音速查</div><div class="tbadge">离线秒开</div></div></div>
+        <div class="titem"><div class="tico"><anjian-icon name="book-open" size="15"></anjian-icon></div><div><div class="tname">日文出示卡片</div><div class="tbadge">离线 + AI</div></div></div>
+        <div class="titem on"><div class="tico"><anjian-icon name="calculator" size="15"></anjian-icon></div><div><div class="tname">税率 & 汇率观测</div><div class="tbadge">自动同步 · 走势</div></div></div>
+        <div class="titem"><div class="tico"><anjian-icon name="credit-card" size="15"></anjian-icon></div><div><div class="tname">地址 & 片假名卡</div><div class="tbadge">仅存本地</div></div></div>
+        <div class="titem"><div class="tico"><anjian-icon name="calendar" size="15"></anjian-icon></div><div><div class="tname">和历 · 西历换算</div><div class="tbadge">离线秒开</div></div></div>
+        <div class="titem"><div class="tico"><anjian-icon name="ruler" size="15"></anjian-icon></div><div><div class="tname">坪畳与尺码换算</div><div class="tbadge">离线秒开</div></div></div>
+        <div class="titem"><div class="tico"><anjian-icon name="shield-alert" size="15"></anjian-icon></div><div><div class="tname">应急求助卡</div><div class="tbadge">断网救命</div></div></div>
+      </div>
+    </aside>
+
+    <!-- Right Workspace: Option C (Market Dashboard First + Compact Calc Dock) -->
+    <section class="work">
+      <header class="w-topbar">
+        <div class="w-title-wrap">
+          <div class="w-ico"><anjian-icon name="trending-up" size="15"></anjian-icon></div>
+          <div>
+            <div class="w-title">汇率观测 & 税率速算</div>
+            <div class="w-sync"><span class="dot-ok"></span><span>自动同步 · 2 分钟前 · ECB 央行基准</span></div>
+          </div>
+        </div>
+        <div class="pin-btn"><anjian-icon name="pin" size="11"></anjian-icon>已置顶</div>
+      </header>
+
+      <div class="w-body">
+        <!-- Hero 1Y Chart Card -->
+        <div class="hero-chart">
+          <div class="hc-top">
+            <div>
+              <div class="hc-pair">100 日元 → 人民币 (JPY / CNY)</div>
+              <div class="hc-rate mono">4.160 <span style="font-size:13px;color:#8A8176;font-weight:500;">CNY</span></div>
+              <div class="hc-delta"><anjian-icon name="trending-down" size="12"></anjian-icon>近 1 年 -8.1%（换日元更划算）</div>
+            </div>
+            <div class="range-pills">
+              <span class="rpill">1月</span>
+              <span class="rpill">3月</span>
+              <span class="rpill">6月</span>
+              <span class="rpill on">1年</span>
+            </div>
+          </div>
+
+          <div class="svg-box">
+            <svg viewBox="0 0 360 128" width="100%" height="128" style="display:block;">
+              <defs>
+                <linearGradient id="g-optc" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#D9A773" stop-opacity="0.30"/>
+                  <stop offset="100%" stop-color="#D9A773" stop-opacity="0.0"/>
+                </linearGradient>
+              </defs>
+              <line x1="0" y1="24" x2="360" y2="24" stroke="rgba(244,239,230,0.06)" stroke-width="1"/>
+              <line x1="0" y1="64" x2="360" y2="64" stroke="rgba(244,239,230,0.12)" stroke-dasharray="3 3" stroke-width="1"/>
+              <line x1="0" y1="104" x2="360" y2="104" stroke="rgba(244,239,230,0.06)" stroke-width="1"/>
+              <path d="M0,30 L20,24 L40,36 L60,28 L80,18 L100,26 L120,40 L140,34 L160,48 L180,55 L200,50 L220,68 L240,74 L260,64 L280,82 L300,90 L320,104 L340,98 L360,94 L360,128 L0,128 Z" fill="url(#g-optc)"/>
+              <polyline points="0,30 20,24 40,36 60,28 80,18 100,26 120,40 140,34 160,48 180,55 200,50 220,68 240,74 260,64 280,82 300,90 320,104 340,98 360,94" fill="none" stroke="#D9A773" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+              <circle cx="80" cy="18" r="3.2" fill="#E07A5F"/>
+              <circle cx="320" cy="104" r="3.2" fill="#88B397"/>
+              <circle cx="360" cy="94" r="4.5" fill="#EFE9DE" stroke="#D9A773" stroke-width="2"/>
+            </svg>
+            <div class="axis-row mono">
+              <span>2025-12</span><span>2026-03</span><span>2026-06</span><span>2026-09</span><span>2026-12</span>
+            </div>
+          </div>
+
+          <div class="stat-row mono">
+            <div class="sbox"><div class="sk">1 年最高</div><div class="sv">4.684</div></div>
+            <div class="sbox"><div class="sk">1 年均值</div><div class="sv">4.392</div></div>
+            <div class="sbox"><div class="sk">1 年最低</div><div class="sv" style="color:#88B397;">4.098</div></div>
+          </div>
+
+          <div class="pct-wrap">
+            <div class="pct-head"><span>当前位置：近 1 年区间的 <b>第 11% 分位</b></span><span class="mono">4.098 — 4.684</span></div>
+            <div class="pct-track"><div class="pct-fill"></div><div class="pct-dot"></div></div>
+          </div>
+        </div>
+
+        <!-- 3-Pair Watchlist -->
+        <div class="sec-lbl">重点观测币对（点击切换曲线）</div>
+        <div class="watch-card">
+          <div class="wrow on">
+            <div class="wr-l"><div class="wr-name">100 JPY → CNY</div><div class="wr-sub">日元 / 人民币 · 生活消费主基准</div></div>
+            <div class="wr-r">
+              <svg width="54" height="22" viewBox="0 0 54 22"><polyline points="0,4 10,7 20,5 30,12 42,18 54,16" fill="none" stroke="#88B397" stroke-width="1.8"/></svg>
+              <div class="wr-val mono"><div class="wr-num" style="color:#E2B47E;">4.160</div><div class="wr-chg dn">-8.1% (1Y)</div></div>
+            </div>
+          </div>
+          <div class="wrow">
+            <div class="wr-l"><div class="wr-name">USD → JPY</div><div class="wr-sub">美元 / 日元 · 日元强弱锚点</div></div>
+            <div class="wr-r">
+              <svg width="54" height="22" viewBox="0 0 54 22"><polyline points="0,18 12,15 24,14 36,9 46,5 54,6" fill="none" stroke="#E07A5F" stroke-width="1.8"/></svg>
+              <div class="wr-val mono"><div class="wr-num">165.40</div><div class="wr-chg up">+9.6% (1Y)</div></div>
+            </div>
+          </div>
+          <div class="wrow">
+            <div class="wr-l"><div class="wr-name">USD → CNY</div><div class="wr-sub">美元 / 人民币 · 跨境结算基准</div></div>
+            <div class="wr-r">
+              <svg width="54" height="22" viewBox="0 0 54 22"><polyline points="0,12 12,10 24,13 36,11 46,9 54,10" fill="none" stroke="#D9A773" stroke-width="1.8"/></svg>
+              <div class="wr-val mono"><div class="wr-num">6.881</div><div class="wr-chg up">+0.8% (1Y)</div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Collapsed Quick Tax Calc Dock -->
+        <div class="quick-calc-dock">
+          <div class="qc-top">
+            <div>
+              <div style="font-size:10px;color:#8A8176;">快速税率换算（免税价）</div>
+              <div class="qc-amt mono">¥ 5,800 → ¥ 5,273</div>
+            </div>
+            <div style="text-align:right;">
+              <div style="font-size:10px;color:#8A8176;">约合人民币</div>
+              <div class="qc-res mono">≈ ¥ 219.4</div>
+            </div>
+          </div>
+          <div class="qc-bot">
+            <div class="qc-pills">
+              <span class="qcp">8%</span>
+              <span class="qcp">10%</span>
+              <span class="qcp on">免税</span>
+            </div>
+            <div class="kbd-btn"><anjian-icon name="calculator" size="12"></anjian-icon>展开数字键盘</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <nav class="bnav">
+    <div class="bn"><anjian-icon name="bookmark" size="17"></anjian-icon><span>记录</span></div>
+    <div class="bn"><anjian-icon name="camera" size="17"></anjian-icon><span>拍照</span></div>
+    <div class="bn"><anjian-icon name="mic" size="17"></anjian-icon><span>录音</span></div>
+    <div class="bn on"><span class="bn-pill"><anjian-icon name="wrench" size="17"></anjian-icon></span><span>工具</span></div>
+    <div class="bn"><anjian-icon name="sliders-horizontal" size="17"></anjian-icon><span>设置</span></div>
+  </nav>
+</div>
+</body>
+</html>

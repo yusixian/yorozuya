@@ -56,6 +56,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.yorozuya.app.core.ai.AiMediaAttachment
+import dev.yorozuya.app.core.ai.ProviderModelCatalog
+import dev.yorozuya.app.core.model.FollowUpMessage
+import dev.yorozuya.app.core.model.ProviderProfile
 import dev.yorozuya.app.core.speech.JapaneseTtsPlayer
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.tools.vision.ImagePreprocessor
@@ -78,6 +81,9 @@ import kotlinx.coroutines.launch
 fun PocketToolsHubScreen(
     config: PocketToolsConfig,
     configStore: PocketToolConfigStore,
+    fxRateRepository: FxRateRepository,
+    providers: List<ProviderProfile>,
+    modelCatalog: ProviderModelCatalog,
     imagePreprocessor: ImagePreprocessor,
     hasAiProvider: Boolean,
     screenLensActive: Boolean,
@@ -91,6 +97,14 @@ fun PocketToolsHubScreen(
         systemPrompt: String,
         userPrompt: String,
         attachments: List<AiMediaAttachment>,
+        onDelta: (String) -> Unit,
+    ) -> Result<String>,
+    onStreamFxAdvisor: suspend (
+        providerIdOverride: String,
+        modelOverride: String,
+        systemPrompt: String,
+        userPrompt: String,
+        history: List<FollowUpMessage>,
         onDelta: (String) -> Unit,
     ) -> Result<String>,
     onAskAiSimple: suspend (
@@ -239,10 +253,18 @@ fun PocketToolsHubScreen(
                             onShowFullScreen = { fullScreenPayload = it },
                         )
 
-                        PocketToolIds.TAX_FX -> TaxFxToolPane(
-                            jpyToCnyRate = config.jpyToCnyRate,
-                            onUpdateRate = { rate -> scope.launch { configStore.setExchangeRate(rate) } },
-                            onRefreshLiveRate = { configStore.fetchLiveJpyToCnyRate() },
+                        PocketToolIds.TAX_FX -> FxStudioPane(
+                            config = config,
+                            fxRateRepository = fxRateRepository,
+                            providers = providers,
+                            modelCatalog = modelCatalog,
+                            onSetManualLock = { enabled, rate ->
+                                scope.launch { configStore.setFxManualLock(enabled, rate) }
+                            },
+                            onSaveFxAiModel = { pid, model ->
+                                scope.launch { configStore.setFxAiModelConfig(pid, model) }
+                            },
+                            onStreamAdvisor = onStreamFxAdvisor,
                         )
 
                         PocketToolIds.ERA_CONVERTER -> JapaneseEraToolPane(

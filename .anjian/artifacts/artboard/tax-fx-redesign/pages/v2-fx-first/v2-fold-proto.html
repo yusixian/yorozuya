@@ -1,0 +1,1247 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="anjian-icons" content="1" />
+<title>终版可交互原型 · 极简三币种直算 · 1Y 走势 · AI 顾问</title>
+<script type="application/json" data-anjian-tweaks>
+{
+  "version": 1,
+  "controls": {
+    "theme": {
+      "type": "enum",
+      "label": "界面主题",
+      "default": "dark",
+      "options": [
+        { "value": "dark", "label": "深夜咖啡馆（深色）" },
+        { "value": "light", "label": "生成色和纸（浅色）" }
+      ],
+      "section": "外观"
+    },
+    "syncState": {
+      "type": "enum",
+      "label": "同步与缓存状态",
+      "default": "live",
+      "options": [
+        { "value": "live", "label": "混合双源 · 自动同步" },
+        { "value": "cached", "label": "离线缓存（3 小时前）" },
+        { "value": "manual", "label": "手动锁定记账汇率" }
+      ],
+      "section": "运行状态"
+    },
+    "initialTab": {
+      "type": "enum",
+      "label": "当前展示 Tab",
+      "default": "calc",
+      "options": [
+        { "value": "calc", "label": "速算" },
+        { "value": "trend", "label": "走势" },
+        { "value": "ai", "label": "AI 顾问" }
+      ],
+      "section": "运行状态"
+    }
+  }
+}
+</script>
+<style>
+  :root {
+    --canvas: #141210;
+    --detail: #161411;
+    --surface: #1C1916;
+    --elevated: #26221D;
+    --recessed: #12100E;
+    --text: #F4EFE6;
+    --muted: #9C9387;
+    --dim: #70685E;
+    --hairline: rgba(244, 239, 230, 0.08);
+    --hairline-soft: rgba(244, 239, 230, 0.05);
+    --brand: #D9A773;
+    --brand-text: #E2B47E;
+    --brand-soft: rgba(217, 167, 115, 0.09);
+    --brand-border: rgba(217, 167, 115, 0.30);
+    --primary-bg: #EFE9DE;
+    --primary-fg: #161412;
+    --success: #88B397;
+    --warning: #E6C25A;
+    --danger: #E07A5F;
+  }
+
+  html[data-tweak-theme="light"] {
+    --canvas: #F6F2EA;
+    --detail: #FAF7F2;
+    --surface: #FFFFFF;
+    --elevated: #FFF6EB;
+    --recessed: #EFE9DE;
+    --text: #1F1C19;
+    --muted: #6B6257;
+    --dim: #8A7F72;
+    --hairline: #EAE2D5;
+    --hairline-soft: #F1EADF;
+    --brand: #B87A4B;
+    --brand-text: #9C5E30;
+    --brand-soft: #FFF6EB;
+    --brand-border: rgba(184, 122, 75, 0.36);
+    --primary-bg: #1F1C19;
+    --primary-fg: #FAF7F2;
+    --success: #4A7D5E;
+    --warning: #B88A1E;
+    --danger: #C93B4E;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: var(--canvas); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", "Noto Sans CJK SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font-family: inherit; color: inherit; cursor: pointer; border: none; background: transparent; padding: 0; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+  .mono { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .shell { height: 100%; display: flex; flex-direction: column; position: relative; }
+
+  .sysbar {
+    height: 32px; padding: 0 18px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 600; color: var(--muted);
+  }
+  .main { flex: 1; display: flex; min-height: 0; border-top: 1px solid var(--hairline); }
+
+  /* Left Sidebar (238px — matches app quiet hairline style) */
+  .sidebar {
+    width: 238px; background: var(--canvas);
+    border-right: 1px solid var(--hairline);
+    padding: 14px 12px 10px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .sb-head { display: flex; align-items: center; justify-content: space-between; padding: 0 2px; }
+  .sb-title { font-size: 17px; font-weight: 700; }
+  .sb-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .icon-btn {
+    width: 30px; height: 30px; border-radius: 9px;
+    background: var(--surface); border: 1px solid var(--hairline);
+    display: flex; align-items: center; justify-content: center; color: var(--muted);
+  }
+  .icon-btn:hover { border-color: var(--brand-border); color: var(--brand); }
+  .lens-card {
+    display: flex; align-items: center; gap: 10px; text-align: left;
+    padding: 10px 11px; border-radius: 13px;
+    background: rgba(136,179,151,0.07); border: 1px solid rgba(136,179,151,0.24);
+  }
+  .lens-ico {
+    width: 32px; height: 32px; border-radius: 9px;
+    background: rgba(136,179,151,0.14); color: var(--success);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .lens-t { font-size: 13px; font-weight: 700; }
+  .lens-s { font-size: 10.5px; color: var(--success); margin-top: 1px; }
+  .ai-cta {
+    height: 36px; border-radius: 999px;
+    background: var(--primary-bg); color: var(--primary-fg);
+    font-size: 12px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; gap: 5px;
+  }
+  .sb-sec { font-size: 10.5px; font-weight: 600; color: var(--dim); padding: 4px 4px 0; }
+  .tool-list { display: flex; flex-direction: column; gap: 3px; flex: 1; overflow: hidden; }
+  .titem {
+    display: flex; align-items: center; gap: 10px; text-align: left;
+    padding: 8px 9px; border-radius: 11px; border: 1px solid transparent;
+  }
+  .titem.on { background: var(--brand-soft); border-color: var(--brand-border); }
+  .tico {
+    width: 28px; height: 28px; border-radius: 8px;
+    background: var(--recessed); color: var(--muted);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .titem.on .tico { background: rgba(217,167,115,0.16); color: var(--brand); }
+  .tname { font-size: 12.5px; font-weight: 600; }
+  .titem.on .tname { font-weight: 700; }
+  .tbadge { font-size: 10px; color: var(--dim); margin-top: 1px; }
+
+  /* Right Workspace (442px) */
+  .work { flex: 1; background: var(--detail); display: flex; flex-direction: column; min-width: 0; }
+  .w-topbar {
+    height: 54px; padding: 0 18px;
+    border-bottom: 1px solid var(--hairline);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .w-title-wrap { display: flex; flex-direction: column; text-align: left; min-width: 0; }
+  .w-title { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+  .w-sync {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; color: var(--muted); margin-top: 2px;
+  }
+  .w-sync.warn { color: var(--warning); font-weight: 600; }
+  .status-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--success); flex-shrink: 0; }
+  .status-dot.warn { background: var(--warning); }
+  .top-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .circle-btn {
+    width: 32px; height: 32px; border-radius: 999px;
+    background: var(--surface); border: 1px solid var(--hairline);
+    display: flex; align-items: center; justify-content: center; color: var(--muted);
+  }
+  .circle-btn:hover { border-color: var(--brand-border); color: var(--brand-text); }
+  .spin { animation: spin 0.65s linear infinite; }
+  @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+  .w-body {
+    flex: 1; padding: 14px 18px 16px;
+    display: flex; flex-direction: column; gap: 14px; overflow: hidden; min-height: 0;
+  }
+
+  /* Option A Clean 3-Segment Switcher */
+  .seg3 {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px;
+    background: var(--recessed); border: 1px solid var(--hairline);
+    padding: 3px; border-radius: 11px; flex-shrink: 0;
+  }
+  .seg3 button {
+    height: 32px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center; gap: 5px;
+    font-size: 12.5px; font-weight: 600; color: var(--muted);
+  }
+  .seg3 button.on { background: var(--primary-bg); color: var(--primary-fg); font-weight: 700; }
+
+  /* Subtle Inline Notice (only shown when offline / manual lock) */
+  .notice-line {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 12px; border-radius: 10px;
+    background: rgba(230,194,90,0.09); border: 1px solid rgba(230,194,90,0.28);
+    font-size: 11px; color: var(--text); flex-shrink: 0;
+  }
+  .notice-line[hidden] { display: none; }
+  .notice-act { color: var(--brand-text); font-weight: 700; font-size: 11px; }
+
+  .tab-pane { flex: 1; display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow: hidden; }
+  .tab-pane[hidden] { display: none; }
+
+  /* ===== TAB 1: CALC (Calm, Zero Nested Boxes, Zero Gaps) ===== */
+  .conv-sheet {
+    background: var(--surface); border: 1px solid var(--hairline);
+    border-radius: 16px; overflow: hidden;
+  }
+  .curr-row {
+    display: flex; align-items: center; justify-content: space-between; width: 100%;
+    padding: 19px 16px; text-align: left; position: relative;
+    border-top: 1px solid var(--hairline-soft);
+    transition: background 0.14s ease;
+  }
+  .curr-row:first-child { border-top: none; }
+  .curr-row:hover { background: rgba(244,239,230,0.02); }
+  .curr-row.active { background: var(--brand-soft); }
+  .curr-row.active::before {
+    content: ""; position: absolute; left: 0; top: 14px; bottom: 14px;
+    width: 3px; border-radius: 0 3px 3px 0; background: var(--brand);
+  }
+  .cr-left { display: flex; flex-direction: column; gap: 4px; }
+  .cr-top { display: flex; align-items: baseline; gap: 7px; }
+  .cr-code { font-size: 14.5px; font-weight: 700; color: var(--text); }
+  .cr-name { font-size: 11.5px; color: var(--muted); }
+  .cr-rate { font-size: 11px; color: var(--dim); }
+  .cr-right { text-align: right; }
+  .cr-val { font-size: 30px; font-weight: 700; letter-spacing: -0.025em; color: var(--text); line-height: 1.1; }
+  .curr-row.active .cr-val { color: var(--brand-text); }
+  .cr-caret {
+    display: inline-block; width: 2px; height: 24px; background: var(--brand);
+    margin-left: 3px; vertical-align: -3px; animation: blink 1s step-end infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* Clean 5-Preset Row (fits 100% cleanly without clipping) */
+  .preset-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
+  .chip {
+    height: 34px; border-radius: 9px;
+    background: var(--surface); border: 1px solid var(--hairline);
+    font-size: 11.5px; font-weight: 600; color: var(--muted);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .chip.on { background: var(--brand-soft); border-color: var(--brand-border); color: var(--brand-text); }
+
+  /* Precision Proportional Keypad (no giant bricks, no black hole) */
+  .keypad {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    gap: 8px; margin-top: 2px;
+  }
+  .key {
+    height: 64px; border-radius: 13px;
+    background: var(--surface); border: 1px solid var(--hairline);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 19px; font-weight: 600; color: var(--text);
+    transition: transform 0.08s ease, background 0.12s ease;
+  }
+  .key:active { transform: scale(0.95); }
+  .key.op { background: var(--recessed); color: var(--brand-text); font-size: 14.5px; font-weight: 700; }
+  .key.del-k { font-family: -apple-system, sans-serif; font-size: 18px; }
+  .key.primary-k { background: var(--primary-bg); color: var(--primary-fg); border-color: transparent; font-size: 14px; font-weight: 700; }
+  .calc-foot {
+    margin-top: auto; padding-top: 8px; border-top: 1px solid var(--hairline-soft);
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 11px; color: var(--dim);
+  }
+  .calc-foot button { font-size: 11px; font-weight: 600; color: var(--brand-text); }
+
+  /* ===== TAB 2: TREND (Apple Stocks / Wise Level Calmness) ===== */
+  .pair-strip {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 0;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .ptab {
+    padding: 8px 4px 10px; text-align: center; position: relative;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+  }
+  .ptab-code { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .ptab.on .ptab-code { color: var(--text); font-weight: 700; }
+  .ptab-val { font-size: 13px; font-weight: 700; color: var(--dim); }
+  .ptab.on .ptab-val { color: var(--brand-text); }
+  .ptab.on::after {
+    content: ""; position: absolute; left: 16px; right: 16px; bottom: -1px;
+    height: 2px; border-radius: 2px; background: var(--brand);
+  }
+
+  .trend-hero { display: flex; align-items: flex-end; justify-content: space-between; padding: 2px 2px 0; }
+  .th-label { font-size: 11.5px; color: var(--muted); }
+  .th-num { font-size: 34px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.08; margin-top: 4px; }
+  .th-unit { font-size: 14px; font-weight: 600; color: var(--muted); margin-left: 4px; }
+  .th-meta { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+  .th-chg { font-size: 13px; font-weight: 700; }
+  .dn { color: var(--success); }
+  .up { color: var(--danger); }
+  .th-pos { font-size: 11px; color: var(--muted); }
+
+  /* Open, Breathable Chart Surface (padding protects dots from clipping!) */
+  .chart-stage {
+    background: var(--surface); border: 1px solid var(--hairline);
+    border-radius: 16px; padding: 14px 14px 12px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .chart-svg-hit { position: relative; cursor: crosshair; touch-action: none; }
+  .chart-tooltip {
+    position: absolute; top: 2px; pointer-events: none;
+    background: var(--elevated); border: 1px solid var(--brand-border);
+    border-radius: 9px; padding: 6px 9px;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.38); z-index: 4; min-width: 116px;
+  }
+  .chart-tooltip[hidden] { display: none; }
+  .tt-d { font-size: 10px; color: var(--muted); }
+  .tt-v { font-size: 13px; font-weight: 700; color: var(--text); margin-top: 2px; }
+  .tt-c { font-size: 10px; margin-top: 1px; }
+  .chart-axis { display: flex; justify-content: space-between; font-size: 10px; color: var(--dim); padding: 0 6px; }
+
+  .range-row {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+    padding-top: 4px; border-top: 1px solid var(--hairline-soft);
+  }
+  .rpill {
+    height: 30px; border-radius: 8px;
+    font-size: 11.5px; font-weight: 600; color: var(--muted);
+  }
+  .rpill.on { background: var(--primary-bg); color: var(--primary-fg); font-weight: 700; }
+
+  /* Clean Borderless 3-Column Summary (replaces 4 boxed tiles + duplicate table) */
+  .summary-strip {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    padding: 12px 6px;
+    border-top: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline);
+  }
+  .sum-col { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .sum-col + .sum-col { border-left: 1px solid var(--hairline-soft); }
+  .sum-k { font-size: 10.5px; color: var(--muted); }
+  .sum-v { font-size: 15px; font-weight: 700; color: var(--text); }
+
+  /* Minimal Percentile Track */
+  .pct-block { display: flex; flex-direction: column; gap: 7px; padding: 2px 2px; }
+  .pct-head { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); }
+  .pct-track { height: 5px; border-radius: 999px; background: var(--recessed); position: relative; }
+  .pct-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: linear-gradient(90deg, var(--success), var(--brand) 55%, var(--danger)); }
+  .pct-dot { position: absolute; top: 50%; transform: translate(-50%,-50%); width: 11px; height: 11px; border-radius: 999px; background: var(--primary-bg); border: 2px solid var(--brand); }
+
+  .src-foot {
+    margin-top: auto;
+    font-size: 11px; color: var(--dim); line-height: 1.5;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+
+  /* ===== TAB 3: AI ADVISOR (Quiet Private Assistant) ===== */
+  .ai-meta-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding-bottom: 10px; border-bottom: 1px solid var(--hairline);
+  }
+  .model-trigger {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 10px; border-radius: 999px;
+    background: var(--surface); border: 1px solid var(--hairline);
+    font-size: 11.5px; font-weight: 600; color: var(--text);
+  }
+  .model-trigger:hover { border-color: var(--brand-border); color: var(--brand-text); }
+  .ctx-btn {
+    font-size: 11px; font-weight: 600; color: var(--success);
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .ctx-drawer {
+    background: var(--surface); border: 1px solid var(--hairline);
+    border-radius: 12px; padding: 10px 12px;
+    font-size: 11px; color: var(--muted); line-height: 1.6;
+  }
+  .ctx-drawer[hidden] { display: none; }
+  .ctx-drawer b { color: var(--text); }
+
+  .chat-feed {
+    flex: 1; min-height: 0; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .msg { max-width: 90%; font-size: 12.5px; line-height: 1.6; }
+  .msg.user {
+    align-self: flex-end;
+    background: var(--primary-bg); color: var(--primary-fg); font-weight: 600;
+    padding: 9px 13px; border-radius: 15px 15px 4px 15px;
+  }
+  .msg.bot {
+    align-self: flex-start;
+    background: var(--surface); border: 1px solid var(--hairline); color: var(--text);
+    padding: 11px 13px; border-radius: 15px 15px 15px 4px;
+  }
+  .msg.bot .lead { font-weight: 700; margin-bottom: 4px; }
+  .msg.bot .lead.warn { color: var(--danger); }
+  .msg.bot .lead.ok { color: var(--success); }
+
+  .q-row { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+  .q-row::-webkit-scrollbar { display: none; }
+  .qchip {
+    padding: 6px 11px; border-radius: 999px; flex-shrink: 0;
+    background: var(--surface); border: 1px solid var(--hairline);
+    font-size: 11px; color: var(--muted); font-weight: 600;
+  }
+  .qchip:hover { border-color: var(--brand-border); color: var(--brand-text); }
+
+  .composer {
+    display: flex; gap: 8px; align-items: center;
+    padding: 6px 6px 6px 13px; border-radius: 14px;
+    background: var(--surface); border: 1px solid var(--hairline);
+  }
+  .composer input {
+    flex: 1; background: transparent; border: none; color: var(--text);
+    font-size: 12.5px; outline: none;
+  }
+  .send-btn {
+    height: 34px; padding: 0 14px; border-radius: 10px;
+    background: var(--primary-bg); color: var(--primary-fg);
+    font-size: 12px; font-weight: 700; flex-shrink: 0;
+  }
+
+  /* Bottom 5-tab Nav */
+  .bnav {
+    height: 58px; padding: 4px 20px 8px;
+    border-top: 1px solid var(--hairline); background: var(--canvas);
+    display: grid; grid-template-columns: repeat(5, 1fr); align-items: center;
+  }
+  .bn { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; color: var(--dim); }
+  .bn.on { color: var(--brand-text); font-weight: 600; }
+  .bn.on .bn-pill { background: var(--brand-soft); padding: 3px 14px; border-radius: 999px; }
+
+  /* Native Dialogs */
+  dialog {
+    width: 392px; max-width: 92%;
+    background: var(--surface); color: var(--text);
+    border: 1px solid var(--brand-border); border-radius: 18px;
+    padding: 18px; box-shadow: 0 22px 54px rgba(0,0,0,0.55);
+  }
+  dialog::backdrop { background: rgba(0,0,0,0.58); backdrop-filter: blur(2px); }
+  .dlg-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .dlg-title { font-size: 15px; font-weight: 700; }
+  .dlg-sec { font-size: 11px; font-weight: 600; color: var(--muted); margin: 10px 0 7px; display: flex; justify-content: space-between; }
+  .prov-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .prov-chip {
+    height: 32px; border-radius: 9px;
+    background: var(--recessed); border: 1px solid var(--hairline);
+    font-size: 11.5px; font-weight: 600; color: var(--muted);
+  }
+  .prov-chip.on { background: var(--brand-soft); border-color: var(--brand-border); color: var(--brand-text); }
+  .fetch-bar { display: flex; gap: 6px; margin-top: 10px; }
+  .search-input {
+    flex: 1; height: 36px; border-radius: 10px; padding: 0 11px;
+    background: var(--recessed); color: var(--text); border: 1px solid var(--hairline);
+    font-size: 12px;
+  }
+  .fetch-btn {
+    height: 36px; padding: 0 12px; border-radius: 10px;
+    background: var(--brand-soft); border: 1px solid var(--brand-border);
+    color: var(--brand-text); font-size: 11.5px; font-weight: 700;
+    display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
+  }
+  .model-list {
+    max-height: 192px; overflow-y: auto; margin-top: 10px;
+    border: 1px solid var(--hairline); border-radius: 12px; overflow-x: hidden;
+  }
+  .mitem {
+    display: flex; align-items: center; justify-content: space-between; width: 100%;
+    padding: 10px 12px; text-align: left; font-size: 12px;
+    border-top: 1px solid var(--hairline-soft);
+  }
+  .mitem:first-child { border-top: none; }
+  .mitem.on { background: var(--brand-soft); color: var(--brand-text); }
+  .mtag { font-size: 10px; color: var(--muted); }
+  .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  .btn-primary {
+    height: 34px; padding: 0 15px; border-radius: 999px;
+    background: var(--primary-bg); color: var(--primary-fg); font-size: 12px; font-weight: 700;
+  }
+  .btn-ghost {
+    height: 34px; padding: 0 12px; border-radius: 999px;
+    background: var(--recessed); border: 1px solid var(--hairline);
+    color: var(--muted); font-size: 12px; font-weight: 600;
+  }
+
+  .toast {
+    position: absolute; bottom: 72px; left: 50%; transform: translateX(-50%);
+    background: var(--primary-bg); color: var(--primary-fg);
+    padding: 7px 14px; border-radius: 999px;
+    font-size: 11.5px; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    pointer-events: none; opacity: 0; transition: opacity 0.18s ease; z-index: 20; white-space: nowrap;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="sysbar"><span>15:25</span><span>•••</span><span id="sysNet">5G · 46%</span></div>
+
+  <div class="main">
+    <aside class="sidebar">
+      <div class="sb-head">
+        <div><div class="sb-title">工具箱</div><div class="sb-sub">离线工具 · AI 自制</div></div>
+        <button type="button" class="icon-btn" id="btnSideSource" aria-label="数据源设置">
+          <anjian-icon name="sliders-horizontal" size="15"></anjian-icon>
+        </button>
+      </div>
+      <button type="button" class="lens-card" data-toast="屏幕翻译已处于开启状态">
+        <div class="lens-ico"><anjian-icon name="scan-text" size="16"></anjian-icon></div>
+        <div><div class="lens-t">屏幕翻译</div><div class="lens-s">已开启 · 点此设置</div></div>
+      </button>
+      <button type="button" class="ai-cta" data-toast="原型聚焦「汇率 & 走势」">
+        <anjian-icon name="sparkles" size="14"></anjian-icon><span>+ AI 自制小工具</span>
+      </button>
+      <div class="sb-sec">外出离线工具 (7)</div>
+      <div class="tool-list">
+        <button type="button" class="titem" data-toast="原型聚焦「汇率 & 走势」"><div class="tico"><anjian-icon name="languages" size="14"></anjian-icon></div><div><div class="tname">五十音速查</div><div class="tbadge">离线秒开</div></div></button>
+        <button type="button" class="titem" data-toast="原型聚焦「汇率 & 走势」"><div class="tico"><anjian-icon name="book-open" size="14"></anjian-icon></div><div><div class="tname">日文出示卡片</div><div class="tbadge">离线 + AI</div></div></button>
+        <button type="button" class="titem on" aria-current="page"><div class="tico"><anjian-icon name="arrow-left-right" size="14"></anjian-icon></div><div><div class="tname">汇率 & 走势</div><div class="tbadge">自动同步 · AI 顾问</div></div></button>
+        <button type="button" class="titem" data-toast="原型聚焦「汇率 & 走势」"><div class="tico"><anjian-icon name="credit-card" size="14"></anjian-icon></div><div><div class="tname">地址 & 片假名卡</div><div class="tbadge">仅存本地</div></div></button>
+        <button type="button" class="titem" data-toast="原型聚焦「汇率 & 走势」"><div class="tico"><anjian-icon name="calendar" size="14"></anjian-icon></div><div><div class="tname">和历 · 西历换算</div><div class="tbadge">离线秒开</div></div></button>
+        <button type="button" class="titem" data-toast="原型聚焦「汇率 & 走势」"><div class="tico"><anjian-icon name="ruler" size="14"></anjian-icon></div><div><div class="tname">坪畳与尺码换算</div><div class="tbadge">离线秒开</div></div></button>
+        <button type="button" class="titem" data-toast="原型聚焦「汇率 & 走势」"><div class="tico"><anjian-icon name="shield-alert" size="14"></anjian-icon></div><div><div class="tname">应急求助卡</div><div class="tbadge">断网救命</div></div></button>
+      </div>
+    </aside>
+
+    <!-- Right Workspace -->
+    <section class="work">
+      <header class="w-topbar">
+        <button type="button" class="w-title-wrap" id="btnHeaderSource" aria-label="点击校准或手动锁定汇率">
+          <div class="w-title">汇率 & 走势</div>
+          <div class="w-sync" id="syncStatusRow">
+            <span class="status-dot" id="syncDot"></span>
+            <span id="syncText">2 分钟前自动同步 · ECB / 盘中</span>
+          </div>
+        </button>
+        <div class="top-actions">
+          <button type="button" class="circle-btn" id="btnRefresh" aria-label="手动刷新汇率">
+            <span id="refreshIconWrap" style="display:inline-flex;"><anjian-icon name="refresh-cw" size="14"></anjian-icon></span>
+          </button>
+          <button type="button" class="circle-btn" id="btnOpenSourceDlg" aria-label="校准与锁汇设置">
+            <anjian-icon name="sliders-horizontal" size="14"></anjian-icon>
+          </button>
+        </div>
+      </header>
+
+      <div class="w-body">
+        <!-- Option A Clean 3-Tab Switcher -->
+        <div class="seg3" role="tablist" aria-label="切换功能">
+          <button type="button" class="on" data-tab="calc" role="tab" aria-selected="true">速算</button>
+          <button type="button" data-tab="trend" role="tab" aria-selected="false">走势</button>
+          <button type="button" data-tab="ai" role="tab" aria-selected="false">AI 顾问</button>
+        </div>
+
+        <div class="notice-line" id="stateBanner" hidden>
+          <span id="bannerText">离线缓存</span>
+          <button type="button" class="notice-act" id="bannerAction">恢复自动</button>
+        </div>
+
+        <!-- ===== TAB 1: 速算 ===== -->
+        <div class="tab-pane" id="pane-calc">
+          <div class="conv-sheet">
+            <button type="button" class="curr-row active" data-curr="JPY">
+              <div class="cr-left">
+                <div class="cr-top"><span class="cr-code mono">JPY</span><span class="cr-name">日元</span></div>
+                <div class="cr-rate mono" id="sub-JPY">100 JPY = 4.160 CNY</div>
+              </div>
+              <div class="cr-right">
+                <div class="cr-val mono" id="disp-JPY">5,800<span class="cr-caret"></span></div>
+              </div>
+            </button>
+
+            <button type="button" class="curr-row" data-curr="CNY">
+              <div class="cr-left">
+                <div class="cr-top"><span class="cr-code mono">CNY</span><span class="cr-name">人民币</span></div>
+                <div class="cr-rate mono" id="sub-CNY">1 CNY = 24.04 JPY</div>
+              </div>
+              <div class="cr-right">
+                <div class="cr-val mono" id="disp-CNY">241.3</div>
+              </div>
+            </button>
+
+            <button type="button" class="curr-row" data-curr="USD">
+              <div class="cr-left">
+                <div class="cr-top"><span class="cr-code mono">USD</span><span class="cr-name">美元</span></div>
+                <div class="cr-rate mono" id="sub-USD">1 USD = 165.40 JPY</div>
+              </div>
+              <div class="cr-right">
+                <div class="cr-val mono" id="disp-USD">35.07</div>
+              </div>
+            </button>
+          </div>
+
+          <div class="preset-row mono" id="presetRow"></div>
+
+          <div class="keypad mono" id="keypad">
+            <button type="button" class="key" data-k="7">7</button>
+            <button type="button" class="key" data-k="8">8</button>
+            <button type="button" class="key" data-k="9">9</button>
+            <button type="button" class="key op" data-k="C">C</button>
+            <button type="button" class="key" data-k="4">4</button>
+            <button type="button" class="key" data-k="5">5</button>
+            <button type="button" class="key" data-k="6">6</button>
+            <button type="button" class="key op" data-k="00">00</button>
+            <button type="button" class="key" data-k="1">1</button>
+            <button type="button" class="key" data-k="2">2</button>
+            <button type="button" class="key" data-k="3">3</button>
+            <button type="button" class="key op del-k" data-k="DEL">⌫</button>
+            <button type="button" class="key" data-k="0">0</button>
+            <button type="button" class="key" data-k=".">.</button>
+            <button type="button" class="key op" data-k="000">000</button>
+            <button type="button" class="key primary-k" data-k="COPY">复制</button>
+          </div>
+
+          <div class="calc-foot">
+            <span>点任意货币行即可切换输入</span>
+            <button type="button" id="btnQuickAskAi">问 AI：在这里换日元 OK 吗 →</button>
+          </div>
+        </div>
+
+        <!-- ===== TAB 2: 走势 ===== -->
+        <div class="tab-pane" id="pane-trend" hidden>
+          <div class="pair-strip">
+            <button type="button" class="ptab on" data-pair="JPY_CNY">
+              <span class="ptab-code">JPY / CNY</span>
+              <span class="ptab-val mono" id="val-JPY_CNY">4.160</span>
+            </button>
+            <button type="button" class="ptab" data-pair="USD_JPY">
+              <span class="ptab-code">USD / JPY</span>
+              <span class="ptab-val mono" id="val-USD_JPY">165.40</span>
+            </button>
+            <button type="button" class="ptab" data-pair="USD_CNY">
+              <span class="ptab-code">USD / CNY</span>
+              <span class="ptab-val mono" id="val-USD_CNY">6.881</span>
+            </button>
+          </div>
+
+          <div class="trend-hero">
+            <div>
+              <div class="th-label" id="heroLabel">100 日元 → 人民币</div>
+              <div class="th-num mono"><span id="heroNum">4.160</span><span class="th-unit" id="heroUnit">CNY</span></div>
+            </div>
+            <div class="th-meta">
+              <div class="th-chg mono dn" id="heroChg">-3.4%（近 3 月）</div>
+              <div class="th-pos" id="heroPos">近 3 月偏低位 · 适合换日元</div>
+            </div>
+          </div>
+
+          <div class="chart-stage">
+            <div class="chart-svg-hit" id="chartHit">
+              <div class="chart-tooltip" id="chartTooltip" hidden>
+                <div class="tt-d mono" id="ttDate">2026-10-12</div>
+                <div class="tt-v mono" id="ttVal">4.218</div>
+                <div class="tt-c mono" id="ttDiff">较当日 -1.38%</div>
+              </div>
+              <svg id="fxSvg" viewBox="0 0 360 190" width="100%" height="190" style="display:block;">
+                <defs>
+                  <linearGradient id="fxGradClean" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#D9A773" stop-opacity="0.24"/>
+                    <stop offset="100%" stop-color="#D9A773" stop-opacity="0.0"/>
+                  </linearGradient>
+                </defs>
+                <line id="avgLine" x1="10" y1="95" x2="350" y2="95" stroke="rgba(156,147,135,0.28)" stroke-dasharray="3 3" stroke-width="1"/>
+                <path id="areaPath" d="" fill="url(#fxGradClean)"/>
+                <polyline id="linePath" points="" fill="none" stroke="#D9A773" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+                <circle id="maxDot" cx="10" cy="20" r="3" fill="#E07A5F"/>
+                <circle id="minDot" cx="10" cy="170" r="3" fill="#88B397"/>
+                <circle id="endDot" cx="350" cy="95" r="4.5" fill="#EFE9DE" stroke="#D9A773" stroke-width="2.2"/>
+                <line id="scrubLine" x1="0" y1="8" x2="0" y2="182" stroke="rgba(217,167,115,0.65)" stroke-dasharray="3 2" stroke-width="1.2" visibility="hidden"/>
+                <circle id="scrubDot" cx="0" cy="0" r="5" fill="#EFE9DE" stroke="#D9A773" stroke-width="2.2" visibility="hidden"/>
+              </svg>
+            </div>
+            <div class="chart-axis mono">
+              <span id="axisStart">2026-09-06</span>
+              <span>滑动曲线查看任意日期</span>
+              <span id="axisEnd">2026-12-06</span>
+            </div>
+            <div class="range-row">
+              <button type="button" class="rpill" data-range="1M">1月</button>
+              <button type="button" class="rpill on" data-range="3M">3月</button>
+              <button type="button" class="rpill" data-range="6M">6月</button>
+              <button type="button" class="rpill" data-range="1Y">1年</button>
+            </div>
+          </div>
+
+          <div class="summary-strip mono">
+            <div class="sum-col"><span class="sum-k">区间最高</span><span class="sum-v" id="stMax" style="color:var(--danger);">4.412</span></div>
+            <div class="sum-col"><span class="sum-k">区间均值</span><span class="sum-v" id="stAvg">4.274</span></div>
+            <div class="sum-col"><span class="sum-k">区间最低</span><span class="sum-v" id="stMin" style="color:var(--success);">4.118</span></div>
+          </div>
+
+          <div class="pct-block">
+            <div class="pct-head"><span id="pctLabel">处于近 3 月区间的第 14% 分位</span><span class="mono" id="pctSpan">4.118 — 4.412</span></div>
+            <div class="pct-track">
+              <div class="pct-fill" id="pctFill" style="width:14%;"></div>
+              <div class="pct-dot" id="pctDot" style="left:14%;"></div>
+            </div>
+          </div>
+
+          <div class="src-foot">
+            <span>历史曲线：欧洲央行 ECB 官方每日基准（Frankfurter）</span>
+            <span class="mono">自动缓存</span>
+          </div>
+        </div>
+
+        <!-- ===== TAB 3: AI 顾问 ===== -->
+        <div class="tab-pane" id="pane-ai" hidden>
+          <div class="ai-meta-bar">
+            <button type="button" class="model-trigger" id="btnOpenModelPicker">
+              <anjian-icon name="database" size="12" style="color:var(--brand);"></anjian-icon>
+              <span class="mono" id="activeModelLabel">OpenAI · gpt-4.1-mini</span>
+              <span style="color:var(--muted);">▾</span>
+            </button>
+            <button type="button" class="ctx-btn" id="btnToggleCtx">
+              <span class="status-dot"></span>
+              <span>已注入实时汇率</span>
+            </button>
+          </div>
+
+          <div class="ctx-drawer mono" id="ctxDrawer" hidden>
+            <b>自动附带给 AI 的行情上下文：</b><br/>
+            • 基准：100 JPY = <span id="ctxJpy">4.160</span> CNY ｜ USD/JPY = 165.40 ｜ USD/CNY = 6.881<br/>
+            • 1Y 位置：100 JPY/CNY 处于近 1 年第 11% 低位（4.098–4.684，均 4.392）<br/>
+            • 当前换算：<span id="ctxCalc">¥5,800 JPY ≈ ¥241.3 CNY / $35.07 USD</span>
+          </div>
+
+          <div class="chat-feed" id="chatFeed">
+            <div class="msg bot">
+              <div class="lead ok">已同步当前汇率与近 1 年走势</div>
+              <div>直接问我就行，例如报出街边或机场换汇牌价，问我「按 4.38 在这里换日元 OK 吗」，我会按当前中间价 <b class="mono">4.160</b> 帮你算点差。</div>
+            </div>
+          </div>
+
+          <div class="q-row">
+            <button type="button" class="qchip" data-q="这边牌价 4.38，在这里换日元 OK 吗？">牌价 4.38 换日元 OK 吗？</button>
+            <button type="button" class="qchip" data-q="现在适合先换 10 万日元吗？">现在适合换 10 万日元吗？</button>
+            <button type="button" class="qchip" data-q="日常消费刷 Visa 还是支付宝划算？">刷卡还是支付宝？</button>
+          </div>
+
+          <form class="composer" id="chatForm">
+            <input type="text" id="chatInput" placeholder="输入问题或现场牌价，例如：这里 100 日元 4.38 划得来吗？" />
+            <button type="submit" class="send-btn">发送</button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <nav class="bnav">
+    <div class="bn"><anjian-icon name="bookmark" size="17"></anjian-icon><span>记录</span></div>
+    <div class="bn"><anjian-icon name="camera" size="17"></anjian-icon><span>拍照</span></div>
+    <div class="bn"><anjian-icon name="mic" size="17"></anjian-icon><span>录音</span></div>
+    <div class="bn on"><span class="bn-pill"><anjian-icon name="wrench" size="17"></anjian-icon></span><span>工具</span></div>
+    <div class="bn"><anjian-icon name="sliders-horizontal" size="17"></anjian-icon><span>设置</span></div>
+  </nav>
+
+  <!-- Unified Fetch Model Picker Dialog -->
+  <dialog id="modelPickerDlg" aria-labelledby="mpHeading">
+    <div class="dlg-head">
+      <div class="dlg-title" id="mpHeading">选择 AI 接口与模型</div>
+      <button type="button" class="icon-btn" id="btnCloseMp" aria-label="关闭"><anjian-icon name="x" size="15"></anjian-icon></button>
+    </div>
+    <div class="dlg-sec"><span>Provider</span><span class="mono" id="mpCacheInfo">已拉取缓存 · 5 分钟前</span></div>
+    <div class="prov-row" id="provRow">
+      <button type="button" class="prov-chip on" data-prov="openai">OpenAI 网关</button>
+      <button type="button" class="prov-chip" data-prov="gemini">Gemini 原生</button>
+      <button type="button" class="prov-chip" data-prov="deepseek">DeepSeek</button>
+    </div>
+    <div class="fetch-bar">
+      <input type="text" class="search-input" id="modelSearchInput" placeholder="搜索已拉取模型，或直接输入自定义 ID" />
+      <button type="button" class="fetch-btn" id="btnFetchModels">
+        <span id="fetchSpinWrap" style="display:inline-flex;"><anjian-icon name="refresh-cw" size="12"></anjian-icon></span>
+        <span>拉取</span>
+      </button>
+    </div>
+    <div class="model-list" id="modelList"></div>
+    <div class="dlg-actions">
+      <button type="button" class="btn-ghost" id="btnUseCustomModel">用输入 ID</button>
+      <button type="button" class="btn-primary" id="btnApplyModel">确认使用</button>
+    </div>
+  </dialog>
+
+  <!-- Source & Manual Lock Dialog -->
+  <dialog id="sourceDlg" aria-labelledby="srcHeading">
+    <div class="dlg-head">
+      <div class="dlg-title" id="srcHeading">汇率校准与手动锁汇</div>
+      <button type="button" class="icon-btn" id="btnCloseSrc" aria-label="关闭"><anjian-icon name="x" size="15"></anjian-icon></button>
+    </div>
+    <div style="font-size:12px;color:var(--muted);line-height:1.6;">
+      默认采用<b style="color:var(--text);">混合双源自动同步</b>：打开工具超 15 分钟自动拉取盘中即期，1M–1Y 历史曲线取自欧洲央行 ECB（Frankfurter）并本地持久化。
+    </div>
+    <div class="dlg-sec"><span>可选：手动锁定记账汇率（100 JPY = 多少 CNY）</span></div>
+    <div class="fetch-bar">
+      <input type="number" step="0.01" min="2" max="10" class="search-input mono" id="manualRateInput" value="4.20" />
+      <button type="button" class="btn-primary" id="btnLockRate">锁定</button>
+    </div>
+    <div class="dlg-actions">
+      <button type="button" class="btn-ghost" id="btnUnlockRate">恢复自动同步</button>
+      <button type="button" class="btn-primary" id="btnDoneSrc">完成</button>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<script>
+(function () {
+  const TOTAL_DAYS = 365;
+  const endDate = new Date(2026, 11, 6);
+  const series = [];
+  function fmtDate(d) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  for (let i = 0; i < TOTAL_DAYS; i++) {
+    const t = i / (TOTAL_DAYS - 1);
+    const d = new Date(endDate);
+    d.setDate(endDate.getDate() - (TOTAL_DAYS - 1 - i));
+    const usdJpy = 150.9 + 14.5 * Math.pow(t, 1.15) + Math.sin(t * Math.PI * 5.2) * 2.4 + Math.cos(t * Math.PI * 13.7) * 1.15 + Math.sin(t * Math.PI * 27) * 0.45;
+    const usdCny = 6.826 + 0.055 * t + Math.sin(t * Math.PI * 4.1 + 0.5) * 0.068 + Math.cos(t * Math.PI * 11.3) * 0.024;
+    series.push({
+      date: fmtDate(d),
+      USD_JPY: Number(usdJpy.toFixed(2)),
+      USD_CNY: Number(usdCny.toFixed(3)),
+      JPY_CNY: Number(((usdCny / usdJpy) * 100).toFixed(3)),
+    });
+  }
+  series[series.length - 1] = { date: '2026-12-06', USD_JPY: 165.40, USD_CNY: 6.881, JPY_CNY: 4.160 };
+
+  const PAIRS = {
+    JPY_CNY: { label: '100 日元 → 人民币', unit: 'CNY', dec: 3 },
+    USD_JPY: { label: '1 美元 → 日元', unit: 'JPY', dec: 2 },
+    USD_CNY: { label: '1 美元 → 人民币', unit: 'CNY', dec: 3 },
+  };
+  const RANGE_DAYS = { '1M': 30, '3M': 90, '6M': 180, '1Y': 365 };
+  const RANGE_LABEL = { '1M': '近 1 月', '3M': '近 3 月', '6M': '近 6 月', '1Y': '近 1 年' };
+  const PRESETS = {
+    JPY: [
+      { v: 1000, t: '1千' }, { v: 3000, t: '3千' }, { v: 5800, t: '5.8千' }, { v: 10000, t: '1万' }, { v: 50000, t: '5万' },
+    ],
+    CNY: [
+      { v: 50, t: '¥50' }, { v: 100, t: '¥100' }, { v: 200, t: '¥200' }, { v: 500, t: '¥500' }, { v: 1000, t: '¥1千' },
+    ],
+    USD: [
+      { v: 10, t: '$10' }, { v: 25, t: '$25' }, { v: 50, t: '$50' }, { v: 100, t: '$100' }, { v: 500, t: '$500' },
+    ],
+  };
+
+  const PROVIDER_MODELS = {
+    openai: {
+      name: 'OpenAI',
+      models: [
+        { id: 'gpt-4.1-mini', tag: '默认 · 快' },
+        { id: 'gpt-5-mini', tag: '最新' },
+        { id: 'gpt-4.1', tag: '均衡' },
+        { id: 'claude-sonnet-4-5', tag: '中转可用' },
+        { id: 'o4-mini', tag: '推理' },
+      ],
+    },
+    gemini: {
+      name: 'Gemini',
+      models: [
+        { id: 'gemini-2.5-flash', tag: '极速 · 推荐' },
+        { id: 'gemini-2.5-pro', tag: '深度' },
+        { id: 'gemini-2.5-flash-lite', tag: '轻量' },
+      ],
+    },
+    deepseek: {
+      name: 'DeepSeek',
+      models: [
+        { id: 'deepseek-chat', tag: '高性价比' },
+        { id: 'deepseek-reasoner', tag: '推理' },
+      ],
+    },
+  };
+
+  const state = {
+    tab: 'calc',
+    syncState: 'live',
+    manualJpy100Cny: 4.200,
+    activeCurr: 'JPY',
+    inputStr: '5800',
+    pair: 'JPY_CNY',
+    range: '3M',
+    providerKey: 'openai',
+    modelId: 'gpt-4.1-mini',
+    draftProv: 'openai',
+    draftModel: 'gpt-4.1-mini',
+  };
+
+  const $ = (id) => document.getElementById(id);
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+  }
+
+  function rates() {
+    const latest = series[series.length - 1];
+    const jpy100Cny = state.syncState === 'manual' ? state.manualJpy100Cny : latest.JPY_CNY;
+    const usdCny = latest.USD_CNY;
+    const usdJpy = state.syncState === 'manual' ? (usdCny / (jpy100Cny / 100)) : latest.USD_JPY;
+    return { jpy100Cny, jpyToCny: jpy100Cny / 100, usdJpy, usdCny };
+  }
+
+  function renderTop() {
+    const dot = $('syncDot'), row = $('syncStatusRow'), txt = $('syncText');
+    const banner = $('stateBanner'), bTxt = $('bannerText'), bBtn = $('bannerAction'), sysNet = $('sysNet');
+    if (state.syncState === 'live') {
+      dot.className = 'status-dot'; row.className = 'w-sync';
+      txt.textContent = '2 分钟前自动同步 · ECB / 盘中';
+      banner.hidden = true; sysNet.textContent = '5G · 46%';
+    } else if (state.syncState === 'cached') {
+      dot.className = 'status-dot warn'; row.className = 'w-sync warn';
+      txt.textContent = '离线缓存 · 3 小时前同步（ECB）';
+      banner.hidden = false; bTxt.textContent = '当前离线，沿用上次真实缓存，联网自动校准';
+      bBtn.textContent = '重试'; sysNet.textContent = '离线 · 46%';
+    } else {
+      dot.className = 'status-dot warn'; row.className = 'w-sync warn';
+      txt.textContent = `手动锁汇 · 100¥ = ${state.manualJpy100Cny.toFixed(3)} 元`;
+      banner.hidden = false; bTxt.textContent = `已按手动锁定汇率 ${state.manualJpy100Cny.toFixed(3)} 换算`;
+      bBtn.textContent = '恢复自动'; sysNet.textContent = '5G · 46%';
+    }
+  }
+
+  function renderTabs() {
+    document.querySelectorAll('.seg3 button').forEach((b) => {
+      const on = b.dataset.tab === state.tab;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    ['calc', 'trend', 'ai'].forEach((t) => {
+      const p = $(`pane-${t}`);
+      p.hidden = state.tab !== t;
+      p.style.display = state.tab === t ? 'flex' : 'none';
+    });
+    if (state.tab === 'trend') renderChart();
+  }
+
+  function fmtNum(n, dec) {
+    return Number(n).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  }
+
+  function renderConverter() {
+    const r = rates();
+    const rawVal = parseFloat(state.inputStr) || 0;
+    let jpy = 0, cny = 0, usd = 0;
+    if (state.activeCurr === 'JPY') { jpy = rawVal; cny = jpy * r.jpyToCny; usd = jpy / r.usdJpy; }
+    else if (state.activeCurr === 'CNY') { cny = rawVal; jpy = cny / r.jpyToCny; usd = cny / r.usdCny; }
+    else { usd = rawVal; jpy = usd * r.usdJpy; cny = usd * r.usdCny; }
+
+    const activeRaw = state.inputStr.includes('.')
+      ? `${Number(state.inputStr.split('.')[0] || 0).toLocaleString('en-US')}.${state.inputStr.split('.')[1]}`
+      : Number(state.inputStr || 0).toLocaleString('en-US');
+
+    $('disp-JPY').innerHTML = state.activeCurr === 'JPY' ? `${activeRaw}<span class="cr-caret"></span>` : fmtNum(Math.round(jpy), 0);
+    $('disp-CNY').innerHTML = state.activeCurr === 'CNY' ? `${activeRaw}<span class="cr-caret"></span>` : fmtNum(cny, 1);
+    $('disp-USD').innerHTML = state.activeCurr === 'USD' ? `${activeRaw}<span class="cr-caret"></span>` : fmtNum(usd, 2);
+
+    $('sub-JPY').textContent = `100 JPY = ${r.jpy100Cny.toFixed(3)} CNY`;
+    $('sub-CNY').textContent = `1 CNY = ${(1 / r.jpyToCny).toFixed(2)} JPY`;
+    $('sub-USD').textContent = `1 USD = ${r.usdJpy.toFixed(2)} JPY`;
+    $('ctxJpy').textContent = r.jpy100Cny.toFixed(3);
+    $('ctxCalc').textContent = `¥${Math.round(jpy).toLocaleString('en-US')} JPY ≈ ¥${cny.toFixed(1)} CNY / $${usd.toFixed(2)} USD`;
+
+    document.querySelectorAll('.curr-row').forEach((row) => row.classList.toggle('active', row.dataset.curr === state.activeCurr));
+
+    const pr = $('presetRow');
+    pr.innerHTML = '';
+    PRESETS[state.activeCurr].forEach((p) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `chip${String(p.v) === state.inputStr ? ' on' : ''}`;
+      b.textContent = p.t;
+      b.addEventListener('click', () => { state.inputStr = String(p.v); renderConverter(); });
+      pr.appendChild(b);
+    });
+  }
+
+  let currentPoints = [];
+  function renderChart() {
+    const latest = series[series.length - 1];
+    const slice = series.slice(series.length - (RANGE_DAYS[state.range] || 90));
+
+    Object.keys(PAIRS).forEach((k) => {
+      $(`val-${k}`).textContent = latest[k].toFixed(PAIRS[k].dec);
+    });
+    document.querySelectorAll('.ptab').forEach((b) => b.classList.toggle('on', b.dataset.pair === state.pair));
+    document.querySelectorAll('.rpill').forEach((b) => b.classList.toggle('on', b.dataset.range === state.range));
+
+    const k = state.pair, cfg = PAIRS[k];
+    const vals = slice.map((r) => r[k]);
+    const min = Math.min(...vals), max = Math.max(...vals);
+    const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const cur = vals[vals.length - 1];
+    const pctChg = ((cur - vals[0]) / vals[0]) * 100;
+    const pctPos = max === min ? 50 : Math.round(((cur - min) / (max - min)) * 100);
+
+    // Safe horizontal padding (10px each side) so endDot is NEVER clipped!
+    const padX = 10, padY = 16, w = 360, h = 190;
+    const span = (max - min) || 0.001;
+    const mapY = (v) => padY + (1 - (v - min) / span) * (h - padY * 2);
+
+    const step = Math.max(1, Math.floor(slice.length / 64));
+    const sampled = [];
+    for (let i = 0; i < slice.length; i += step) sampled.push(slice[i]);
+    if (sampled[sampled.length - 1] !== slice[slice.length - 1]) sampled.push(slice[slice.length - 1]);
+    currentPoints = sampled.map((r, i) => ({
+      x: padX + (i / (sampled.length - 1)) * (w - padX * 2),
+      y: mapY(r[k]),
+      date: r.date,
+      val: r[k],
+    }));
+
+    $('linePath').setAttribute('points', currentPoints.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+    $('areaPath').setAttribute('d', `M${padX},${currentPoints[0].y.toFixed(1)} ${currentPoints.map((p) => `L${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')} L${w - padX},${h - 4} L${padX},${h - 4} Z`);
+    const avgY = mapY(avg);
+    $('avgLine').setAttribute('y1', avgY.toFixed(1));
+    $('avgLine').setAttribute('y2', avgY.toFixed(1));
+
+    const maxPt = currentPoints.reduce((a, b) => (b.val > a.val ? b : a), currentPoints[0]);
+    const minPt = currentPoints.reduce((a, b) => (b.val < a.val ? b : a), currentPoints[0]);
+    const endPt = currentPoints[currentPoints.length - 1];
+    $('maxDot').setAttribute('cx', maxPt.x.toFixed(1)); $('maxDot').setAttribute('cy', maxPt.y.toFixed(1));
+    $('minDot').setAttribute('cx', minPt.x.toFixed(1)); $('minDot').setAttribute('cy', minPt.y.toFixed(1));
+    $('endDot').setAttribute('cx', endPt.x.toFixed(1)); $('endDot').setAttribute('cy', endPt.y.toFixed(1));
+
+    $('heroLabel').textContent = cfg.label;
+    $('heroNum').textContent = cur.toFixed(cfg.dec);
+    $('heroUnit').textContent = cfg.unit;
+    const chgEl = $('heroChg');
+    chgEl.textContent = `${pctChg >= 0 ? '+' : ''}${pctChg.toFixed(1)}%（${RANGE_LABEL[state.range]}）`;
+    chgEl.className = `th-chg mono ${pctChg <= 0 ? 'dn' : 'up'}`;
+    $('heroPos').textContent = k === 'JPY_CNY'
+      ? (pctPos <= 35 ? `${RANGE_LABEL[state.range]}偏低位 · 适合换日元` : `${RANGE_LABEL[state.range]}第 ${pctPos}% 分位`)
+      : `${RANGE_LABEL[state.range]}第 ${pctPos}% 分位`;
+
+    $('axisStart').textContent = slice[0].date;
+    $('axisEnd').textContent = slice[slice.length - 1].date;
+    $('stMax').textContent = max.toFixed(cfg.dec);
+    $('stAvg').textContent = avg.toFixed(cfg.dec);
+    $('stMin').textContent = min.toFixed(cfg.dec);
+    $('pctLabel').textContent = `当前处于${RANGE_LABEL[state.range]}区间的第 ${pctPos}% 分位`;
+    $('pctSpan').textContent = `${min.toFixed(cfg.dec)} — ${max.toFixed(cfg.dec)}`;
+    $('pctFill').style.width = `${Math.max(4, pctPos)}%`;
+    $('pctDot').style.left = `${Math.max(4, Math.min(96, pctPos))}%`;
+  }
+
+  const hit = $('chartHit');
+  function scrubAt(clientX) {
+    if (!currentPoints.length) return;
+    const rect = hit.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const idx = Math.round(frac * (currentPoints.length - 1));
+    const pt = currentPoints[idx];
+    const latestVal = currentPoints[currentPoints.length - 1].val;
+    const diff = ((latestVal - pt.val) / pt.val) * 100;
+    const cfg = PAIRS[state.pair];
+    $('scrubLine').setAttribute('x1', pt.x.toFixed(1));
+    $('scrubLine').setAttribute('x2', pt.x.toFixed(1));
+    $('scrubLine').setAttribute('visibility', 'visible');
+    $('scrubDot').setAttribute('cx', pt.x.toFixed(1));
+    $('scrubDot').setAttribute('cy', pt.y.toFixed(1));
+    $('scrubDot').setAttribute('visibility', 'visible');
+    const tt = $('chartTooltip');
+    tt.hidden = false;
+    $('ttDate').textContent = `${pt.date} (ECB)`;
+    $('ttVal').textContent = `${pt.val.toFixed(cfg.dec)} ${cfg.unit}`;
+    $('ttDiff').textContent = idx === currentPoints.length - 1 ? '当前最新' : `较当日 ${diff >= 0 ? '+' : ''}${diff.toFixed(2)}%`;
+    $('ttDiff').className = `tt-c mono ${diff <= 0 ? 'dn' : 'up'}`;
+    tt.style.left = `${Math.min(rect.width - 124, Math.max(4, frac * rect.width - 58))}px`;
+  }
+  function clearScrub() {
+    $('scrubLine').setAttribute('visibility', 'hidden');
+    $('scrubDot').setAttribute('visibility', 'hidden');
+    $('chartTooltip').hidden = true;
+  }
+  hit.addEventListener('pointermove', (e) => scrubAt(e.clientX));
+  hit.addEventListener('pointerdown', (e) => scrubAt(e.clientX));
+  hit.addEventListener('pointerleave', clearScrub);
+
+  function appendMsg(role, html) {
+    const feed = $('chatFeed');
+    const div = document.createElement('div');
+    div.className = `msg ${role}`;
+    div.innerHTML = html;
+    feed.appendChild(div);
+    feed.scrollTop = feed.scrollHeight;
+  }
+
+  function askAi(question) {
+    const q = question.trim();
+    if (!q) return;
+    appendMsg('user', q.replace(/</g, '&lt;'));
+    const base = rates().jpy100Cny;
+    const numMatch = q.match(/([3-6]\.\d{1,3})/);
+    const quoted = numMatch ? parseFloat(numMatch[1]) : null;
+
+    setTimeout(() => {
+      if (quoted !== null) {
+        const spread = ((quoted - base) / base) * 100;
+        const loss10w = Math.round((quoted - base) * 1000);
+        if (spread > 2.5) {
+          appendMsg('bot', `<div class="lead warn">偏贵（点差 +${spread.toFixed(1)}%），建议仅换少量应急</div><div>当前中间价 <b>100¥ = ${base.toFixed(3)} 元</b>，按 ${quoted.toFixed(2)} 换每 10 万日元多花约 <b>¥${loss10w}</b>。建议只换 1~2 万现金坐车，大额直接刷免货转卡或 7-11 取现。</div>`);
+        } else {
+          appendMsg('bot', `<div class="lead ok">点差合理（+${spread.toFixed(1)}%），可以直接换</div><div>相对当前中间价 ${base.toFixed(3)} 溢价很小，属于不错的现钞牌价。</div>`);
+        }
+      } else if (q.includes('10 万') || q.includes('适合')) {
+        appendMsg('bot', `<div class="lead ok">处于近 1 年第 11% 低位，可分批入手</div><div>10 万日元按当前 ${base.toFixed(3)} 约合 <b>¥${(base * 1000).toFixed(0)}</b>（低于近 1 年均值 4.392）。近期有确定行程可先锁 50%–70%。</div>`);
+      } else {
+        appendMsg('bot', `<div class="lead">日常优先刷卡或支付宝/微信扫码</div><div>当前 100¥ = <b>${base.toFixed(3)} 元</b>。免货转费 Visa/Master 或支付宝扫码通常仅比中间价高 0.3%–0.8%，比街头两替店省 3%–5%。</div>`);
+      }
+    }, 240);
+  }
+
+  $('chatForm').addEventListener('submit', (e) => { e.preventDefault(); askAi($('chatInput').value); $('chatInput').value = ''; });
+  document.querySelectorAll('.qchip').forEach((b) => b.addEventListener('click', () => askAi(b.dataset.q)));
+  $('btnToggleCtx').addEventListener('click', () => { $('ctxDrawer').hidden = !$('ctxDrawer').hidden; });
+
+  document.querySelectorAll('.seg3 button').forEach((b) => b.addEventListener('click', () => { state.tab = b.dataset.tab; renderTabs(); }));
+  $('btnQuickAskAi').addEventListener('click', () => { state.tab = 'ai'; renderTabs(); });
+  document.querySelectorAll('.curr-row').forEach((row) => row.addEventListener('click', () => {
+    const next = row.dataset.curr;
+    if (next !== state.activeCurr) { state.activeCurr = next; state.inputStr = String(PRESETS[next][2].v); renderConverter(); }
+  }));
+  document.querySelectorAll('.ptab').forEach((b) => b.addEventListener('click', () => { state.pair = b.dataset.pair; clearScrub(); renderChart(); }));
+  document.querySelectorAll('.rpill').forEach((b) => b.addEventListener('click', () => { state.range = b.dataset.range; clearScrub(); renderChart(); }));
+
+  document.querySelectorAll('#keypad button').forEach((btn) => btn.addEventListener('click', () => {
+    const k = btn.dataset.k;
+    if (k === 'C') state.inputStr = '0';
+    else if (k === 'DEL') state.inputStr = state.inputStr.slice(0, -1) || '0';
+    else if (k === 'COPY') { showToast(`已复制：${$('ctxCalc').textContent}`); return; }
+    else if (k === '.') { if (!state.inputStr.includes('.')) state.inputStr += '.'; }
+    else { const base = state.inputStr === '0' ? '' : state.inputStr; state.inputStr = (base + k).slice(0, 9) || '0'; }
+    renderConverter();
+  }));
+
+  function doRefresh() {
+    $('refreshIconWrap').classList.add('spin');
+    setTimeout(() => {
+      $('refreshIconWrap').classList.remove('spin');
+      state.syncState = 'live'; renderTop(); renderConverter();
+      showToast('已同步：100¥ = 4.160 元 · USD/JPY 165.40');
+    }, 450);
+  }
+  $('btnRefresh').addEventListener('click', doRefresh);
+  $('bannerAction').addEventListener('click', doRefresh);
+
+  // Unified Model Fetch Picker
+  const mpDlg = $('modelPickerDlg');
+  function renderModelList() {
+    const q = $('modelSearchInput').value.trim().toLowerCase();
+    const prov = PROVIDER_MODELS[state.draftProv];
+    const list = $('modelList');
+    list.innerHTML = '';
+    const filtered = prov.models.filter((m) => !q || m.id.toLowerCase().includes(q) || m.tag.toLowerCase().includes(q));
+    if (!filtered.length) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'font-size:11.5px;color:var(--muted);padding:14px;text-align:center;';
+      empty.textContent = '无匹配项，可点「用输入 ID」直接使用';
+      list.appendChild(empty);
+    } else {
+      filtered.forEach((m) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `mitem${m.id === state.draftModel ? ' on' : ''}`;
+        b.innerHTML = `<span class="mono" style="font-weight:700;">${m.id}</span><span class="mtag">${m.tag}</span>`;
+        b.addEventListener('click', () => { state.draftModel = m.id; renderModelList(); });
+        list.appendChild(b);
+      });
+    }
+    document.querySelectorAll('#provRow button').forEach((b) => b.classList.toggle('on', b.dataset.prov === state.draftProv));
+  }
+  $('btnOpenModelPicker').addEventListener('click', () => {
+    state.draftProv = state.providerKey; state.draftModel = state.modelId;
+    $('modelSearchInput').value = ''; renderModelList(); mpDlg.showModal();
+  });
+  $('btnCloseMp').addEventListener('click', () => mpDlg.close());
+  document.querySelectorAll('#provRow button').forEach((b) => b.addEventListener('click', () => {
+    state.draftProv = b.dataset.prov; state.draftModel = PROVIDER_MODELS[state.draftProv].models[0].id; renderModelList();
+  }));
+  $('modelSearchInput').addEventListener('input', renderModelList);
+  $('btnFetchModels').addEventListener('click', () => {
+    $('fetchSpinWrap').classList.add('spin');
+    setTimeout(() => {
+      $('fetchSpinWrap').classList.remove('spin');
+      $('mpCacheInfo').textContent = '刚刚拉取成功';
+      renderModelList();
+      showToast(`已拉取 ${PROVIDER_MODELS[state.draftProv].models.length} 个模型`);
+    }, 420);
+  });
+  $('btnUseCustomModel').addEventListener('click', () => {
+    const custom = $('modelSearchInput').value.trim();
+    if (!custom) { showToast('请先输入自定义模型 ID'); return; }
+    state.providerKey = state.draftProv; state.modelId = custom;
+    $('activeModelLabel').textContent = `${PROVIDER_MODELS[state.providerKey].name} · ${state.modelId}`;
+    mpDlg.close(); showToast(`已切换：${custom}`);
+  });
+  $('btnApplyModel').addEventListener('click', () => {
+    state.providerKey = state.draftProv; state.modelId = state.draftModel;
+    $('activeModelLabel').textContent = `${PROVIDER_MODELS[state.providerKey].name} · ${state.modelId}`;
+    mpDlg.close(); showToast(`已切换：${state.modelId}`);
+  });
+
+  // Source Dialog
+  const srcDlg = $('sourceDlg');
+  function openSrc() { $('manualRateInput').value = state.manualJpy100Cny.toFixed(3); srcDlg.showModal(); }
+  $('btnOpenSourceDlg').addEventListener('click', openSrc);
+  $('btnHeaderSource').addEventListener('click', openSrc);
+  $('btnSideSource').addEventListener('click', openSrc);
+  $('btnCloseSrc').addEventListener('click', () => srcDlg.close());
+  $('btnDoneSrc').addEventListener('click', () => srcDlg.close());
+  $('btnLockRate').addEventListener('click', () => {
+    const v = parseFloat($('manualRateInput').value);
+    if (!Number.isFinite(v) || v < 2 || v > 10) { showToast('请输入 2.00 ~ 10.00'); return; }
+    state.manualJpy100Cny = v; state.syncState = 'manual'; renderTop(); renderConverter(); srcDlg.close();
+  });
+  $('btnUnlockRate').addEventListener('click', () => {
+    state.syncState = 'live'; renderTop(); renderConverter(); srcDlg.close();
+  });
+
+  document.querySelectorAll('[data-toast]').forEach((el) => el.addEventListener('click', () => showToast(el.dataset.toast)));
+
+  function applyTweaks(tweaks) {
+    if (!tweaks) return;
+    if (tweaks.syncState) state.syncState = tweaks.syncState;
+    if (tweaks.initialTab) state.tab = tweaks.initialTab;
+    renderTop(); renderConverter(); renderTabs();
+  }
+  document.addEventListener('anjian-tweaks', (e) => applyTweaks(e.detail));
+  applyTweaks(window.anjianTweaks || { syncState: 'live', initialTab: 'calc' });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>手机 / 外屏单栏版（极简三币种直算 · 零黑洞零嵌套）</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 390px; height: 844px; overflow: hidden;
+    background: #141210; color: #F4EFE6;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", "Noto Sans CJK SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .shell { height: 100%; display: flex; flex-direction: column; }
+
+  .sysbar {
+    height: 36px; padding: 6px 20px 0;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; font-weight: 600; color: #9C9387;
+  }
+  .topbar {
+    height: 50px; padding: 0 14px;
+    border-bottom: 1px solid rgba(244,239,230,0.08);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .tb-l { display: flex; align-items: center; gap: 10px; }
+  .back {
+    width: 30px; height: 30px; border-radius: 9px;
+    background: #1C1916; border: 1px solid rgba(244,239,230,0.08);
+    display: flex; align-items: center; justify-content: center; color: #EFE9DE;
+  }
+  .tb-title { font-size: 15px; font-weight: 700; }
+  .tb-sync { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: #9C9387; margin-top: 1px; }
+  .dot-ok { width: 6px; height: 6px; border-radius: 999px; background: #88B397; }
+  .circle-btn {
+    width: 32px; height: 32px; border-radius: 999px;
+    background: #1C1916; border: 1px solid rgba(244,239,230,0.08);
+    display: flex; align-items: center; justify-content: center; color: #9C9387;
+  }
+
+  .body {
+    flex: 1; padding: 14px 16px 12px;
+    display: flex; flex-direction: column; gap: 14px; min-height: 0;
+  }
+
+  .seg3 {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px;
+    background: #12100E; border: 1px solid rgba(244,239,230,0.08);
+    padding: 3px; border-radius: 11px; flex-shrink: 0;
+  }
+  .seg3 span {
+    height: 32px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12.5px; font-weight: 600; color: #9C9387;
+  }
+  .seg3 span.on { background: #EFE9DE; color: #161412; font-weight: 700; }
+
+  /* Single Clean Hairline 3-Currency Sheet */
+  .conv-sheet {
+    background: #1C1916; border: 1px solid rgba(244,239,230,0.08);
+    border-radius: 16px; overflow: hidden; flex-shrink: 0;
+  }
+  .crow {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 18px 16px; position: relative;
+    border-top: 1px solid rgba(244,239,230,0.05);
+  }
+  .crow:first-child { border-top: none; }
+  .crow.on { background: rgba(217,167,115,0.09); }
+  .crow.on::before {
+    content: ""; position: absolute; left: 0; top: 14px; bottom: 14px;
+    width: 3px; border-radius: 0 3px 3px 0; background: #D9A773;
+  }
+  .cl { display: flex; flex-direction: column; gap: 3px; }
+  .ctop { display: flex; align-items: baseline; gap: 6px; }
+  .ccode { font-size: 14.5px; font-weight: 700; }
+  .cname { font-size: 11.5px; color: #9C9387; }
+  .crate { font-size: 10.5px; color: #70685E; }
+  .cval { font-size: 29px; font-weight: 700; letter-spacing: -0.025em; }
+  .crow.on .cval { color: #E2B47E; }
+
+  .presets { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; flex-shrink: 0; }
+  .chip {
+    height: 34px; border-radius: 9px;
+    background: #1C1916; border: 1px solid rgba(244,239,230,0.08);
+    font-size: 11px; font-weight: 600; color: #9C9387;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .chip.on { background: rgba(217,167,115,0.09); border-color: rgba(217,167,115,0.34); color: #E2B47E; }
+
+  /* Precision Proportional Keypad */
+  .keypad {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+  }
+  .key {
+    height: 62px; border-radius: 13px;
+    background: #1C1916; border: 1px solid rgba(244,239,230,0.08);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 19px; font-weight: 600; color: #F4EFE6;
+  }
+  .key.op { background: #12100E; color: #E2B47E; font-size: 14.5px; font-weight: 700; }
+  .key.del-k { font-family: -apple-system, sans-serif; font-size: 18px; }
+  .key.primary-k { background: #EFE9DE; color: #161412; border-color: transparent; font-size: 14px; font-weight: 700; }
+  .calc-foot {
+    margin-top: auto; padding-top: 8px; border-top: 1px solid rgba(244,239,230,0.05);
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 11px; color: #70685E;
+  }
+  .calc-foot b { color: #E2B47E; font-weight: 600; }
+
+  .homebar { height: 22px; display: flex; align-items: center; justify-content: center; }
+  .homebar span { width: 120px; height: 4px; border-radius: 999px; background: rgba(244,239,230,0.22); }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="sysbar"><span>15:25</span><span>5G · 46%</span></div>
+  <header class="topbar">
+    <div class="tb-l">
+      <div class="back"><anjian-icon name="chevron-left" size="16"></anjian-icon></div>
+      <div>
+        <div class="tb-title">汇率 & 走势</div>
+        <div class="tb-sync"><span class="dot-ok"></span><span>2 分钟前自动同步 · ECB / 盘中</span></div>
+      </div>
+    </div>
+    <div class="circle-btn"><anjian-icon name="refresh-cw" size="14"></anjian-icon></div>
+  </header>
+
+  <main class="body">
+    <div class="seg3">
+      <span class="on">速算</span>
+      <span>走势</span>
+      <span>AI 顾问</span>
+    </div>
+
+    <div class="conv-sheet">
+      <div class="crow on">
+        <div class="cl">
+          <div class="ctop"><span class="ccode mono">JPY</span><span class="cname">日元</span></div>
+          <div class="crate mono">100 JPY = 4.160 CNY</div>
+        </div>
+        <div class="cval mono">5,800</div>
+      </div>
+      <div class="crow">
+        <div class="cl">
+          <div class="ctop"><span class="ccode mono">CNY</span><span class="cname">人民币</span></div>
+          <div class="crate mono">1 CNY = 24.04 JPY</div>
+        </div>
+        <div class="cval mono">241.3</div>
+      </div>
+      <div class="crow">
+        <div class="cl">
+          <div class="ctop"><span class="ccode mono">USD</span><span class="cname">美元</span></div>
+          <div class="crate mono">1 USD = 165.40 JPY</div>
+        </div>
+        <div class="cval mono">35.07</div>
+      </div>
+    </div>
+
+    <div class="presets mono">
+      <span class="chip">1千</span>
+      <span class="chip">3千</span>
+      <span class="chip on">5.8千</span>
+      <span class="chip">1万</span>
+      <span class="chip">5万</span>
+    </div>
+
+    <div class="keypad mono">
+      <div class="key">7</div><div class="key">8</div><div class="key">9</div><div class="key op">C</div>
+      <div class="key">4</div><div class="key">5</div><div class="key">6</div><div class="key op">00</div>
+      <div class="key">1</div><div class="key">2</div><div class="key">3</div><div class="key op del-k">⌫</div>
+      <div class="key">0</div><div class="key">.</div><div class="key op">000</div><div class="key primary-k">复制</div>
+    </div>
+
+    <div class="calc-foot">
+      <span>点任意货币行切换输入</span>
+      <b>问 AI：换日元 OK 吗 →</b>
+    </div>
+  </main>
+
+  <div class="homebar"><span></span></div>
+</div>
+</body>
+</html>

@@ -59,6 +59,20 @@ class PocketToolConfigStore(private val context: Context) {
         it.copy(jpyToCnyRate = rate.coerceIn(0.005, 1.0))
     }
 
+    suspend fun setFxManualLock(enabled: Boolean, jpyToCnyRate: Double? = null) = update { cfg ->
+        cfg.copy(
+            fxManualLockEnabled = enabled,
+            fxManualJpyToCnyRate = jpyToCnyRate?.coerceIn(0.005, 1.0) ?: cfg.fxManualJpyToCnyRate,
+        )
+    }
+
+    suspend fun setFxAiModelConfig(providerId: String, modelOverride: String) = update { cfg ->
+        cfg.copy(
+            fxAiProviderId = providerId.trim(),
+            fxAiModelOverride = modelOverride.trim(),
+        )
+    }
+
     suspend fun setSavedBirthYear(year: Int) = update {
         it.copy(savedBirthYear = year.coerceIn(1920, 2026))
     }
@@ -264,10 +278,10 @@ object PocketToolRegistry {
         ),
         PocketToolDescriptor(
             id = PocketToolIds.TAX_FX,
-            title = "税率 & 汇率速算",
-            shortTitle = "税率汇率",
-            subtitle = "8% 外带 / 10% 堂食 / Tax-Free 免税与人民币秒算",
-            badge = "离线秒开",
+            title = "汇率 & 走势",
+            shortTitle = "汇率走势",
+            subtitle = "日元/人民币/美元三币种直算 · 1M–1Y 权威曲线 · AI 顾问",
+            badge = "自动同步 · AI",
             iconKey = "calculator",
             group = BuiltinToolGroup.OFFLINE_NATIVE,
         ),

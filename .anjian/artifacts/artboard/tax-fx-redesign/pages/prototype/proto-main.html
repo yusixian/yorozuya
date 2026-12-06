@@ -1,0 +1,1332 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="anjian-icons" content="1" />
+<title>可交互原型 · 税率速算 × 三币种 1M–1Y 汇率走势观测台</title>
+<script type="application/json" data-anjian-tweaks>
+{
+  "version": 1,
+  "controls": {
+    "theme": {
+      "type": "enum",
+      "label": "界面主题",
+      "default": "dark",
+      "options": [
+        { "value": "dark", "label": "深夜咖啡馆（深色）" },
+        { "value": "light", "label": "生成色和纸（浅色）" }
+      ],
+      "section": "外观"
+    },
+    "syncState": {
+      "type": "enum",
+      "label": "同步与缓存状态",
+      "default": "live",
+      "options": [
+        { "value": "live", "label": "自动已同步（在线）" },
+        { "value": "cached", "label": "离线缓存（3 小时前）" },
+        { "value": "manual", "label": "手动锁定记账汇率" }
+      ],
+      "section": "运行状态"
+    },
+    "viewMode": {
+      "type": "enum",
+      "label": "默认工作视图",
+      "default": "combined",
+      "options": [
+        { "value": "combined", "label": "一体化观测 + 速算" },
+        { "value": "detail", "label": "展开走势详图" }
+      ],
+      "section": "运行状态"
+    }
+  }
+}
+</script>
+<style>
+  :root {
+    --canvas: #141210;
+    --detail: #161411;
+    --surface: #1D1A17;
+    --elevated: #28241F;
+    --recessed: #13110F;
+    --text: #F4EFE6;
+    --muted: #9C9387;
+    --dim: #746C62;
+    --hairline: rgba(244, 239, 230, 0.08);
+    --brand: #D9A773;
+    --brand-text: #E2B47E;
+    --brand-soft: rgba(217, 167, 115, 0.11);
+    --brand-border: rgba(217, 167, 115, 0.36);
+    --primary-bg: #EFE9DE;
+    --primary-fg: #161412;
+    --success: #88B397;
+    --success-soft: rgba(136, 179, 151, 0.12);
+    --warning: #E6C25A;
+    --warning-soft: rgba(230, 194, 90, 0.12);
+    --warning-border: rgba(230, 194, 90, 0.34);
+    --danger: #E07A5F;
+  }
+
+  html[data-tweak-theme="light"] {
+    --canvas: #F6F2EA;
+    --detail: #FAF7F2;
+    --surface: #FFFFFF;
+    --elevated: #FFF6EB;
+    --recessed: #F4EFE6;
+    --text: #1F1C19;
+    --muted: #6B6257;
+    --dim: #8A7F72;
+    --hairline: #EAE2D5;
+    --brand: #B87A4B;
+    --brand-text: #9C5E30;
+    --brand-soft: #FFF6EB;
+    --brand-border: rgba(184, 122, 75, 0.42);
+    --primary-bg: #1F1C19;
+    --primary-fg: #FAF7F2;
+    --success: #4A7D5E;
+    --success-soft: rgba(74, 125, 94, 0.12);
+    --warning: #B88A1E;
+    --warning-soft: rgba(184, 138, 30, 0.11);
+    --warning-border: rgba(184, 138, 30, 0.36);
+    --danger: #C93B4E;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: var(--canvas); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", "Noto Sans CJK SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button {
+    font-family: inherit; color: inherit; cursor: pointer;
+    border: none; background: transparent; padding: 0;
+  }
+  button:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+  .mono { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .shell { height: 100%; display: flex; flex-direction: column; position: relative; }
+
+  .sysbar {
+    height: 32px; padding: 0 18px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 600; color: var(--muted);
+  }
+  .sys-dots { letter-spacing: 3px; opacity: 0.7; }
+  .main { flex: 1; display: flex; min-height: 0; border-top: 1px solid var(--hairline); }
+
+  /* Left Sidebar */
+  .sidebar {
+    width: 244px; background: var(--canvas);
+    border-right: 1px solid var(--hairline);
+    padding: 14px 12px 10px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .sb-head { display: flex; align-items: center; justify-content: space-between; padding: 0 2px; }
+  .sb-title { font-size: 17px; font-weight: 700; }
+  .sb-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .icon-btn {
+    width: 30px; height: 30px; border-radius: 9px;
+    background: var(--surface); border: 1px solid var(--hairline);
+    display: flex; align-items: center; justify-content: center; color: var(--muted);
+  }
+  .icon-btn:hover { border-color: var(--brand-border); color: var(--brand); }
+  .lens-card {
+    display: flex; align-items: center; gap: 10px; text-align: left;
+    padding: 10px 11px; border-radius: 14px;
+    background: var(--success-soft); border: 1px solid rgba(136,179,151,0.3);
+  }
+  .lens-ico {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: var(--success-soft); color: var(--success);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .lens-t { font-size: 13px; font-weight: 700; color: var(--text); }
+  .lens-s { font-size: 10.5px; color: var(--success); margin-top: 1px; }
+  .ai-cta {
+    height: 38px; border-radius: 999px;
+    background: var(--primary-bg); color: var(--primary-fg);
+    font-size: 12.5px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; gap: 5px;
+  }
+  .sb-sec { font-size: 10.5px; font-weight: 600; color: var(--dim); padding: 4px 4px 0; }
+  .tool-list { display: flex; flex-direction: column; gap: 4px; flex: 1; overflow: hidden; }
+  .titem {
+    display: flex; align-items: center; gap: 10px; text-align: left;
+    padding: 8px 10px; border-radius: 12px; border: 1px solid transparent;
+    transition: background 0.14s ease, border-color 0.14s ease;
+  }
+  .titem:hover { background: var(--surface); }
+  .titem.on { background: var(--brand-soft); border-color: var(--brand-border); }
+  .tico {
+    width: 30px; height: 30px; border-radius: 9px;
+    background: var(--recessed); color: var(--muted);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .titem.on .tico { background: var(--brand-soft); color: var(--brand); }
+  .tname { font-size: 12.5px; font-weight: 600; color: var(--text); }
+  .titem.on .tname { font-weight: 700; }
+  .tbadge { font-size: 10px; color: var(--dim); margin-top: 1px; }
+
+  /* Right Workspace */
+  .work { flex: 1; background: var(--detail); display: flex; flex-direction: column; min-width: 0; }
+  .w-topbar {
+    height: 50px; padding: 0 15px;
+    border-bottom: 1px solid var(--hairline);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .w-title-wrap { display: flex; align-items: center; gap: 9px; min-width: 0; text-align: left; }
+  .w-ico {
+    width: 28px; height: 28px; border-radius: 8px;
+    background: var(--brand-soft); color: var(--brand);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .w-title { font-size: 14px; font-weight: 700; color: var(--text); }
+  .w-sync {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 10.5px; color: var(--muted); margin-top: 1px;
+  }
+  .w-sync.warn { color: var(--warning); font-weight: 600; }
+  .status-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--success); flex-shrink: 0; }
+  .status-dot.warn { background: var(--warning); }
+  .top-actions { display: flex; align-items: center; gap: 6px; }
+  .ghost-pill {
+    height: 28px; padding: 0 9px; border-radius: 999px;
+    background: var(--surface); border: 1px solid var(--hairline);
+    color: var(--muted); font-size: 10.5px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 4px;
+    transition: transform 0.12s ease, border-color 0.12s ease;
+  }
+  .ghost-pill:hover { border-color: var(--brand-border); color: var(--brand-text); }
+  .ghost-pill:active { transform: scale(0.95); }
+  .ghost-pill.warm { border-color: var(--brand-border); color: var(--brand-text); background: var(--brand-soft); }
+  .spin { animation: spin 0.65s linear infinite; }
+  @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+  .w-body {
+    flex: 1; padding: 10px 15px 12px;
+    display: flex; flex-direction: column; gap: 9px; overflow: hidden;
+  }
+
+  /* Notice Banner (offline or manual lock) */
+  .state-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 7px 10px; border-radius: 11px;
+    background: var(--warning-soft); border: 1px solid var(--warning-border);
+    font-size: 10.5px; color: var(--text);
+  }
+  .state-banner[hidden] { display: none; }
+  .sb-left { display: flex; align-items: center; gap: 6px; }
+  .sb-btn {
+    padding: 3px 8px; border-radius: 999px;
+    background: var(--surface); border: 1px solid var(--warning-border);
+    font-size: 10px; font-weight: 700; color: var(--brand-text); flex-shrink: 0;
+  }
+
+  /* FX Observatory Card */
+  .fx-card {
+    background: var(--surface); border: 1px solid var(--hairline);
+    border-radius: 16px; padding: 11px 12px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .pair-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .ptab {
+    background: var(--recessed); border: 1px solid var(--hairline);
+    border-radius: 10px; padding: 6px 8px; text-align: left;
+    transition: border-color 0.14s ease, background 0.14s ease;
+  }
+  .ptab:hover { border-color: var(--brand-border); }
+  .ptab.on { background: var(--brand-soft); border-color: var(--brand-border); }
+  .pt-top { display: flex; justify-content: space-between; align-items: center; font-size: 9.5px; color: var(--muted); }
+  .pt-val { font-size: 13.5px; font-weight: 700; color: var(--text); margin-top: 2px; }
+  .ptab.on .pt-val { color: var(--brand-text); }
+  .dn { color: var(--success); font-weight: 600; }
+  .up { color: var(--danger); font-weight: 600; }
+
+  .chart-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .range-pills {
+    display: flex; gap: 3px; background: var(--recessed);
+    padding: 2px; border-radius: 8px; border: 1px solid var(--hairline);
+  }
+  .rpill {
+    font-size: 10px; font-weight: 600; color: var(--muted);
+    padding: 3px 8px; border-radius: 6px;
+  }
+  .rpill.on { background: var(--primary-bg); color: var(--primary-fg); font-weight: 700; }
+  .expand-btn {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 10.5px; font-weight: 600; color: var(--brand-text);
+    background: var(--brand-soft); border: 1px solid var(--brand-border);
+    padding: 3px 9px; border-radius: 8px;
+  }
+
+  /* Interactive Chart Surface */
+  .chart-wrap {
+    position: relative; background: var(--recessed);
+    border: 1px solid var(--hairline);
+    border-radius: 12px; padding: 8px 10px 6px;
+    user-select: none;
+  }
+  .chart-meta {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 4px; font-size: 10px; color: var(--muted); min-height: 16px;
+  }
+  .chart-pos {
+    color: var(--success); background: var(--success-soft);
+    padding: 1px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 600;
+  }
+  .chart-pos.high { color: var(--danger); background: rgba(224,122,95,0.14); }
+  .chart-svg-hit { position: relative; cursor: crosshair; touch-action: none; }
+  .chart-tooltip {
+    position: absolute; top: 4px; pointer-events: none;
+    background: var(--elevated); border: 1px solid var(--brand-border);
+    border-radius: 9px; padding: 5px 8px;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.35);
+    z-index: 4; min-width: 112px;
+  }
+  .chart-tooltip[hidden] { display: none; }
+  .tt-d { font-size: 9.5px; color: var(--muted); }
+  .tt-v { font-size: 12.5px; font-weight: 700; color: var(--text); margin-top: 1px; }
+  .tt-c { font-size: 9.5px; margin-top: 1px; }
+  .chart-foot {
+    display: flex; justify-content: space-between; font-size: 9.5px; color: var(--dim); margin-top: 3px;
+  }
+
+  /* Detail-only sections */
+  .detail-only[hidden], .combined-only[hidden] { display: none; }
+  .stats4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .st { background: var(--recessed); border: 1px solid var(--hairline); border-radius: 10px; padding: 7px 8px; }
+  .st-k { font-size: 9.5px; color: var(--muted); }
+  .st-v { font-size: 12.5px; font-weight: 700; margin-top: 2px; color: var(--text); }
+
+  .pct-wrap { display: flex; flex-direction: column; gap: 5px; }
+  .pct-head { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--muted); }
+  .pct-track { height: 6px; border-radius: 999px; background: var(--recessed); position: relative; border: 1px solid var(--hairline); }
+  .pct-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: linear-gradient(90deg, var(--success), var(--brand) 55%, var(--danger)); }
+  .pct-dot { position: absolute; top: 50%; transform: translate(-50%,-50%); width: 11px; height: 11px; border-radius: 999px; background: var(--primary-bg); border: 2px solid var(--brand); }
+
+  .sec-lbl { font-size: 10.5px; font-weight: 700; color: var(--muted); letter-spacing: 0.03em; }
+  .matrix {
+    background: var(--surface); border: 1px solid var(--hairline);
+    border-radius: 14px; overflow: hidden;
+  }
+  .mrow {
+    display: grid; grid-template-columns: 1.25fr 0.75fr 0.8fr 0.8fr;
+    align-items: center; padding: 9px 12px; width: 100%; text-align: left;
+    border-top: 1px solid var(--hairline); font-size: 11.5px;
+  }
+  .mrow.head { background: var(--recessed); font-size: 10px; color: var(--muted); padding: 7px 12px; border-top: none; }
+  .mrow.on { background: var(--brand-soft); }
+  .mpair { font-weight: 700; color: var(--text); }
+  .msub { font-size: 9.5px; color: var(--muted); margin-top: 1px; }
+  .ra { text-align: right; }
+
+  .src-card {
+    margin-top: auto;
+    background: var(--surface); border: 1px solid var(--hairline);
+    border-radius: 14px; padding: 10px 12px;
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  .src-head { display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 700; }
+  .src-line { font-size: 10.5px; color: var(--muted); line-height: 1.45; }
+  .src-line b { color: var(--brand-text); }
+
+  /* Calculator Card */
+  .calc-card {
+    background: var(--surface); border: 1px solid var(--hairline);
+    border-radius: 16px; padding: 10px 12px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .calc-head { display: flex; align-items: center; justify-content: space-between; }
+  .dir-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 4px 10px; border-radius: 999px;
+    background: var(--recessed); border: 1px solid var(--hairline);
+    font-size: 11px; font-weight: 600; color: var(--text);
+  }
+  .dir-pill:hover { border-color: var(--brand-border); }
+  .amt-inline { font-size: 25px; font-weight: 700; letter-spacing: -0.02em; color: var(--text); }
+  .seg4 {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+    background: var(--recessed); border: 1px solid var(--hairline);
+    padding: 3px; border-radius: 10px;
+  }
+  .seg4 button {
+    text-align: center; font-size: 11px; padding: 5px 2px; border-radius: 7px; color: var(--muted); font-weight: 500;
+  }
+  .seg4 button.on { background: var(--primary-bg); color: var(--primary-fg); font-weight: 700; }
+
+  .res-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .res-box {
+    background: var(--recessed); border: 1px solid var(--hairline);
+    border-radius: 11px; padding: 8px 10px;
+  }
+  .res-box.warm { background: var(--brand-soft); border-color: var(--brand-border); }
+  .res-k { font-size: 10px; color: var(--muted); }
+  .res-v { font-size: 17.5px; font-weight: 700; margin-top: 2px; color: var(--text); }
+  .res-box.warm .res-v { color: var(--brand-text); }
+  .res-s { font-size: 10px; color: var(--muted); margin-top: 1px; }
+
+  .preset-row { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; }
+  .preset-row::-webkit-scrollbar { display: none; }
+  .chip {
+    padding: 4px 9px; border-radius: 999px; flex-shrink: 0;
+    background: var(--surface); border: 1px solid var(--hairline);
+    font-size: 10.5px; color: var(--muted);
+  }
+  .chip.on { border-color: var(--brand-border); color: var(--brand-text); background: var(--brand-soft); font-weight: 600; }
+
+  .keypad-card {
+    margin-top: auto;
+    background: var(--surface); border: 1px solid var(--hairline);
+    border-radius: 15px; padding: 7px;
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px;
+  }
+  .key {
+    height: 37px; border-radius: 9px;
+    background: var(--recessed); border: 1px solid var(--hairline);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px; font-weight: 600; color: var(--text);
+    transition: transform 0.08s ease;
+  }
+  .key:active { transform: scale(0.94); }
+  .key.op { background: var(--brand-soft); border-color: var(--brand-border); color: var(--brand-text); font-size: 11.5px; }
+
+  /* Bottom 5-tab Nav */
+  .bnav {
+    height: 58px; padding: 4px 20px 8px;
+    border-top: 1px solid var(--hairline); background: var(--canvas);
+    display: grid; grid-template-columns: repeat(5, 1fr); align-items: center;
+  }
+  .bn { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; color: var(--dim); }
+  .bn.on { color: var(--brand-text); font-weight: 600; }
+  .bn.on .bn-pill { background: var(--brand-soft); padding: 3px 14px; border-radius: 999px; }
+
+  /* Native Settings Dialog */
+  dialog {
+    width: 368px; max-width: 92%;
+    background: var(--surface); color: var(--text);
+    border: 1px solid var(--brand-border); border-radius: 18px;
+    padding: 16px; box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+  }
+  dialog::backdrop { background: rgba(0, 0, 0, 0.56); backdrop-filter: blur(2px); }
+  .dlg-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .dlg-title { font-size: 15px; font-weight: 700; }
+  .dlg-sec { font-size: 11px; font-weight: 700; color: var(--muted); margin: 10px 0 6px; }
+  .opt-row {
+    display: flex; align-items: center; justify-content: space-between; width: 100%;
+    padding: 9px 10px; border-radius: 11px; text-align: left;
+    background: var(--recessed); border: 1px solid var(--hairline);
+    margin-bottom: 6px; font-size: 12px;
+  }
+  .opt-row.on { border-color: var(--brand-border); background: var(--brand-soft); }
+  .opt-sub { font-size: 10px; color: var(--muted); margin-top: 2px; }
+  .input-row { display: flex; gap: 8px; align-items: center; }
+  .rate-input {
+    flex: 1; height: 36px; border-radius: 10px; padding: 0 10px;
+    background: var(--recessed); color: var(--text);
+    border: 1px solid var(--hairline); font-size: 13px; outline: none;
+  }
+  .rate-input:focus { border-color: var(--brand); }
+  .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  .btn-primary {
+    height: 34px; padding: 0 14px; border-radius: 999px;
+    background: var(--primary-bg); color: var(--primary-fg); font-size: 12px; font-weight: 700;
+  }
+  .btn-ghost {
+    height: 34px; padding: 0 12px; border-radius: 999px;
+    background: var(--recessed); border: 1px solid var(--hairline);
+    color: var(--muted); font-size: 12px; font-weight: 600;
+  }
+
+  /* Toast */
+  .toast {
+    position: absolute; bottom: 72px; left: 50%; transform: translateX(-50%);
+    background: var(--primary-bg); color: var(--primary-fg);
+    padding: 7px 14px; border-radius: 999px;
+    font-size: 11.5px; font-weight: 700;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    pointer-events: none; opacity: 0; transition: opacity 0.18s ease;
+    z-index: 20; white-space: nowrap;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="sysbar">
+    <span>15:25</span>
+    <span class="sys-dots">•••</span>
+    <span id="sysNet">5G · 46%</span>
+  </div>
+
+  <div class="main">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="sb-head">
+        <div>
+          <div class="sb-title">工具箱</div>
+          <div class="sb-sub">离线工具 · AI 自制</div>
+        </div>
+        <button type="button" class="icon-btn" id="btnOpenSettingsSide" aria-label="数据源与刷新设置">
+          <anjian-icon name="sliders-horizontal" size="15"></anjian-icon>
+        </button>
+      </div>
+
+      <button type="button" class="lens-card" data-toast="屏幕翻译已处于开启状态">
+        <div class="lens-ico"><anjian-icon name="scan-text" size="17"></anjian-icon></div>
+        <div>
+          <div class="lens-t">屏幕翻译</div>
+          <div class="lens-s">已开启 · 点此设置</div>
+        </div>
+      </button>
+
+      <button type="button" class="ai-cta" data-toast="原型聚焦「税率 & 汇率观测」工具">
+        <anjian-icon name="sparkles" size="14"></anjian-icon>
+        <span>+ AI 自制小工具</span>
+      </button>
+
+      <div class="sb-sec">外出离线工具 (7)</div>
+      <div class="tool-list">
+        <button type="button" class="titem" data-toast="原型聚焦「税率 & 汇率观测」工具">
+          <div class="tico"><anjian-icon name="languages" size="15"></anjian-icon></div>
+          <div><div class="tname">五十音速查</div><div class="tbadge">离线秒开</div></div>
+        </button>
+        <button type="button" class="titem" data-toast="原型聚焦「税率 & 汇率观测」工具">
+          <div class="tico"><anjian-icon name="book-open" size="15"></anjian-icon></div>
+          <div><div class="tname">日文出示卡片</div><div class="tbadge">离线 + AI</div></div>
+        </button>
+        <button type="button" class="titem on" aria-current="page">
+          <div class="tico"><anjian-icon name="calculator" size="15"></anjian-icon></div>
+          <div><div class="tname">税率 & 汇率观测</div><div class="tbadge">自动同步 · 走势</div></div>
+        </button>
+        <button type="button" class="titem" data-toast="原型聚焦「税率 & 汇率观测」工具">
+          <div class="tico"><anjian-icon name="credit-card" size="15"></anjian-icon></div>
+          <div><div class="tname">地址 & 片假名卡</div><div class="tbadge">仅存本地</div></div>
+        </button>
+        <button type="button" class="titem" data-toast="原型聚焦「税率 & 汇率观测」工具">
+          <div class="tico"><anjian-icon name="calendar" size="15"></anjian-icon></div>
+          <div><div class="tname">和历 · 西历换算</div><div class="tbadge">离线秒开</div></div>
+        </button>
+        <button type="button" class="titem" data-toast="原型聚焦「税率 & 汇率观测」工具">
+          <div class="tico"><anjian-icon name="ruler" size="15"></anjian-icon></div>
+          <div><div class="tname">坪畳与尺码换算</div><div class="tbadge">离线秒开</div></div>
+        </button>
+        <button type="button" class="titem" data-toast="原型聚焦「税率 & 汇率观测」工具">
+          <div class="tico"><anjian-icon name="shield-alert" size="15"></anjian-icon></div>
+          <div><div class="tname">应急求助卡</div><div class="tbadge">断网救命</div></div>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Right Interactive Workspace -->
+    <section class="work">
+      <header class="w-topbar">
+        <button type="button" class="w-title-wrap" id="btnHeaderSync" aria-label="查看或设置汇率数据源">
+          <div class="w-ico"><anjian-icon name="calculator" size="15"></anjian-icon></div>
+          <div>
+            <div class="w-title" id="headerTitle">税率 & 汇率观测</div>
+            <div class="w-sync" id="syncStatusRow">
+              <span class="status-dot" id="syncDot"></span>
+              <span id="syncText">自动同步 · 刚刚 · 盘中即期 + ECB</span>
+            </div>
+          </div>
+        </button>
+        <div class="top-actions">
+          <button type="button" class="ghost-pill" id="btnRefresh" aria-label="立即刷新汇率">
+            <span id="refreshIconWrap" style="display:inline-flex;"><anjian-icon name="refresh-cw" size="11"></anjian-icon></span>
+            <span>刷新</span>
+          </button>
+          <button type="button" class="ghost-pill warm" id="btnSourceDlg">
+            <anjian-icon name="database" size="11"></anjian-icon>
+            <span>数据源</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="w-body">
+        <!-- Offline / Manual Lock Honest Notice -->
+        <div class="state-banner" id="stateBanner" hidden>
+          <div class="sb-left">
+            <anjian-icon name="info" size="13"></anjian-icon>
+            <span id="bannerText">离线缓存中</span>
+          </div>
+          <button type="button" class="sb-btn" id="bannerAction">重新同步</button>
+        </div>
+
+        <!-- FX Observatory Card -->
+        <div class="fx-card">
+          <div class="pair-tabs" role="tablist" aria-label="选择观测币对">
+            <button type="button" class="ptab on" data-pair="JPY_CNY" role="tab" aria-selected="true">
+              <div class="pt-top"><span>100 JPY→CNY</span><span class="mono dn" id="chg-JPY_CNY">-3.4%</span></div>
+              <div class="pt-val mono" id="val-JPY_CNY">4.160</div>
+            </button>
+            <button type="button" class="ptab" data-pair="USD_JPY" role="tab" aria-selected="false">
+              <div class="pt-top"><span>USD→JPY</span><span class="mono up" id="chg-USD_JPY">+4.2%</span></div>
+              <div class="pt-val mono" id="val-USD_JPY">165.40</div>
+            </button>
+            <button type="button" class="ptab" data-pair="USD_CNY" role="tab" aria-selected="false">
+              <div class="pt-top"><span>USD→CNY</span><span class="mono up" id="chg-USD_CNY">+0.6%</span></div>
+              <div class="pt-val mono" id="val-USD_CNY">6.881</div>
+            </button>
+          </div>
+
+          <div class="chart-bar">
+            <div class="range-pills" role="group" aria-label="选择时间区间">
+              <button type="button" class="rpill" data-range="1M">1月</button>
+              <button type="button" class="rpill on" data-range="3M">3月</button>
+              <button type="button" class="rpill" data-range="6M">6月</button>
+              <button type="button" class="rpill" data-range="1Y">1年</button>
+            </div>
+            <button type="button" class="expand-btn" id="btnToggleDetail">
+              <anjian-icon name="maximize-2" size="10"></anjian-icon>
+              <span id="toggleDetailLabel">展开详图</span>
+            </button>
+          </div>
+
+          <div class="chart-wrap">
+            <div class="chart-meta">
+              <span class="mono" id="chartStatsLine">高 4.412 · 均 4.274 · 低 4.118</span>
+              <span class="chart-pos" id="chartPositionBadge">偏低位 · 适合换日元</span>
+            </div>
+            <div class="chart-svg-hit" id="chartHit">
+              <div class="chart-tooltip" id="chartTooltip" hidden>
+                <div class="tt-d mono" id="ttDate">2026-10-12</div>
+                <div class="tt-v mono" id="ttVal">4.218</div>
+                <div class="tt-c mono" id="ttDiff">距今 -1.38%</div>
+              </div>
+              <svg id="fxSvg" viewBox="0 0 360 72" width="100%" height="72" style="display:block;">
+                <defs>
+                  <linearGradient id="fxAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#D9A773" stop-opacity="0.28"/>
+                    <stop offset="100%" stop-color="#D9A773" stop-opacity="0.0"/>
+                  </linearGradient>
+                </defs>
+                <line id="avgLine" x1="0" y1="36" x2="360" y2="36" stroke="rgba(160,150,136,0.28)" stroke-dasharray="3 3" stroke-width="1"/>
+                <path id="areaPath" d="" fill="url(#fxAreaGrad)"/>
+                <polyline id="linePath" points="" fill="none" stroke="#D9A773" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"/>
+                <circle id="maxDot" cx="0" cy="0" r="2.8" fill="#E07A5F"/>
+                <circle id="minDot" cx="0" cy="0" r="2.8" fill="#88B397"/>
+                <circle id="endDot" cx="360" cy="40" r="4" fill="#EFE9DE" stroke="#D9A773" stroke-width="2"/>
+                <line id="scrubLine" x1="0" y1="0" x2="0" y2="72" stroke="rgba(217,167,115,0.65)" stroke-dasharray="3 2" stroke-width="1.2" visibility="hidden"/>
+                <circle id="scrubDot" cx="0" cy="0" r="4.5" fill="#EFE9DE" stroke="#D9A773" stroke-width="2.2" visibility="hidden"/>
+              </svg>
+            </div>
+            <div class="chart-foot mono">
+              <span id="axisStart">2026-09-06</span>
+              <span id="axisMid">悬停/拖动曲线查任意单日</span>
+              <span id="axisEnd">2026-12-06</span>
+            </div>
+          </div>
+
+          <!-- Detail View Extra Stats & Percentile -->
+          <div class="detail-only" id="detailStatsSection" hidden>
+            <div class="stats4 mono" style="margin-bottom:8px;">
+              <div class="st"><div class="st-k">区间最高</div><div class="st-v" id="stMax" style="color:var(--danger);">4.412</div></div>
+              <div class="st"><div class="st-k">区间均值</div><div class="st-v" id="stAvg">4.274</div></div>
+              <div class="st"><div class="st-k">区间最低</div><div class="st-v" id="stMin" style="color:var(--success);">4.118</div></div>
+              <div class="st"><div class="st-k">区间振幅</div><div class="st-v" id="stAmp">7.1%</div></div>
+            </div>
+            <div class="pct-wrap">
+              <div class="pct-head"><span id="pctLabel">当前处于所选区间的第 14% 分位</span><span class="mono" id="pctSpan">4.118 — 4.412</span></div>
+              <div class="pct-track">
+                <div class="pct-fill" id="pctFill" style="width:14%;"></div>
+                <div class="pct-dot" id="pctDot" style="left:14%;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Detail View 3-Pair Matrix & Source Card -->
+        <div class="detail-only" id="detailMatrixSection" hidden style="display:flex;flex-direction:column;gap:9px;flex:1;">
+          <div class="sec-lbl">三币种横向观测（点击行直接切换上方曲线）</div>
+          <div class="matrix">
+            <div class="mrow head">
+              <span>币对</span><span class="ra">现价</span><span class="ra">近 3 月</span><span class="ra">近 1 年</span>
+            </div>
+            <button type="button" class="mrow on" data-matrix-pair="JPY_CNY">
+              <div><div class="mpair">100 JPY → CNY</div><div class="msub">日元兑人民币</div></div>
+              <div class="ra mono" id="mx-val-JPY_CNY" style="font-weight:700;">4.160</div>
+              <div class="ra mono dn" id="mx-3m-JPY_CNY">-3.4%</div>
+              <div class="ra mono dn" id="mx-1y-JPY_CNY">-8.1%</div>
+            </button>
+            <button type="button" class="mrow" data-matrix-pair="USD_JPY">
+              <div><div class="mpair">USD → JPY</div><div class="msub">美元兑日元</div></div>
+              <div class="ra mono" id="mx-val-USD_JPY" style="font-weight:700;">165.40</div>
+              <div class="ra mono up" id="mx-3m-USD_JPY">+4.2%</div>
+              <div class="ra mono up" id="mx-1y-USD_JPY">+9.6%</div>
+            </button>
+            <button type="button" class="mrow" data-matrix-pair="USD_CNY">
+              <div><div class="mpair">USD → CNY</div><div class="msub">美元兑人民币</div></div>
+              <div class="ra mono" id="mx-val-USD_CNY" style="font-weight:700;">6.881</div>
+              <div class="ra mono up" id="mx-3m-USD_CNY">+0.6%</div>
+              <div class="ra mono up" id="mx-1y-USD_CNY">+0.8%</div>
+            </button>
+          </div>
+
+          <div class="src-card">
+            <div class="src-head">
+              <span>权威数据来源（零 API Key · 本地持久化）</span>
+              <span class="mono" style="font-size:10px;color:var(--success);" id="srcActiveBadge">ECB + 盘中</span>
+            </div>
+            <div class="src-line">
+              • <b>历史曲线</b>：Frankfurter API（欧洲央行 ECB 官方每日参考价，单次拉取三币对三角一致）<br/>
+              • <b>自动更新</b>：进入工具超过 15 分钟自动静默刷新；断网保留真实历史缓存，不回退过期默认值
+            </div>
+          </div>
+        </div>
+
+        <!-- Combined View: Tax & FX Calculator + Presets + Keypad -->
+        <div class="combined-only" id="calcSection" style="display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;">
+          <div class="calc-card">
+            <div class="calc-head">
+              <button type="button" class="dir-pill" id="btnCycleDir">
+                <anjian-icon name="arrow-left-right" size="12"></anjian-icon>
+                <span id="dirLabel">日元标价 (JPY)</span>
+              </button>
+              <div class="amt-inline mono" id="amtDisplay">¥ 5,800</div>
+            </div>
+
+            <div class="seg4" id="taxSeg" role="group" aria-label="日本消费税模式">
+              <button type="button" data-tax="TAKEOUT_8">8% 外带</button>
+              <button type="button" data-tax="DINE_IN_10">10% 堂食</button>
+              <button type="button" data-tax="TAX_FREE" class="on">免税价</button>
+              <button type="button" data-tax="REV_8">反算 8%</button>
+            </div>
+
+            <div class="res-grid">
+              <div class="res-box warm">
+                <div class="res-k" id="res1Label">免税实付 (Tax-Free)</div>
+                <div class="res-v mono" id="res1Val">¥ 5,273</div>
+                <div class="res-s" id="res1Sub">立省税额 -¥527</div>
+              </div>
+              <div class="res-box">
+                <div class="res-k" id="res2Label">约合人民币 (CNY)</div>
+                <div class="res-v mono" id="res2Val">≈ ¥ 219.4</div>
+                <div class="res-s mono" id="res2Sub">≈ $31.88 · 按 4.160</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="preset-row mono" id="presetRow">
+            <button type="button" class="chip" data-preset="500">¥500</button>
+            <button type="button" class="chip" data-preset="1000">¥1,000</button>
+            <button type="button" class="chip" data-preset="3000">¥3,000</button>
+            <button type="button" class="chip on" data-preset="5800">¥5,800</button>
+            <button type="button" class="chip" data-preset="10000">¥10,000</button>
+            <button type="button" class="chip" data-preset="25000">¥25,000</button>
+          </div>
+
+          <div class="keypad-card mono" id="keypad">
+            <button type="button" class="key" data-k="7">7</button>
+            <button type="button" class="key" data-k="8">8</button>
+            <button type="button" class="key" data-k="9">9</button>
+            <button type="button" class="key op" data-k="C">C</button>
+            <button type="button" class="key" data-k="4">4</button>
+            <button type="button" class="key" data-k="5">5</button>
+            <button type="button" class="key" data-k="6">6</button>
+            <button type="button" class="key op" data-k="00">00</button>
+            <button type="button" class="key" data-k="1">1</button>
+            <button type="button" class="key" data-k="2">2</button>
+            <button type="button" class="key" data-k="3">3</button>
+            <button type="button" class="key op" data-k="DEL">⌫</button>
+            <button type="button" class="key" data-k="0">0</button>
+            <button type="button" class="key op" data-k="000">000</button>
+            <button type="button" class="key op" data-k="COPY">复制</button>
+            <button type="button" class="key op" data-k="TAXFREE">免税门槛</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <nav class="bnav">
+    <div class="bn"><anjian-icon name="bookmark" size="17"></anjian-icon><span>记录</span></div>
+    <div class="bn"><anjian-icon name="camera" size="17"></anjian-icon><span>拍照</span></div>
+    <div class="bn"><anjian-icon name="mic" size="17"></anjian-icon><span>录音</span></div>
+    <div class="bn on"><span class="bn-pill"><anjian-icon name="wrench" size="17"></anjian-icon></span><span>工具</span></div>
+    <div class="bn"><anjian-icon name="sliders-horizontal" size="17"></anjian-icon><span>设置</span></div>
+  </nav>
+
+  <!-- Native Dialog: Data Source & Manual Lock Settings -->
+  <dialog id="sourceDialog" aria-labelledby="dlgHeading">
+    <div class="dlg-head">
+      <div class="dlg-title" id="dlgHeading">汇率数据源与自动同步</div>
+      <button type="button" class="icon-btn" id="btnCloseDlg" aria-label="关闭">
+        <anjian-icon name="x" size="15"></anjian-icon>
+      </button>
+    </div>
+
+    <div class="dlg-sec">行情获取策略（全部零 API Key）</div>
+    <button type="button" class="opt-row on" data-src="HYBRID">
+      <div>
+        <div style="font-weight:700;">混合双源（推荐）· 盘中即期 + ECB 历史</div>
+        <div class="opt-sub">现价 15 分钟自动静默刷新，曲线采用欧洲央行 ECB 基准</div>
+      </div>
+      <anjian-icon name="check" size="15" style="color:var(--brand);"></anjian-icon>
+    </button>
+    <button type="button" class="opt-row" data-src="ECB_ONLY">
+      <div>
+        <div style="font-weight:700;">纯官方基准 · 仅 Frankfurter (ECB)</div>
+        <div class="opt-sub">完全依赖欧洲央行每日参考价，极简零非官方接口依赖</div>
+      </div>
+      <anjian-icon name="check" size="15" style="color:var(--brand);opacity:0;"></anjian-icon>
+    </button>
+
+    <div class="dlg-sec">手动锁定记账汇率（可选，例：按换汇成本价 100¥ = 4.20 元）</div>
+    <div class="input-row">
+      <input type="number" step="0.01" min="2" max="10" class="rate-input mono" id="manualRateInput" value="4.20" aria-label="每 100 日元对应人民币"/>
+      <button type="button" class="btn-primary" id="btnLockManual">锁定该汇率</button>
+    </div>
+
+    <div class="dlg-actions">
+      <button type="button" class="btn-ghost" id="btnUnlockManual">恢复自动同步</button>
+      <button type="button" class="btn-primary" id="btnDoneDlg">完成</button>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<script>
+(function () {
+  // Deterministic 365-day FX series (mathematically consistent triangle: 100 JPY->CNY = USD->CNY / USD->JPY * 100)
+  const TOTAL_DAYS = 365;
+  const endDate = new Date(2026, 11, 6); // 2026-12-06
+  const series = [];
+
+  function fmtDate(d) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  for (let i = 0; i < TOTAL_DAYS; i++) {
+    const t = i / (TOTAL_DAYS - 1); // 0 -> 1
+    const d = new Date(endDate);
+    d.setDate(endDate.getDate() - (TOTAL_DAYS - 1 - i));
+    // Smooth realistic USD/JPY rise from ~150.9 to 165.40
+    const usdJpy = 150.9 + 14.5 * Math.pow(t, 1.15)
+      + Math.sin(t * Math.PI * 5.2) * 2.4
+      + Math.cos(t * Math.PI * 13.7) * 1.15
+      + Math.sin(t * Math.PI * 27.0) * 0.45;
+    // Mild USD/CNY oscillation around 6.83 -> 6.881
+    const usdCny = 6.826 + 0.055 * t
+      + Math.sin(t * Math.PI * 4.1 + 0.5) * 0.068
+      + Math.cos(t * Math.PI * 11.3) * 0.024;
+    const jpy100Cny = (usdCny / usdJpy) * 100;
+    series.push({
+      date: fmtDate(d),
+      USD_JPY: Number(usdJpy.toFixed(2)),
+      USD_CNY: Number(usdCny.toFixed(3)),
+      JPY_CNY: Number(jpy100Cny.toFixed(3)),
+    });
+  }
+  // Anchor final day cleanly to exact live quotes
+  series[series.length - 1] = {
+    date: '2026-12-06',
+    USD_JPY: 165.40,
+    USD_CNY: 6.881,
+    JPY_CNY: 4.160,
+  };
+
+  const PAIRS = {
+    JPY_CNY: { code: '100 JPY→CNY', unit: 'CNY', dec: 3, lowerBetter: true },
+    USD_JPY: { code: 'USD→JPY', unit: 'JPY', dec: 2, lowerBetter: false },
+    USD_CNY: { code: 'USD→CNY', unit: 'CNY', dec: 3, lowerBetter: false },
+  };
+  const RANGE_DAYS = { '1M': 30, '3M': 90, '6M': 180, '1Y': 365 };
+  const DIRS = [
+    { id: 'JPY', label: '日元标价 (JPY)', prefix: '¥ ', presets: [500, 1000, 3000, 5800, 10000, 25000] },
+    { id: 'CNY', label: '人民币预算 (CNY)', prefix: '¥ ', presets: [50, 100, 200, 500, 1000, 3000] },
+    { id: 'USD', label: '美元标价 (USD)', prefix: '$ ', presets: [10, 25, 50, 100, 300, 500] },
+  ];
+
+  const state = {
+    pair: 'JPY_CNY',
+    range: '3M',
+    detailMode: false,
+    syncState: 'live', // 'live' | 'cached' | 'manual'
+    sourceMode: 'HYBRID', // 'HYBRID' | 'ECB_ONLY'
+    manualJpy100Cny: 4.200,
+    dirIdx: 0,
+    taxMode: 'TAX_FREE',
+    amountStr: '5800',
+    lastSyncLabel: '刚刚',
+  };
+
+  const $ = (id) => document.getElementById(id);
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 1900);
+  }
+
+  function activeSlice() {
+    const n = RANGE_DAYS[state.range] || 90;
+    return series.slice(series.length - n);
+  }
+
+  function effectiveJpy100Cny() {
+    return state.syncState === 'manual' ? state.manualJpy100Cny : series[series.length - 1].JPY_CNY;
+  }
+
+  function renderTopStatus() {
+    const dot = $('syncDot');
+    const txt = $('syncText');
+    const row = $('syncStatusRow');
+    const banner = $('stateBanner');
+    const bTxt = $('bannerText');
+    const bBtn = $('bannerAction');
+    const sysNet = $('sysNet');
+    const srcName = state.sourceMode === 'HYBRID' ? '盘中即期 + ECB' : 'ECB 官方参考价';
+    $('srcActiveBadge').textContent = state.sourceMode === 'HYBRID' ? 'ECB + 盘中' : 'ECB 基准';
+
+    if (state.syncState === 'live') {
+      dot.className = 'status-dot';
+      row.className = 'w-sync';
+      txt.textContent = `自动同步 · ${state.lastSyncLabel} · ${srcName}`;
+      banner.hidden = true;
+      sysNet.textContent = '5G · 46%';
+    } else if (state.syncState === 'cached') {
+      dot.className = 'status-dot warn';
+      row.className = 'w-sync warn';
+      txt.textContent = '离线缓存 · 3 小时前同步（ECB 12-05）';
+      banner.hidden = false;
+      bTxt.textContent = '离线模式：沿用上次真实缓存与 1 年曲线，联网自动校准';
+      bBtn.textContent = '重新同步';
+      sysNet.textContent = '离线 · 46%';
+    } else {
+      dot.className = 'status-dot warn';
+      row.className = 'w-sync warn';
+      txt.textContent = `已手动锁定记账汇率 · 100¥ = ${state.manualJpy100Cny.toFixed(3)} 元`;
+      banner.hidden = false;
+      bTxt.textContent = `当前速算按手动锁定汇率 ${state.manualJpy100Cny.toFixed(3)} 计算（走势图仍为 ECB 真实行情）`;
+      bBtn.textContent = '恢复自动';
+      sysNet.textContent = '5G · 46%';
+    }
+  }
+
+  function renderQuotes() {
+    const latest = series[series.length - 1];
+    const slice = activeSlice();
+    const first = slice[0];
+    const slice3m = series.slice(series.length - 90)[0];
+    const first1y = series[0];
+
+    Object.keys(PAIRS).forEach((key) => {
+      const cfg = PAIRS[key];
+      const cur = latest[key];
+      const pct = ((cur - first[key]) / first[key]) * 100;
+      const pct3m = ((cur - slice3m[key]) / slice3m[key]) * 100;
+      const pct1y = ((cur - first1y[key]) / first1y[key]) * 100;
+
+      $(`val-${key}`).textContent = cur.toFixed(cfg.dec);
+      const chgEl = $(`chg-${key}`);
+      chgEl.textContent = `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
+      chgEl.className = `mono ${pct <= 0 ? 'dn' : 'up'}`;
+
+      $(`mx-val-${key}`).textContent = cur.toFixed(cfg.dec);
+      const m3 = $(`mx-3m-${key}`);
+      m3.textContent = `${pct3m >= 0 ? '+' : ''}${pct3m.toFixed(1)}%`;
+      m3.className = `ra mono ${pct3m <= 0 ? 'dn' : 'up'}`;
+      const m1 = $(`mx-1y-${key}`);
+      m1.textContent = `${pct1y >= 0 ? '+' : ''}${pct1y.toFixed(1)}%`;
+      m1.className = `ra mono ${pct1y <= 0 ? 'dn' : 'up'}`;
+    });
+
+    document.querySelectorAll('.ptab').forEach((btn) => {
+      const on = btn.dataset.pair === state.pair;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    document.querySelectorAll('[data-matrix-pair]').forEach((btn) => {
+      btn.classList.toggle('on', btn.dataset.matrixPair === state.pair);
+    });
+  }
+
+  let currentPoints = [];
+
+  function renderChart() {
+    const slice = activeSlice();
+    const key = state.pair;
+    const cfg = PAIRS[key];
+    const values = slice.map((r) => r[key]);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const avg = values.reduce((a, b) => a + b, 0) / values.length;
+    const cur = values[values.length - 1];
+    const amp = ((max - min) / min) * 100;
+    const pctPos = max === min ? 50 : Math.round(((cur - min) / (max - min)) * 100);
+
+    const h = state.detailMode ? 148 : 72;
+    const w = 360;
+    const padY = state.detailMode ? 14 : 9;
+    const svg = $('fxSvg');
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    svg.setAttribute('height', String(h));
+    $('scrubLine').setAttribute('y2', String(h));
+
+    const span = (max - min) || 0.001;
+    const mapY = (v) => padY + (1 - (v - min) / span) * (h - padY * 2);
+
+    // Sample up to 64 points for crisp smooth rendering
+    const step = Math.max(1, Math.floor(slice.length / 64));
+    const sampled = [];
+    for (let i = 0; i < slice.length; i += step) sampled.push(slice[i]);
+    if (sampled[sampled.length - 1] !== slice[slice.length - 1]) sampled.push(slice[slice.length - 1]);
+
+    currentPoints = sampled.map((row, idx) => {
+      const x = (idx / (sampled.length - 1)) * w;
+      const y = mapY(row[key]);
+      return { x, y, date: row.date, val: row[key] };
+    });
+
+    const ptsStr = currentPoints.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+    const areaD = `M0,${currentPoints[0].y.toFixed(1)} `
+      + currentPoints.map((p) => `L${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
+      + ` L${w},${h} L0,${h} Z`;
+
+    $('linePath').setAttribute('points', ptsStr);
+    $('areaPath').setAttribute('d', areaD);
+
+    const avgY = mapY(avg);
+    $('avgLine').setAttribute('y1', avgY.toFixed(1));
+    $('avgLine').setAttribute('y2', avgY.toFixed(1));
+
+    const maxPt = currentPoints.reduce((a, b) => (b.val > a.val ? b : a), currentPoints[0]);
+    const minPt = currentPoints.reduce((a, b) => (b.val < a.val ? b : a), currentPoints[0]);
+    const endPt = currentPoints[currentPoints.length - 1];
+
+    $('maxDot').setAttribute('cx', maxPt.x.toFixed(1));
+    $('maxDot').setAttribute('cy', maxPt.y.toFixed(1));
+    $('minDot').setAttribute('cx', minPt.x.toFixed(1));
+    $('minDot').setAttribute('cy', minPt.y.toFixed(1));
+    $('endDot').setAttribute('cx', endPt.x.toFixed(1));
+    $('endDot').setAttribute('cy', endPt.y.toFixed(1));
+
+    $('chartStatsLine').textContent = `高 ${max.toFixed(cfg.dec)} · 均 ${avg.toFixed(cfg.dec)} · 低 ${min.toFixed(cfg.dec)}`;
+    const badge = $('chartPositionBadge');
+    if (key === 'JPY_CNY') {
+      badge.textContent = pctPos <= 35 ? '偏低位 · 适合换日元' : pctPos >= 70 ? '偏高位 · 谨慎追高' : '区间中位';
+      badge.className = `chart-pos ${pctPos >= 70 ? 'high' : ''}`;
+    } else {
+      badge.textContent = pctPos >= 70 ? `近 ${state.range} 高位 (${pctPos}%)` : pctPos <= 30 ? `近 ${state.range} 低位 (${pctPos}%)` : `区间中位 (${pctPos}%)`;
+      badge.className = `chart-pos ${pctPos >= 70 ? 'high' : ''}`;
+    }
+
+    $('axisStart').textContent = slice[0].date;
+    $('axisEnd').textContent = slice[slice.length - 1].date;
+
+    $('stMax').textContent = max.toFixed(cfg.dec);
+    $('stAvg').textContent = avg.toFixed(cfg.dec);
+    $('stMin').textContent = min.toFixed(cfg.dec);
+    $('stAmp').textContent = `${amp.toFixed(1)}%`;
+    $('pctLabel').textContent = `${cfg.code} 处于近 ${state.range} 的第 ${pctPos}% 分位`;
+    $('pctSpan').textContent = `${min.toFixed(cfg.dec)} — ${max.toFixed(cfg.dec)}`;
+    $('pctFill').style.width = `${Math.max(4, pctPos)}%`;
+    $('pctDot').style.left = `${Math.max(4, Math.min(96, pctPos))}%`;
+
+    document.querySelectorAll('.rpill').forEach((b) => {
+      b.classList.toggle('on', b.dataset.range === state.range);
+    });
+  }
+
+  function renderViewMode() {
+    const d = state.detailMode;
+    $('detailStatsSection').hidden = !d;
+    $('detailMatrixSection').hidden = !d;
+    $('detailMatrixSection').style.display = d ? 'flex' : 'none';
+    $('calcSection').hidden = d;
+    $('calcSection').style.display = d ? 'none' : 'flex';
+    $('toggleDetailLabel').textContent = d ? '返回速算' : '展开详图';
+    $('headerTitle').textContent = d ? '汇率走势详图（1M–1Y）' : '税率 & 汇率观测';
+    renderChart();
+  }
+
+  function renderCalc() {
+    const dir = DIRS[state.dirIdx];
+    const amt = parseFloat(state.amountStr) || 0;
+    const jpy100Cny = effectiveJpy100Cny();
+    const jpyToCny = jpy100Cny / 100;
+    const latest = series[series.length - 1];
+    const usdToJpy = latest.USD_JPY;
+    const usdToCny = latest.USD_CNY;
+
+    $('dirLabel').textContent = dir.label;
+    $('amtDisplay').textContent = `${dir.prefix}${Math.round(amt).toLocaleString('en-US')}`;
+
+    const taxSeg = $('taxSeg');
+    taxSeg.hidden = dir.id !== 'JPY';
+
+    if (dir.id === 'JPY') {
+      let finalJpy = amt;
+      let label = '含税实付';
+      let delta = '';
+      if (state.taxMode === 'TAKEOUT_8') {
+        finalJpy = Math.round(amt * 1.08);
+        label = '含税实付 (8% 外带)';
+        delta = `消费税 +¥${(finalJpy - amt).toLocaleString('en-US')}`;
+      } else if (state.taxMode === 'DINE_IN_10') {
+        finalJpy = Math.round(amt * 1.10);
+        label = '含税实付 (10% 堂食)';
+        delta = `消费税 +¥${(finalJpy - amt).toLocaleString('en-US')}`;
+      } else if (state.taxMode === 'TAX_FREE') {
+        finalJpy = Math.round(amt / 1.10);
+        label = '免税实付 (Tax-Free)';
+        delta = `立省税额 -¥${(amt - finalJpy).toLocaleString('en-US')}`;
+      } else {
+        finalJpy = Math.round(amt / 1.08);
+        label = '未税原价 (反算 8%)';
+        delta = `内含税额 ¥${(amt - finalJpy).toLocaleString('en-US')}`;
+      }
+      const cny = finalJpy * jpyToCny;
+      const usd = finalJpy / usdToJpy;
+      $('res1Label').textContent = label;
+      $('res1Val').textContent = `¥ ${finalJpy.toLocaleString('en-US')}`;
+      $('res1Sub').textContent = delta;
+      $('res2Label').textContent = '约合人民币 (CNY)';
+      $('res2Val').textContent = `≈ ¥ ${cny.toFixed(1)}`;
+      $('res2Sub').textContent = `≈ $${usd.toFixed(2)} · 按 ${jpy100Cny.toFixed(3)}`;
+    } else if (dir.id === 'CNY') {
+      const jpy = Math.round(amt / jpyToCny);
+      const usd = amt / usdToCny;
+      $('res1Label').textContent = '约合日元预算 (JPY)';
+      $('res1Val').textContent = `≈ ¥ ${jpy.toLocaleString('en-US')}`;
+      $('res1Sub').textContent = `含 10% 税未税价 ≈ ¥${Math.round(jpy / 1.1).toLocaleString('en-US')}`;
+      $('res2Label').textContent = '约合美元 (USD)';
+      $('res2Val').textContent = `≈ $ ${usd.toFixed(2)}`;
+      $('res2Sub').textContent = `按 USD→CNY ${usdToCny.toFixed(3)}`;
+    } else {
+      const jpy = Math.round(amt * usdToJpy);
+      const cny = amt * usdToCny;
+      $('res1Label').textContent = '约合日元 (JPY)';
+      $('res1Val').textContent = `≈ ¥ ${jpy.toLocaleString('en-US')}`;
+      $('res1Sub').textContent = `按 USD→JPY ${usdToJpy.toFixed(2)}`;
+      $('res2Label').textContent = '约合人民币 (CNY)';
+      $('res2Val').textContent = `≈ ¥ ${cny.toFixed(1)}`;
+      $('res2Sub').textContent = `按 USD→CNY ${usdToCny.toFixed(3)}`;
+    }
+
+    // Presets
+    const pr = $('presetRow');
+    pr.innerHTML = '';
+    dir.presets.forEach((p) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `chip${String(p) === state.amountStr ? ' on' : ''}`;
+      b.textContent = `${dir.prefix.trim()}${p.toLocaleString('en-US')}`;
+      b.addEventListener('click', () => {
+        state.amountStr = String(p);
+        renderCalc();
+      });
+      pr.appendChild(b);
+    });
+
+    document.querySelectorAll('#taxSeg button').forEach((b) => {
+      b.classList.toggle('on', b.dataset.tax === state.taxMode);
+    });
+  }
+
+  // Interactive Chart Scrubbing
+  const hit = $('chartHit');
+  function scrubAt(clientX) {
+    if (!currentPoints.length) return;
+    const rect = hit.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const idx = Math.round(frac * (currentPoints.length - 1));
+    const pt = currentPoints[idx];
+    const latestVal = currentPoints[currentPoints.length - 1].val;
+    const diffPct = ((latestVal - pt.val) / pt.val) * 100;
+    const cfg = PAIRS[state.pair];
+
+    $('scrubLine').setAttribute('x1', pt.x.toFixed(1));
+    $('scrubLine').setAttribute('x2', pt.x.toFixed(1));
+    $('scrubLine').setAttribute('visibility', 'visible');
+    $('scrubDot').setAttribute('cx', pt.x.toFixed(1));
+    $('scrubDot').setAttribute('cy', pt.y.toFixed(1));
+    $('scrubDot').setAttribute('visibility', 'visible');
+
+    const tt = $('chartTooltip');
+    tt.hidden = false;
+    $('ttDate').textContent = `${pt.date} (ECB)`;
+    $('ttVal').textContent = `${pt.val.toFixed(cfg.dec)} ${cfg.unit}`;
+    const diffEl = $('ttDiff');
+    diffEl.textContent = idx === currentPoints.length - 1
+      ? '当前最新基准'
+      : `较当日 ${diffPct >= 0 ? '+' : ''}${diffPct.toFixed(2)}%`;
+    diffEl.className = `tt-c mono ${diffPct <= 0 ? 'dn' : 'up'}`;
+
+    const pxLeft = Math.min(rect.width - 122, Math.max(4, frac * rect.width - 56));
+    tt.style.left = `${pxLeft}px`;
+  }
+  function clearScrub() {
+    $('scrubLine').setAttribute('visibility', 'hidden');
+    $('scrubDot').setAttribute('visibility', 'hidden');
+    $('chartTooltip').hidden = true;
+  }
+  hit.addEventListener('pointermove', (e) => scrubAt(e.clientX));
+  hit.addEventListener('pointerdown', (e) => scrubAt(e.clientX));
+  hit.addEventListener('pointerleave', clearScrub);
+
+  // Pair & Range Buttons
+  document.querySelectorAll('.ptab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.pair = btn.dataset.pair;
+      clearScrub();
+      renderQuotes();
+      renderChart();
+    });
+  });
+  document.querySelectorAll('[data-matrix-pair]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.pair = btn.dataset.matrixPair;
+      clearScrub();
+      renderQuotes();
+      renderChart();
+    });
+  });
+  document.querySelectorAll('.rpill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.range = btn.dataset.range;
+      clearScrub();
+      renderQuotes();
+      renderChart();
+    });
+  });
+
+  // Toggle Detail View
+  $('btnToggleDetail').addEventListener('click', () => {
+    state.detailMode = !state.detailMode;
+    clearScrub();
+    renderViewMode();
+  });
+
+  // Refresh simulation
+  function triggerRefresh() {
+    const ico = $('refreshIconWrap');
+    ico.classList.add('spin');
+    setTimeout(() => {
+      ico.classList.remove('spin');
+      state.syncState = 'live';
+      state.lastSyncLabel = '刚刚';
+      renderTopStatus();
+      renderCalc();
+      showToast('已同步最新行情：100¥ = 4.160 元 · USD/JPY 165.40');
+    }, 520);
+  }
+  $('btnRefresh').addEventListener('click', triggerRefresh);
+  $('bannerAction').addEventListener('click', triggerRefresh);
+
+  // Source Settings Dialog
+  const dlg = $('sourceDialog');
+  function openDlg() {
+    $('manualRateInput').value = state.manualJpy100Cny.toFixed(3);
+    dlg.showModal();
+  }
+  $('btnSourceDlg').addEventListener('click', openDlg);
+  $('btnHeaderSync').addEventListener('click', openDlg);
+  $('btnOpenSettingsSide').addEventListener('click', openDlg);
+  $('btnCloseDlg').addEventListener('click', () => dlg.close());
+  $('btnDoneDlg').addEventListener('click', () => dlg.close());
+
+  document.querySelectorAll('[data-src]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.sourceMode = btn.dataset.src;
+      document.querySelectorAll('[data-src]').forEach((b) => {
+        const on = b.dataset.src === state.sourceMode;
+        b.classList.toggle('on', on);
+        const ico = b.querySelector('anjian-icon');
+        if (ico) ico.style.opacity = on ? '1' : '0';
+      });
+      renderTopStatus();
+      showToast(state.sourceMode === 'HYBRID' ? '已切换为混合双源（盘中 + ECB）' : '已切换为纯 ECB 官方基准');
+    });
+  });
+
+  $('btnLockManual').addEventListener('click', () => {
+    const v = parseFloat($('manualRateInput').value);
+    if (!Number.isFinite(v) || v < 2 || v > 10) {
+      showToast('请输入 2.00 ~ 10.00 之间的有效百日元汇率');
+      return;
+    }
+    state.manualJpy100Cny = v;
+    state.syncState = 'manual';
+    renderTopStatus();
+    renderCalc();
+    dlg.close();
+    showToast(`已锁定记账汇率：100¥ = ${v.toFixed(3)} 元`);
+  });
+
+  $('btnUnlockManual').addEventListener('click', () => {
+    state.syncState = 'live';
+    state.lastSyncLabel = '刚刚';
+    renderTopStatus();
+    renderCalc();
+    dlg.close();
+    showToast('已恢复自动同步行情');
+  });
+
+  // Calculator Controls
+  $('btnCycleDir').addEventListener('click', () => {
+    state.dirIdx = (state.dirIdx + 1) % DIRS.length;
+    state.amountStr = String(DIRS[state.dirIdx].presets[3]);
+    renderCalc();
+  });
+
+  document.querySelectorAll('#taxSeg button').forEach((b) => {
+    b.addEventListener('click', () => {
+      state.taxMode = b.dataset.tax;
+      renderCalc();
+    });
+  });
+
+  document.querySelectorAll('#keypad button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const k = btn.dataset.k;
+      if (k === 'C') {
+        state.amountStr = '0';
+      } else if (k === 'DEL') {
+        state.amountStr = state.amountStr.slice(0, -1) || '0';
+      } else if (k === 'COPY') {
+        showToast(`已复制：${$('res1Val').textContent}（${$('res2Val').textContent}）`);
+        return;
+      } else if (k === 'TAXFREE') {
+        state.dirIdx = 0;
+        state.amountStr = '5500';
+        state.taxMode = 'TAX_FREE';
+        showToast('日本免税门槛：未税满 ¥5,000（含税 ¥5,500）');
+      } else {
+        const base = state.amountStr === '0' ? '' : state.amountStr;
+        state.amountStr = (base + k).slice(0, 8) || '0';
+      }
+      renderCalc();
+    });
+  });
+
+  document.querySelectorAll('[data-toast]').forEach((el) => {
+    el.addEventListener('click', () => showToast(el.dataset.toast));
+  });
+
+  // Sync with Anjian Parameters panel
+  function applyTweaks(tweaks) {
+    if (!tweaks) return;
+    if (tweaks.syncState) state.syncState = tweaks.syncState;
+    if (tweaks.viewMode) state.detailMode = tweaks.viewMode === 'detail';
+    renderTopStatus();
+    renderQuotes();
+    renderViewMode();
+    renderCalc();
+  }
+  document.addEventListener('anjian-tweaks', (e) => applyTweaks(e.detail));
+
+  // Initial render
+  applyTweaks(window.anjianTweaks || { syncState: 'live', viewMode: 'combined' });
+})();
+</script>
+</body>
+</html>

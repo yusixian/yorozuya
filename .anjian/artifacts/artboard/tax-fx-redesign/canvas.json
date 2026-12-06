@@ -1,0 +1,223 @@
+{
+  "version": 1,
+  "title": "汇率换算 & 走势观测台（改版设计）",
+  "activePage": "v2-fx-first",
+  "pages": [
+    {
+      "id": "directions",
+      "name": "1. 初稿：含税率 3 布局对比"
+    },
+    {
+      "id": "prototype",
+      "name": "2. 初稿：含税率可交互原型"
+    },
+    {
+      "id": "v2-fx-first",
+      "name": "3. 终版（方案 A 三 Tab）：三币种直算 · 1Y 走势 · AI 顾问 & Fetch 模型"
+    }
+  ],
+  "boards": {
+    "opt-a": {
+      "file": "pages/directions/opt-a.html",
+      "page": "directions",
+      "x": 0,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "方案 A · 顶部双 Tab 分离（速算 / 走势独立专屏）"
+    },
+    "opt-b": {
+      "file": "pages/directions/opt-b.html",
+      "page": "directions",
+      "x": 760,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "方案 B（推荐）· 一体化观测台（三币种迷你曲线 + 速算同屏）"
+    },
+    "opt-c": {
+      "file": "pages/directions/opt-c.html",
+      "page": "directions",
+      "x": 1520,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "方案 C · 行情看板优先（1 年大曲线常驻 + 精简速算条）"
+    },
+    "state-chart-detail": {
+      "file": "pages/directions/state-chart-detail.html",
+      "page": "directions",
+      "x": 0,
+      "y": 1260,
+      "w": 680,
+      "h": 960,
+      "title": "状态 1 · 走势详图展开态（手势查点 + 三币种对照 + 区间百分位）"
+    },
+    "state-phone": {
+      "file": "pages/directions/state-phone.html",
+      "page": "directions",
+      "x": 760,
+      "y": 1260,
+      "w": 390,
+      "h": 844,
+      "title": "状态 2 · 手机 / 折叠屏外屏单栏适配（390×844）"
+    },
+    "state-light-offline": {
+      "file": "pages/directions/state-light-offline.html",
+      "page": "directions",
+      "x": 1230,
+      "y": 1260,
+      "w": 680,
+      "h": 960,
+      "title": "状态 3 · 浅色和纸主题 & 离线缓存 / 手动锁汇率状态"
+    },
+    "proto-main": {
+      "file": "pages/prototype/proto-main.html",
+      "page": "prototype",
+      "x": 0,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "可交互原型 · 税率速算 × 三币种 1M–1Y 汇率走势观测台",
+      "interactive": true
+    },
+    "v2-fold-proto": {
+      "file": "pages/v2-fx-first/v2-fold-proto.html",
+      "page": "v2-fx-first",
+      "x": 0,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "1 · 折叠屏主版（点 PLAY 可完整交互：三币种直算 + 滑看曲线 + 问 AI + Fetch 模型）",
+      "interactive": true
+    },
+    "v2-ai-context": {
+      "file": "pages/v2-fx-first/v2-ai-context.html",
+      "page": "v2-fx-first",
+      "x": 760,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "2 · 专属 AI 汇率顾问（自动注入实时行情上下文）& 统一 Fetch 模型选择器"
+    },
+    "v2-phone": {
+      "file": "pages/v2-fx-first/v2-phone.html",
+      "page": "v2-fx-first",
+      "x": 1520,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "3 · 手机 / 外屏单栏版（390×844 · 极简三币种对照 + 问 AI 入口）"
+    },
+    "v2-light": {
+      "file": "pages/v2-fx-first/v2-light.html",
+      "page": "v2-fx-first",
+      "x": 1990,
+      "y": 0,
+      "w": 680,
+      "h": 960,
+      "title": "4 · 浅色和纸主题 · 展开 1 年全屏走势详图 + 混合双源缓存态"
+    }
+  },
+  "groups": {
+    "q1": {
+      "title": "布局方向选择：税率速算与三币种走势如何在折叠屏右侧共存？（3 选 1）",
+      "boards": [
+        "opt-a",
+        "opt-b",
+        "opt-c"
+      ],
+      "choose": true,
+      "recommend": "opt-b"
+    },
+    "g2": {
+      "title": "关键交互状态、手机外屏适配与浅色和纸 / 离线诚实降级态",
+      "boards": [
+        "state-chart-detail",
+        "state-phone",
+        "state-light-offline"
+      ]
+    },
+    "proto-g1": {
+      "title": "点击 PLAY 体验完整交互：切换币对、拖拽曲线看每日汇率、切换 1M/3M/6M/1Y、键盘速算与切换数据源",
+      "boards": [
+        "proto-main"
+      ]
+    },
+    "v2-g1": {
+      "title": "终版（沿用已选方案 A 顶部 Tab 分离 + 去税三币种直算 + 混合双源 + 专属 AI 上下文 & Fetch 模型）",
+      "boards": [
+        "v2-fold-proto",
+        "v2-ai-context",
+        "v2-phone",
+        "v2-light"
+      ]
+    }
+  },
+  "notes": {
+    "dir-title": {
+      "page": "directions",
+      "kind": "title",
+      "x": 0,
+      "y": -320,
+      "size": 64,
+      "text": "税率 & 汇率观测工作台 — 改版设计探索"
+    },
+    "dir-sticky": {
+      "page": "directions",
+      "kind": "sticky",
+      "x": 2340,
+      "y": 0,
+      "w": 360,
+      "color": "#f6e5d0",
+      "text": "本次改版直击 4 个真机痛点：\n1. 自动同步替代手动点刷：进入工具页自动静默校验缓存（盘中 15 分钟 / 基准源 6 小时过期自动拉），状态胶囊明示「来源 + 更新时间」。\n2. 彻底消灭奇怪默认汇率：移除过期 4.70 硬编码；从未联网时显式标「离线参考 · 待校准」，联网后永久缓存最近真实值与近 1 年历史。\n3. 权威三币种观测：一屏覆盖 100 JPY→CNY、USD→JPY、USD→CNY，支持 1月 / 3月 / 6月 / 1年走势与区间高低位提示。\n4. 沿用深夜咖啡馆 #141210 与暖象牙 #EFE9DE / 烤杏仁 #D9A773，克制零杂乱。"
+    },
+    "source-sticky": {
+      "page": "directions",
+      "kind": "sticky",
+      "x": 2050,
+      "y": 1260,
+      "w": 380,
+      "color": "#cce8df",
+      "text": "推荐双层权威数据源架构（零 API Key）：\n• 历史曲线（1M/3M/6M/1Y）：Frankfurter API（api.frankfurter.dev/v1/），底层为欧洲央行 ECB 官方每日参考价（1999 年至今）。单次 base=USD&symbols=JPY,CNY 请求同时导出三组币对曲线，三角完全一致。\n• 盘中近实时现价：主选 Yahoo Finance Chart（USDJPY=X / USDCNY=X，交易时段分钟级），自动降级 Frankfurter ECB → open.er-api.com 兜底。\n• 诚实标注：绝不把日更基准虚标成「实时」，永远展示来源与更新时间。"
+    },
+    "proto-title": {
+      "page": "prototype",
+      "kind": "title",
+      "x": 0,
+      "y": -320,
+      "size": 64,
+      "text": "税率 & 汇率观测工作台 — 可交互原型（点 PLAY 试用）"
+    },
+    "proto-sticky": {
+      "page": "prototype",
+      "kind": "sticky",
+      "x": 840,
+      "y": 0,
+      "w": 360,
+      "color": "#f6e5d0",
+      "text": "原型可试玩的全部交互：\n• 右上角 Parameters 面板可切换：深色咖啡馆 / 浅色和纸、在线同步 / 离线缓存 / 手动锁定、一体化 / 详图视图\n• 点击三张币对卡（100 JPY→CNY / USD→JPY / USD→CNY）切换走势图与参考汇价\n• 切换 1月 / 3月 / 6月 / 1年，并在曲线上悬停/拖动查看每一天精确汇价\n• 点击「展开详图」进入全屏深度观测视图\n• 点击同步状态胶囊打开「数据源与自动刷新」设置弹窗\n• 下方税率分段器 + 快捷金额 + 数字键盘全部可实时点算"
+    },
+    "v2-title": {
+      "page": "v2-fx-first",
+      "kind": "title",
+      "x": 0,
+      "y": -320,
+      "size": 64,
+      "text": "汇率换算 & 走势终版 — 方案 A 三 Tab（直算 · 走势 · AI 顾问）"
+    },
+    "v2-sticky": {
+      "page": "v2-fx-first",
+      "kind": "sticky",
+      "x": 2810,
+      "y": 0,
+      "w": 390,
+      "color": "#cce8df",
+      "text": "已采纳你的全部拍板：\n1. 沿用方案 A 顶部分段 Tab，扩展为「速算 | 走势 | AI 顾问」三专屏，互不挤压。\n2. 彻底去掉沉重消费税按钮，改为「JPY · CNY · USD 三币种同屏直算」，点哪行输哪行，实时联动。\n3. 混合双源自动同步：盘中即期（15m 静默刷新）+ Frankfurter (ECB) 官方 1M–1Y 曲线；断网诚实标缓存。\n4. 专属 AI 汇率顾问：自动静默注入实时三币种汇价 + 1M/3M/1Y 百分位 + 当前金额，支持填/拍两替牌价直接问「在这里换💴 OK 吗」。\n5. 全 App 统一 Fetch 模型选择器：复用 aiClient.fetchModels 自动拉取 Provider 模型列表（带搜索、缓存与手填兜底），不止汇率 AI，屏幕翻译/自动重命名/拍照解读全部受益。"
+    }
+  },
+  "focus": {
+    "target": "v2-g1",
+    "at": "2026-12-06T07:45:00Z"
+  }
+}
