@@ -1,0 +1,168 @@
+package dev.yorozuya.app.tools.pocket
+
+import kotlinx.serialization.Serializable
+
+/**
+ * 便携小工具统一 ID 常量（同时涵盖 7 个离线原生工具、4 个快拍/同传直达与内置示范自定义工具）。
+ */
+object PocketToolIds {
+    const val PHRASE_CARD = "phrase_card"
+    const val ADDRESS_CARD = "address_card"
+    const val TAX_FX = "tax_fx"
+    const val ERA_CONVERTER = "era_converter"
+    const val GOJUON = "gojuon"
+    const val UNIT_SIZE = "unit_size"
+    const val EMERGENCY = "emergency"
+
+    // 原首页快拍 / 同传快捷项（统一并入工具池平权管理，支持自由置顶或隐藏）
+    const val QUICK_AUDIO = "quick_audio"
+    const val QUICK_DOC = "quick_doc"
+    const val QUICK_MED = "quick_med"
+    const val QUICK_RENT = "quick_rent"
+
+    // 内置示范双轨自定义工具（开箱即用，也可二次让 AI 魔改或移除）
+    const val BUILTIN_AI_TRASH_SORT = "builtin_ai_trash_sort"
+    const val BUILTIN_APP_RENT_CALC = "builtin_app_rent_calc"
+
+    val defaultEnabledOrder: List<String> = listOf(
+        PHRASE_CARD,
+        TAX_FX,
+        QUICK_AUDIO,
+        ADDRESS_CARD,
+        ERA_CONVERTER,
+        GOJUON,
+        UNIT_SIZE,
+        EMERGENCY,
+        BUILTIN_AI_TRASH_SORT,
+        BUILTIN_APP_RENT_CALC,
+        QUICK_DOC,
+        QUICK_MED,
+        QUICK_RENT,
+    )
+}
+
+enum class BuiltinToolGroup(val label: String) {
+    OFFLINE_NATIVE("外出离线工具"),
+    CUSTOM_AI("AI 自制与扩展"),
+    QUICK_PRESET("快拍与同传直达"),
+}
+
+data class PocketToolDescriptor(
+    val id: String,
+    val title: String,
+    val shortTitle: String,
+    val subtitle: String,
+    val badge: String,
+    val iconKey: String,
+    val group: BuiltinToolGroup,
+    val isCustom: Boolean = false,
+    val customKind: CustomToolKind? = null,
+)
+
+@Serializable
+data class PersonalAddressCard(
+    val nameKanji: String = "林 悠真（示例）",
+    val nameKatakana: String = "リン ユウマ",
+    val postalCode: String = "155-0031",
+    val addressJa: String = "東京都世田谷区北沢2-14-8",
+    val buildingJa: String = "下北沢メゾン 302号室",
+    val phone: String = "080-0000-0123",
+    val emergencyContact: String = "緊急連絡先：090-0000-0456（友人）",
+    val bloodAndAllergy: String = "アレルギー：エビ・カニ / 血液型：A",
+)
+
+@Serializable
+data class PhraseCardItem(
+    val id: String,
+    val category: String,
+    val zhTitle: String,
+    val jaText: String,
+    val furigana: String = "",
+    val zhExplain: String = "",
+    val extraOptions: List<String> = emptyList(),
+    val pinned: Boolean = false,
+    val isCustom: Boolean = false,
+)
+
+@Serializable
+enum class CustomToolKind(val label: String, val badge: String) {
+    DECLARATIVE_FORM("声明式原生表单", "AI 表单"),
+    HTML_MICRO_APP("本地沙箱微应用", "沙箱微应用"),
+}
+
+@Serializable
+enum class FormFieldType(val label: String) {
+    TEXT("单行文本"),
+    MULTILINE("多行文本"),
+    CHOICE("单选胶囊"),
+    SWITCH("开关"),
+    NUMBER("数字"),
+}
+
+@Serializable
+enum class FormOutputMode(val label: String) {
+    MARKDOWN("解读卡片"),
+    SHOW_CARD("和纸出示卡"),
+}
+
+@Serializable
+data class DeclarativeFormField(
+    val key: String,
+    val label: String,
+    val type: FormFieldType = FormFieldType.TEXT,
+    val placeholder: String = "",
+    val defaultValue: String = "",
+    val options: List<String> = emptyList(),
+)
+
+@Serializable
+data class DeclarativeFormSpec(
+    val systemPrompt: String,
+    val outputMode: FormOutputMode = FormOutputMode.MARKDOWN,
+    val allowImage: Boolean = false,
+    val submitLabel: String = "生成结果",
+    val fields: List<DeclarativeFormField> = emptyList(),
+)
+
+@Serializable
+data class CustomPocketTool(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val kind: CustomToolKind,
+    val iconKey: String = "sparkles",
+    val builtinTemplate: Boolean = false,
+    val allowNetwork: Boolean = false,
+    val formSpec: DeclarativeFormSpec? = null,
+    val htmlContent: String? = null,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+)
+
+@Serializable
+data class PocketToolsConfig(
+    val version: Int = 1,
+    val showHomeShelf: Boolean = true,
+    val showScreenLensOnHome: Boolean = true,
+    val enabledToolIds: List<String> = PocketToolIds.defaultEnabledOrder,
+    val jpyToCnyRate: Double = 0.047,
+    val savedBirthYear: Int = 1998,
+    val personalCard: PersonalAddressCard = PersonalAddressCard(),
+    val customPhraseCards: List<PhraseCardItem> = emptyList(),
+    val customTools: List<CustomPocketTool> = emptyList(),
+    val dismissedBuiltinCustomIds: List<String> = emptyList(),
+)
+
+/**
+ * 统一的高对比和纸全屏亮屏卡片模型：
+ * 供「日文出示卡」「个人地址卡」「应急求助卡」「声明式表单出示卡」与沙箱 JS Bridge 共同复用。
+ */
+data class FullScreenCardPayload(
+    val eyebrow: String,
+    val badge: String,
+    val primaryJa: String,
+    val furigana: String = "",
+    val secondaryZh: String = "",
+    val extraCheckedLines: List<String> = emptyList(),
+    val speakText: String = primaryJa,
+)

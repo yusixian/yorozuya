@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yorozuya.dev/schemas/pocket-tool.schema.json",
+  "title": "PocketToolsConfig",
+  "description": "万事屋便携小工具生态配置、自定义声明式表单工具与本地沙箱微应用唯一事实源（SSOT）。",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "showHomeShelf": {
+      "type": "boolean",
+      "default": true,
+      "description": "是否在首页「记录」左栏展示 2×2 便携快捷位"
+    },
+    "showScreenLensOnHome": {
+      "type": "boolean",
+      "default": true,
+      "description": "是否在首页「记录」左栏保留屏幕翻译快捷入口"
+    },
+    "enabledToolIds": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "按序排列的已启用工具 ID 列表（前 3 项自动置顶到首页 2×2，第 4 格收口为全部工具）"
+    },
+    "jpyToCnyRate": {
+      "type": "number",
+      "default": 0.047,
+      "description": "日元兑人民币默认换算汇率"
+    },
+    "savedBirthYear": {
+      "type": "integer",
+      "default": 1998,
+      "description": "置顶记忆的公历出生年份，用于和历填表速查"
+    },
+    "personalCard": {
+      "type": "object",
+      "description": "个人地址与片假名出示卡（仅存本地，绝不自动发送给 AI）",
+      "properties": {
+        "nameKanji": { "type": "string" },
+        "nameKatakana": { "type": "string" },
+        "postalCode": { "type": "string" },
+        "addressJa": { "type": "string" },
+        "buildingJa": { "type": "string" },
+        "phone": { "type": "string" },
+        "emergencyContact": { "type": "string" },
+        "bloodAndAllergy": { "type": "string" }
+      }
+    },
+    "customPhraseCards": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "category", "zhTitle", "jaText"],
+        "properties": {
+          "id": { "type": "string" },
+          "category": { "type": "string" },
+          "zhTitle": { "type": "string" },
+          "jaText": { "type": "string" },
+          "furigana": { "type": "string" },
+          "zhExplain": { "type": "string" },
+          "pinned": { "type": "boolean" }
+        }
+      }
+    },
+    "customTools": {
+      "type": "array",
+      "description": "AI 一键自制或内置可扩展的双轨小工具（声明式原生表单 / 本地沙箱微应用）",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "subtitle", "kind", "iconKey", "createdAt"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "subtitle": { "type": "string" },
+          "kind": {
+            "type": "string",
+            "enum": ["DECLARATIVE_FORM", "HTML_MICRO_APP"]
+          },
+          "iconKey": { "type": "string" },
+          "builtinTemplate": { "type": "boolean", "default": false },
+          "allowNetwork": {
+            "type": "boolean",
+            "default": false,
+            "description": "仅对 HTML_MICRO_APP 生效：默认严格断网沙箱，开启后允许访问外网"
+          },
+          "formSpec": {
+            "type": "object",
+            "properties": {
+              "systemPrompt": { "type": "string" },
+              "outputMode": {
+                "type": "string",
+                "enum": ["MARKDOWN", "SHOW_CARD"]
+              },
+              "allowImage": { "type": "boolean", "default": false },
+              "submitLabel": { "type": "string" },
+              "fields": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["key", "label", "type"],
+                  "properties": {
+                    "key": { "type": "string" },
+                    "label": { "type": "string" },
+                    "type": {
+                      "type": "string",
+                      "enum": ["TEXT", "MULTILINE", "CHOICE", "SWITCH", "NUMBER"]
+                    },
+                    "placeholder": { "type": "string" },
+                    "defaultValue": { "type": "string" },
+                    "options": {
+                      "type": "array",
+                      "items": { "type": "string" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "htmlContent": {
+            "type": "string",
+            "description": "HTML_MICRO_APP 的单文件自包含 HTML/CSS/JS 源码，自动注入万事屋主题变量与 window.Yorozuya 桥"
+          },
+          "createdAt": { "type": "integer" },
+          "updatedAt": { "type": "integer" }
+        }
+      }
+    }
+  }
+}
