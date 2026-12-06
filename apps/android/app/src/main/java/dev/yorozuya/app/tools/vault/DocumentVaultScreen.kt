@@ -1,0 +1,1398 @@
+package dev.yorozuya.app.tools.vault
+
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import coil.compose.AsyncImage
+import dev.yorozuya.app.core.ai.AiMediaAttachment
+import dev.yorozuya.app.core.theme.LocalYorozuyaColors
+import dev.yorozuya.app.tools.pocket.PersonalAddressCard
+import dev.yorozuya.app.tools.pocket.PocketToolAiAssistEngine
+import dev.yorozuya.app.tools.pocket.ToolAssistModelMode
+import dev.yorozuya.app.tools.pocket.ToolAssistRuntime
+import dev.yorozuya.app.tools.pocket.copyPocketText
+import dev.yorozuya.app.tools.pocket.readCompressedJpegBytes
+import dev.yorozuya.app.ui.components.YorozuyaDialog
+import dev.yorozuya.app.ui.components.YorozuyaGhostButton
+import dev.yorozuya.app.ui.components.YorozuyaGhostIconButton
+import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
+import dev.yorozuya.app.ui.components.YorozuyaLabeledField
+import dev.yorozuya.app.ui.components.YorozuyaSegmentedBar
+import dev.yorozuya.app.ui.components.YorozuyaSwitch
+import dev.yorozuya.app.ui.components.YorozuyaTextField
+import dev.yorozuya.app.ui.components.yorozuyaClickable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.min
+
+/**
+ * 「证件夹」工具主工作台（方向 C：三层压叠左右扇形微露可滑卡包 + 极简档案目录 + 3D 翻面详情）。
+ */
+@Composable
+internal fun DocumentVaultPane(
+    vaultStore: DocumentVaultStore,
+    personalCard: PersonalAddressCard,
+    onSavePersonalCard: (PersonalAddressCard) -> Unit,
+    assistRuntime: ToolAssistRuntime? = null,
+) {
+    val context = LocalContext.current
+    val extColors = LocalYorozuyaColors.current
+    val scope = rememberCoroutineScope()
+    val state by vaultStore.stateFlow.collectAsState()
+
+    val activeItems = remember(state.items) { state.items.filter { it.deletedAt == null } }
+    val cards = remember(activeItems) { activeItems.filter { it.kind == VaultItemKind.CARD } }
+    val files = remember(activeItems) { activeItems.filter { it.kind == VaultItemKind.FILE } }
+    val hasSamples = remember(activeItems) { activeItems.any { it.isSample } }
+
+    var selectedItemId by remember { mutableStateOf<String?>(null) }
+    val selectedItem = remember(activeItems, selectedItemId) {
+        activeItems.firstOrNull { it.id == selectedItemId }
+    }
+    var cardIndex by remember { mutableIntStateOf(0) }
+    var showAddDialog by remember { mutableStateOf(false) }
+    var showSecurityDialog by remember { mutableStateOf(false) }
+
+    // 生物识别 / 系统锁屏保护态
+    var unlocked by remember(state.biometricLockEnabled) { mutableStateOf(!state.biometricLockEnabled) }
+    val credentialLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            unlocked = true
+        }
+    }
+
+    fun requestSystemUnlock() {
+        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        @Suppress("DEPRECATION")
+        val intent = km?.createConfirmDeviceCredentialIntent("解锁证件夹", "请验证指纹、面容或锁屏密码")
+        if (intent != null) {
+            credentialLauncher.launch(intent)
+        } else {
+            unlocked = true
+            Toast.makeText(context, "本机未设置锁屏密码，已直接解锁", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // 浏览证件夹时按开关动态施加 FLAG_SECURE 防截屏，离开后自动恢复
+    DisposableEffect(state.flagSecureEnabled) {
+        val activity = context.findVaultActivity()
+        val window = activity?.window
+        val hadSecure = ((window?.attributes?.flags ?: 0) and WindowManager.LayoutParams.FLAG_SECURE) != 0
+        if (state.flagSecureEnabled) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        onDispose {
+            if (state.flagSecureEnabled && !hadSecure) {
+                window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
+    }
+
+    BackHandler(enabled = selectedItem != null) {
+        selectedItemId = null
+    }
+
+    if (state.biometricLockEnabled && !unlocked) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(extColors.cardSurface)
+                    .border(1.dp, extColors.hairline, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.Lock, null, tint = extColors.brandWarm, modifier = Modifier.size(24.dp))
+            }
+            Spacer(Modifier.height(14.dp))
+            Text("证件夹已锁定", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+            Spacer(Modifier.height(14.dp))
+            YorozuyaIvoryButton(
+                text = "验证解锁",
+                height = 38.dp,
+                onClick = { requestSystemUnlock() },
+            )
+        }
+        return
+    }
+
+    if (selectedItem != null) {
+        VaultItemDetailView(
+            item = selectedItem,
+            vaultStore = vaultStore,
+            personalCard = personalCard,
+            onSavePersonalCard = onSavePersonalCard,
+            assistRuntime = assistRuntime,
+            onBack = { selectedItemId = null },
+            onDeleted = { selectedItemId = null },
+        )
+    } else {
+        if (cards.isNotEmpty() && cardIndex >= cards.size) {
+            cardIndex = 0
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            // 极简顶操作条
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    YorozuyaGhostIconButton(
+                        icon = Icons.Outlined.Lock,
+                        contentDescription = "本机安全设置",
+                        tint = if (state.biometricLockEnabled) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = { showSecurityDialog = true },
+                    )
+                    if (hasSamples) {
+                        YorozuyaGhostButton(
+                            text = "清空示例",
+                            height = 30.dp,
+                            onClick = {
+                                scope.launch {
+                                    vaultStore.clearSampleItems()
+                                    Toast.makeText(context, "已清空示例数据", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                        )
+                    }
+                }
+                YorozuyaIvoryButton(
+                    text = "添加",
+                    icon = Icons.Outlined.Add,
+                    height = 34.dp,
+                    onClick = { showAddDialog = true },
+                )
+            }
+
+            // 上方：三层压叠左右扇形微露可滑卡包
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "证件卡",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (cards.isNotEmpty()) {
+                        Text(
+                            text = "${cardIndex + 1} / ${cards.size}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        )
+                    }
+                }
+
+                if (cards.isEmpty()) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(140.dp)
+                            .yorozuyaClickable(pressedScale = 0.98f) { showAddDialog = true },
+                        shape = RoundedCornerShape(16.dp),
+                        color = extColors.cardSurface,
+                        border = BorderStroke(1.dp, extColors.hairline),
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Icon(Icons.Outlined.Add, null, tint = extColors.brandWarm, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.height(6.dp))
+                            Text("添加第一张证件卡", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                } else {
+                    StackedFannedCardDeck(
+                        cards = cards,
+                        activeIndex = cardIndex,
+                        onIndexChange = { cardIndex = it },
+                        onOpenCard = { item -> selectedItemId = item.id },
+                    )
+                }
+            }
+
+            // 下方：极简档案目录列表
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "重要文件",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "${files.size} 份",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    )
+                }
+
+                if (files.isEmpty()) {
+                    Text(
+                        text = "暂无重要文件，点右上角「添加」录入合同或 PDF。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                } else {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(color = extColors.hairline)
+                        files.forEach { fileItem ->
+                            VaultFileArchiveRow(
+                                item = fileItem,
+                                onClick = { selectedItemId = fileItem.id },
+                                onQuickDownload = {
+                                    scope.launch {
+                                        vaultStore.exportOriginalsToDownloads(fileItem)
+                                            .onSuccess { count ->
+                                                Toast.makeText(context, "已导出 $count 份原件到 Downloads/Yorozuya", Toast.LENGTH_SHORT).show()
+                                            }
+                                            .onFailure { err ->
+                                                Toast.makeText(context, err.message ?: "导出失败", Toast.LENGTH_SHORT).show()
+                                            }
+                                    }
+                                },
+                            )
+                            HorizontalDivider(color = extColors.hairline.copy(alpha = 0.55f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddDialog) {
+        AddVaultItemDialog(
+            onDismiss = { showAddDialog = false },
+            onCreate = { kind, title, eyebrow, theme, expiry, uris ->
+                scope.launch {
+                    vaultStore.createItemFromUris(kind, title, eyebrow, theme, expiry, uris)
+                        .onSuccess { created ->
+                            showAddDialog = false
+                            selectedItemId = created.id
+                            Toast.makeText(context, "已离线存入本机证件夹", Toast.LENGTH_SHORT).show()
+                        }
+                        .onFailure { err ->
+                            Toast.makeText(context, "保存失败：${err.message}", Toast.LENGTH_SHORT).show()
+                        }
+                }
+            },
+        )
+    }
+
+    if (showSecurityDialog) {
+        VaultSecurityDialog(
+            biometricEnabled = state.biometricLockEnabled,
+            flagSecureEnabled = state.flagSecureEnabled,
+            onDismiss = { showSecurityDialog = false },
+            onSave = { bio, sec ->
+                scope.launch {
+                    vaultStore.setSecurityOptions(bio, sec)
+                    showSecurityDialog = false
+                    Toast.makeText(context, "已更新本机安全设置", Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+    }
+}
+
+/**
+ * 三层压叠 + 左右扇形微露 + 跟手倾斜滑动洗到底层的物理叠卡组件（直板机 18dp 安全留白）。
+ */
+@Composable
+private fun StackedFannedCardDeck(
+    cards: List<VaultDocumentItem>,
+    activeIndex: Int,
+    onIndexChange: (Int) -> Unit,
+    onOpenCard: (VaultDocumentItem) -> Unit,
+) {
+    val extColors = LocalYorozuyaColors.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val dragX = remember { Animatable(0f) }
+    val swipeThresholdPx = with(density) { 68.dp.toPx() }
+    val tossDistancePx = with(density) { 260.dp.toPx() }
+
+    val n = cards.size
+    val p = min(1f, abs(dragX.value) / with(density) { 150.dp.toPx() })
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(216.dp)
+                .padding(horizontal = 18.dp, vertical = 4.dp)
+                .pointerInput(n, activeIndex) {
+                    if (n <= 1) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onHorizontalDrag = { _, dragAmount ->
+                            scope.launch { dragX.snapTo(dragX.value + dragAmount) }
+                        },
+                        onDragCancel = {
+                            scope.launch { dragX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
+                        },
+                        onDragEnd = {
+                            val current = dragX.value
+                            if (abs(current) > swipeThresholdPx) {
+                                val dir = if (current < 0f) -1f else 1f
+                                scope.launch {
+                                    dragX.animateTo(dir * tossDistancePx, tween(160))
+                                    val nextIdx = if (dir < 0f) (activeIndex + 1) % n else (activeIndex - 1 + n) % n
+                                    onIndexChange(nextIdx)
+                                    dragX.snapTo(0f)
+                                }
+                            } else {
+                                scope.launch { dragX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
+                            }
+                        },
+                    )
+                },
+        ) {
+            // 从底到顶绘制（最多 3 层）
+            val visibleSlots = min(3, n)
+            for (slot in (visibleSlots - 1) downTo 0) {
+                val itemIdx = (activeIndex + slot) % n
+                val card = cards[itemIdx]
+
+                val baseX = when (slot) {
+                    0 -> 0f
+                    1 -> with(density) { 13.dp.toPx() }
+                    else -> with(density) { -13.dp.toPx() }
+                }
+                val baseY = when (slot) {
+                    0 -> 0f
+                    1 -> with(density) { 11.dp.toPx() }
+                    else -> with(density) { 21.dp.toPx() }
+                }
+                val baseRot = when (slot) {
+                    0 -> 0f
+                    1 -> 2.2f
+                    else -> -2.4f
+                }
+                val baseScale = when (slot) {
+                    0 -> 1f
+                    1 -> 0.945f
+                    else -> 0.895f
+                }
+                val baseAlpha = when (slot) {
+                    0 -> 1f
+                    1 -> 0.94f
+                    else -> 0.84f
+                }
+
+                val targetSlot = (slot - 1).coerceAtLeast(0)
+                val targetX = when (targetSlot) {
+                    0 -> 0f
+                    1 -> with(density) { 13.dp.toPx() }
+                    else -> with(density) { -13.dp.toPx() }
+                }
+                val targetY = when (targetSlot) {
+                    0 -> 0f
+                    1 -> with(density) { 11.dp.toPx() }
+                    else -> with(density) { 21.dp.toPx() }
+                }
+                val targetRot = when (targetSlot) {
+                    0 -> 0f
+                    1 -> 2.2f
+                    else -> -2.4f
+                }
+                val targetScale = when (targetSlot) {
+                    0 -> 1f
+                    1 -> 0.945f
+                    else -> 0.895f
+                }
+
+                val curX = if (slot == 0) dragX.value else baseX + (targetX - baseX) * p
+                val curY = if (slot == 0) abs(dragX.value) * 0.06f else baseY + (targetY - baseY) * p
+                val curRot = if (slot == 0) (dragX.value / with(density) { 22.dp.toPx() }) else baseRot + (targetRot - baseRot) * p
+                val curScale = if (slot == 0) 1f else baseScale + (targetScale - baseScale) * p
+
+                VaultPhysicalCardFace(
+                    item = card,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp)
+                        .graphicsLayer {
+                            translationX = curX
+                            translationY = curY
+                            rotationZ = curRot
+                            scaleX = curScale
+                            scaleY = curScale
+                            alpha = if (slot == 0) 1f else baseAlpha + (1f - baseAlpha) * p * 0.5f
+                        }
+                        .then(
+                            if (slot == 0) {
+                                Modifier.yorozuyaClickable(pressedScale = 0.98f, haptic = true) {
+                                    onOpenCard(card)
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ),
+                )
+            }
+        }
+
+        if (n > 1) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                repeat(n) { idx ->
+                    val on = idx == activeIndex
+                    Box(
+                        modifier = Modifier
+                            .height(5.dp)
+                            .width(if (on) 18.dp else 5.dp)
+                            .clip(CircleShape)
+                            .background(if (on) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
+                            .yorozuyaClickable { onIndexChange(idx) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultPhysicalCardFace(
+    item: VaultDocumentItem,
+    modifier: Modifier = Modifier,
+) {
+    val extColors = LocalYorozuyaColors.current
+    val (bg, fg, stripe) = when (item.cardTheme) {
+        VaultCardTheme.ZAIRYU -> Triple(Color(0xFFF4EFE6), Color(0xFF191714), Color(0xFF476A7C))
+        VaultCardTheme.HOKEN -> Triple(Color(0xFFE8EFEA), Color(0xFF17201A), Color(0xFF4F7A65))
+        VaultCardTheme.DARK_FOLIO -> Triple(Color(0xFF23201D), Color(0xFFF2EDE4), extColors.brandWarm)
+    }
+    val expiry = remember(item.expiryDate) { DocumentVaultEngine.computeExpiryInfo(item.expiryDate) }
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(17.dp),
+        color = bg,
+        border = BorderStroke(1.dp, if (item.cardTheme == VaultCardTheme.DARK_FOLIO) Color(0x1AFFFFFF) else Color(0x18000000)),
+        shadowElevation = 6.dp,
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .background(stripe),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = item.eyebrow.ifBlank { item.title },
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp),
+                        color = fg.copy(alpha = 0.65f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = expiry?.badgeText ?: if (item.isSample) "示例" else "${item.pages.size} 页",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold),
+                        color = fg.copy(alpha = 0.78f),
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold),
+                        color = fg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (item.codeNumber.isNotBlank()) {
+                        Text(
+                            text = item.codeNumber,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                            color = fg.copy(alpha = 0.60f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = item.subtitle.ifBlank { "本机原件" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = fg.copy(alpha = 0.62f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (item.expiryDate.isNotBlank()) {
+                        Text(
+                            text = item.expiryDate,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            color = fg.copy(alpha = 0.72f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultFileArchiveRow(
+    item: VaultDocumentItem,
+    onClick: () -> Unit,
+    onQuickDownload: () -> Unit,
+) {
+    val extColors = LocalYorozuyaColors.current
+    val isPdf = item.pages.any { it.mimeType.contains("pdf", ignoreCase = true) }
+    val pageLabel = if (item.pages.isEmpty()) "示例" else "${item.pages.size}P"
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .yorozuyaClickable(pressedScale = 0.99f) { onClick() }
+            .padding(vertical = 12.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // 微缩纸页叠影图标
+        Box(
+            modifier = Modifier.size(width = 34.dp, height = 42.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (item.pages.size > 1) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            translationX = 5f
+                            translationY = -4f
+                            rotationZ = 3f
+                        }
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(extColors.recessedSurface)
+                        .border(1.dp, extColors.hairline, RoundedCornerShape(5.dp)),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(extColors.cardSurface)
+                    .border(1.dp, extColors.hairline, RoundedCornerShape(5.dp))
+                    .padding(4.dp),
+                contentAlignment = Alignment.BottomStart,
+            ) {
+                Text(
+                    text = if (isPdf) "PDF" else "IMG",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 8.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = extColors.brandWarm,
+                )
+            }
+        }
+
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = listOfNotNull(
+                    item.expiryDate.takeIf { it.isNotBlank() }?.let { "$it 到期" },
+                    item.subtitle.takeIf { it.isNotBlank() && item.expiryDate.isBlank() },
+                    pageLabel,
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        YorozuyaGhostIconButton(
+            icon = Icons.Outlined.ArrowDownward,
+            contentDescription = "下载原件",
+            onClick = onQuickDownload,
+        )
+    }
+}
+
+@Composable
+private fun VaultItemDetailView(
+    item: VaultDocumentItem,
+    vaultStore: DocumentVaultStore,
+    personalCard: PersonalAddressCard,
+    onSavePersonalCard: (PersonalAddressCard) -> Unit,
+    assistRuntime: ToolAssistRuntime?,
+    onBack: () -> Unit,
+    onDeleted: () -> Unit,
+) {
+    val context = LocalContext.current
+    val extColors = LocalYorozuyaColors.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+
+    var pageIndex by remember(item.id) { mutableIntStateOf(0) }
+    var flipped by remember(item.id) { mutableStateOf(false) }
+    var busyText by remember(item.id) { mutableStateOf<String?>(null) }
+    var copiedKey by remember(item.id) { mutableStateOf<String?>(null) }
+    var showSyncConfirm by remember(item.id) { mutableStateOf(false) }
+    var confirmDelete by remember(item.id) { mutableStateOf(false) }
+    var qaQuestion by remember(item.id) { mutableStateOf("") }
+    var qaAnswer by remember(item.id) { mutableStateOf<String?>(null) }
+
+    val flipAngle by animateFloatAsState(
+        targetValue = if (flipped) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+        label = "vaultCardFlip",
+    )
+
+    LaunchedEffect(copiedKey) {
+        if (copiedKey != null) {
+            delay(1300)
+            copiedKey = null
+        }
+    }
+
+    val syncPatches = remember(item.extractedFields) {
+        DocumentVaultEngine.extractAddressCardPatches(item.extractedFields)
+    }
+
+    suspend fun extractOcrForItem(): String {
+        if (assistRuntime == null) return ""
+        val texts = mutableListOf<String>()
+        item.pages.take(3).forEach { page ->
+            val file = vaultStore.resolvePageFile(page)
+            if (file.exists() && !page.mimeType.contains("pdf", ignoreCase = true)) {
+                val uri = Uri.fromFile(file)
+                assistRuntime.onExtractLocalOcr(uri).onSuccess { t ->
+                    if (t.isNotBlank()) texts += t.trim()
+                }
+            }
+        }
+        return texts.joinToString("\n---\n")
+    }
+
+    fun triggerAiExtract() {
+        val rt = assistRuntime
+        if (rt == null) {
+            Toast.makeText(context, "AI 引擎未就绪", Toast.LENGTH_SHORT).show()
+            return
+        }
+        scope.launch {
+            busyText = "AI 正在识别字段…"
+            val mode = PocketToolAiAssistEngine.resolveAssistMode(rt.config)
+            val useLocalOcr = mode == ToolAssistModelMode.ON_DEVICE_LOCAL && !rt.config.toolAssistLocalVision
+            var ocrText = ""
+            val attachments = mutableListOf<AiMediaAttachment>()
+            if (item.pages.isNotEmpty()) {
+                if (useLocalOcr) {
+                    ocrText = extractOcrForItem()
+                } else {
+                    item.pages.take(2).forEach { page ->
+                        val f = vaultStore.resolvePageFile(page)
+                        if (f.exists() && !page.mimeType.contains("pdf", ignoreCase = true)) {
+                            val bytes = withContext(Dispatchers.IO) { readCompressedJpegBytes(context, Uri.fromFile(f)) }
+                            if (bytes != null) attachments += AiMediaAttachment("image/jpeg", bytes, f.name)
+                        }
+                    }
+                }
+            }
+            val (sys, user) = DocumentVaultEngine.buildExtractPrompts(item, ocrText)
+            val res = rt.onAskAssistAi(sys, user, attachments)
+            busyText = null
+            res.onSuccess { raw ->
+                DocumentVaultEngine.parseExtractResponse(raw)
+                    .onSuccess { extracted ->
+                        vaultStore.applyAiExtraction(item.id, extracted)
+                        Toast.makeText(context, "已提取 ${extracted.fields.size} 项字段", Toast.LENGTH_SHORT).show()
+                    }
+                    .onFailure { err -> Toast.makeText(context, "解析失败：${err.message}", Toast.LENGTH_SHORT).show() }
+            }.onFailure { err ->
+                Toast.makeText(context, err.message ?: "AI 识别失败", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        // 顶栏
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                YorozuyaGhostIconButton(
+                    icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = "返回证件夹",
+                    onClick = onBack,
+                )
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            YorozuyaGhostIconButton(
+                icon = Icons.Outlined.DeleteOutline,
+                contentDescription = "删除",
+                onClick = { confirmDelete = true },
+            )
+        }
+
+        // 原图 / 3D 翻面预览舞台
+        val canFlipTwoSides = item.pages.size == 2 || (item.isSample && item.kind == VaultItemKind.CARD)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(210.dp)
+                .graphicsLayer {
+                    rotationY = flipAngle
+                    cameraDistance = 14f * density.density
+                }
+                .yorozuyaClickable(pressedScale = 0.99f) {
+                    if (canFlipTwoSides) flipped = !flipped
+                },
+        ) {
+            val showingBack = flipAngle > 90f
+            val pageToShow = when {
+                item.pages.isEmpty() -> null
+                canFlipTwoSides -> item.pages.getOrNull(if (showingBack) 1 else 0)
+                else -> item.pages.getOrNull(pageIndex.coerceIn(0, item.pages.lastIndex))
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { if (showingBack) rotationY = 180f },
+            ) {
+                if (pageToShow != null && !pageToShow.mimeType.contains("pdf", ignoreCase = true)) {
+                    val file = vaultStore.resolvePageFile(pageToShow)
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = extColors.cardSurface,
+                        border = BorderStroke(1.dp, extColors.hairline),
+                    ) {
+                        AsyncImage(
+                            model = file,
+                            contentDescription = pageToShow.label,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                } else {
+                    VaultPhysicalCardFace(
+                        item = if (showingBack) {
+                            item.copy(
+                                eyebrow = "${item.eyebrow} · 背面",
+                                title = item.extractedFields.firstOrNull { it.key == "addressJa" }?.value ?: item.title,
+                                codeNumber = "本机私有存储",
+                            )
+                        } else {
+                            item
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+
+        // 页码 / 正反面控制栏
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (item.pages.isEmpty()) "示例预览" else "${item.pages.size} 页原件 · 仅存本机",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (canFlipTwoSides) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    YorozuyaGhostButton(
+                        text = if (flipped) "看正面" else "翻到背面",
+                        height = 30.dp,
+                        onClick = { flipped = !flipped },
+                    )
+                }
+            } else if (item.pages.size > 2) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    YorozuyaGhostButton(
+                        text = "上一页",
+                        height = 28.dp,
+                        enabled = pageIndex > 0,
+                        onClick = { pageIndex = (pageIndex - 1).coerceAtLeast(0) },
+                    )
+                    Text(
+                        text = "${pageIndex + 1}/${item.pages.size}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    )
+                    YorozuyaGhostButton(
+                        text = "下一页",
+                        height = 28.dp,
+                        enabled = pageIndex < item.pages.lastIndex,
+                        onClick = { pageIndex = (pageIndex + 1).coerceAtMost(item.pages.lastIndex) },
+                    )
+                }
+            }
+        }
+
+        // 主操作栏：下载原件 / 导出 PDF / AI 识别
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            YorozuyaIvoryButton(
+                text = "下载原件",
+                icon = Icons.Outlined.ArrowDownward,
+                height = 38.dp,
+                enabled = busyText == null,
+                onClick = {
+                    scope.launch {
+                        vaultStore.exportOriginalsToDownloads(item)
+                            .onSuccess { cnt ->
+                                Toast.makeText(context, "已保存 $cnt 份原件到 Downloads/Yorozuya", Toast.LENGTH_SHORT).show()
+                            }
+                            .onFailure { err -> Toast.makeText(context, err.message ?: "导出失败", Toast.LENGTH_SHORT).show() }
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            )
+            YorozuyaGhostButton(
+                text = "PDF",
+                icon = Icons.Outlined.Share,
+                height = 38.dp,
+                enabled = busyText == null,
+                onClick = {
+                    scope.launch {
+                        vaultStore.exportPdfToCache(item)
+                            .onSuccess { pdfFile ->
+                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
+                                val share = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/pdf"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                runCatching { context.startActivity(Intent.createChooser(share, "分享或保存 PDF")) }
+                            }
+                            .onFailure { err -> Toast.makeText(context, err.message ?: "导出 PDF 失败", Toast.LENGTH_SHORT).show() }
+                    }
+                },
+            )
+            YorozuyaGhostButton(
+                text = if (item.extractedFields.isEmpty()) "AI 识别" else "重识",
+                icon = Icons.Outlined.AutoAwesome,
+                height = 38.dp,
+                textColor = extColors.brandWarm,
+                borderColor = extColors.brandWarm.copy(alpha = 0.40f),
+                enabled = busyText == null,
+                onClick = { triggerAiExtract() },
+            )
+        }
+
+        if (busyText != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = extColors.brandWarm)
+                Text(busyText!!, style = MaterialTheme.typography.labelMedium, color = extColors.brandWarm)
+            }
+        }
+
+        // 已提取字段列表 + 一键同步地址卡
+        if (item.extractedFields.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "识别字段",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (syncPatches.isNotEmpty()) {
+                        YorozuyaGhostButton(
+                            text = "同步到地址卡",
+                            height = 28.dp,
+                            textColor = extColors.brandWarm,
+                            borderColor = extColors.brandWarm.copy(alpha = 0.40f),
+                            onClick = { showSyncConfirm = !showSyncConfirm },
+                        )
+                    }
+                }
+
+                AnimatedVisibility(visible = showSyncConfirm) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = extColors.brandWarm.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.35f)),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "确认将以下 ${syncPatches.size} 项写入「地址 & 片假名卡」？",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = extColors.brandWarm,
+                            )
+                            syncPatches.forEach { (k, v) ->
+                                Text("$k → $v", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                YorozuyaGhostButton(text = "取消", height = 30.dp, onClick = { showSyncConfirm = false })
+                                Spacer(Modifier.width(8.dp))
+                                YorozuyaIvoryButton(
+                                    text = "确认写入",
+                                    height = 30.dp,
+                                    onClick = {
+                                        val next = personalCard.copy(
+                                            nameKanji = syncPatches["nameKanji"] ?: personalCard.nameKanji,
+                                            nameKatakana = syncPatches["nameKatakana"] ?: personalCard.nameKatakana,
+                                            postalCode = syncPatches["postalCode"] ?: personalCard.postalCode,
+                                            addressJa = syncPatches["addressJa"] ?: personalCard.addressJa,
+                                            buildingJa = syncPatches["buildingJa"] ?: personalCard.buildingJa,
+                                            phone = syncPatches["phone"] ?: personalCard.phone,
+                                        )
+                                        onSavePersonalCard(next)
+                                        showSyncConfirm = false
+                                        Toast.makeText(context, "已同步写入地址 & 片假名卡", Toast.LENGTH_SHORT).show()
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = extColors.hairline)
+                item.extractedFields.forEach { field ->
+                    val isCopied = copiedKey == field.key
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .yorozuyaClickable {
+                                copyPocketText(context, field.value, "已复制：${field.label}")
+                                copiedKey = field.key
+                            }
+                            .padding(vertical = 10.dp, horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = field.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = field.value,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Icon(
+                                imageVector = if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                contentDescription = "复制",
+                                tint = if (isCopied) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = extColors.hairline.copy(alpha = 0.55f))
+                }
+            }
+        }
+
+        // 文件类支持条款速问
+        if (item.kind == VaultItemKind.FILE && assistRuntime != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "条款速问",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    YorozuyaTextField(
+                        value = qaQuestion,
+                        onValueChange = { qaQuestion = it },
+                        placeholder = "例如：解约要提前多久通知？",
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    YorozuyaIvoryButton(
+                        text = "问 AI",
+                        height = 38.dp,
+                        enabled = busyText == null && qaQuestion.isNotBlank(),
+                        onClick = {
+                            val q = qaQuestion.trim()
+                            scope.launch {
+                                busyText = "正在查阅文件条款…"
+                                val ocr = extractOcrForItem()
+                                val (sys, user) = DocumentVaultEngine.buildContractQaPrompts(item, q, ocr)
+                                val res = assistRuntime.onAskAssistAi(sys, user, emptyList())
+                                busyText = null
+                                res.onSuccess { ans -> qaAnswer = ans }
+                                    .onFailure { err -> Toast.makeText(context, err.message ?: "追问失败", Toast.LENGTH_SHORT).show() }
+                            }
+                        },
+                    )
+                }
+                if (!qaAnswer.isNullOrBlank()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = extColors.cardSurface,
+                        border = BorderStroke(1.dp, extColors.hairline),
+                    ) {
+                        Text(
+                            text = qaAnswer!!,
+                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (confirmDelete) {
+        YorozuyaDialog(
+            title = "删除「${item.title}」？",
+            onDismissRequest = { confirmDelete = false },
+            actions = {
+                YorozuyaGhostButton(text = "取消", height = 36.dp, onClick = { confirmDelete = false })
+                YorozuyaIvoryButton(
+                    text = "删除",
+                    height = 36.dp,
+                    onClick = {
+                        scope.launch {
+                            vaultStore.deleteItem(item.id)
+                            confirmDelete = false
+                            onDeleted()
+                            Toast.makeText(context, "已删除", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
+            },
+        ) {
+            Text(
+                text = "将从本机证件夹列表中移除该条目。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AddVaultItemDialog(
+    onDismiss: () -> Unit,
+    onCreate: (
+        kind: VaultItemKind,
+        title: String,
+        eyebrow: String,
+        theme: VaultCardTheme,
+        expiryDate: String,
+        uris: List<Uri>,
+    ) -> Unit,
+) {
+    val extColors = LocalYorozuyaColors.current
+    var kind by remember { mutableStateOf(VaultItemKind.CARD) }
+    var title by remember { mutableStateOf("") }
+    var eyebrow by remember { mutableStateOf("") }
+    var expiryDate by remember { mutableStateOf("") }
+    var cardTheme by remember { mutableStateOf(VaultCardTheme.ZAIRYU) }
+    var selectedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+
+    val multiPhotoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 20),
+    ) { uris ->
+        if (uris.isNotEmpty()) selectedUris = uris
+    }
+    val pdfPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isNotEmpty()) selectedUris = uris
+    }
+
+    YorozuyaDialog(
+        title = "添加到证件夹",
+        onDismissRequest = onDismiss,
+        actions = {
+            YorozuyaGhostButton(text = "取消", height = 36.dp, onClick = onDismiss)
+            YorozuyaIvoryButton(
+                text = "存入本机",
+                height = 36.dp,
+                enabled = title.isNotBlank() || selectedUris.isNotEmpty(),
+                onClick = { onCreate(kind, title, eyebrow, cardTheme, expiryDate, selectedUris) },
+            )
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            YorozuyaSegmentedBar(
+                options = VaultItemKind.entries.map { it.label },
+                selectedIndex = VaultItemKind.entries.indexOf(kind),
+                onSelect = { idx -> kind = VaultItemKind.entries[idx] },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            YorozuyaLabeledField(
+                label = "名称",
+                value = title,
+                onValueChange = { title = it },
+                placeholder = if (kind == VaultItemKind.CARD) "例如：在留卡 / 健康保险证 / 证件照" else "例如：租房契约书 / 在留资格 COE",
+                singleLine = true,
+            )
+            YorozuyaLabeledField(
+                label = "到期日（可选，YYYY-MM-DD）",
+                value = expiryDate,
+                onValueChange = { expiryDate = it },
+                placeholder = "例如：2027-07-12",
+                singleLine = true,
+            )
+            if (kind == VaultItemKind.CARD) {
+                YorozuyaSegmentedBar(
+                    options = listOf("象牙卡", "雾青卡", "墨石卡"),
+                    selectedIndex = VaultCardTheme.entries.indexOf(cardTheme),
+                    onSelect = { idx -> cardTheme = VaultCardTheme.entries[idx] },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                YorozuyaGhostButton(
+                    text = "选照片 (可多选)",
+                    icon = Icons.Outlined.PhotoLibrary,
+                    height = 36.dp,
+                    onClick = {
+                        multiPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                YorozuyaGhostButton(
+                    text = "导入 PDF",
+                    icon = Icons.Outlined.Description,
+                    height = 36.dp,
+                    onClick = { pdfPicker.launch(arrayOf("application/pdf", "image/*")) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (selectedUris.isNotEmpty()) {
+                Text(
+                    text = "已选择 ${selectedUris.size} 份原件，将无损存入本机私有目录。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = extColors.brandWarm,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultSecurityDialog(
+    biometricEnabled: Boolean,
+    flagSecureEnabled: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (Boolean, Boolean) -> Unit,
+) {
+    var bio by remember(biometricEnabled) { mutableStateOf(biometricEnabled) }
+    var sec by remember(flagSecureEnabled) { mutableStateOf(flagSecureEnabled) }
+    YorozuyaDialog(
+        title = "本机安全",
+        onDismissRequest = onDismiss,
+        actions = {
+            YorozuyaGhostButton(text = "取消", height = 36.dp, onClick = onDismiss)
+            YorozuyaIvoryButton(text = "保存", height = 36.dp, onClick = { onSave(bio, sec) })
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("进入时指纹 / 锁屏验证", style = MaterialTheme.typography.bodyMedium)
+                YorozuyaSwitch(checked = bio, onCheckedChange = { bio = it })
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("浏览证件时防截屏", style = MaterialTheme.typography.bodyMedium)
+                YorozuyaSwitch(checked = sec, onCheckedChange = { sec = it })
+            }
+        }
+    }
+}
+
+private tailrec fun Context.findVaultActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findVaultActivity()
+    else -> null
+}
