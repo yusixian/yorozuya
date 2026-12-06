@@ -58,6 +58,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Translate
@@ -71,6 +72,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -100,6 +102,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import dev.yorozuya.app.core.speech.JapaneseTtsPlayer
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -634,7 +637,7 @@ internal fun FloatingResultCardOverlay(
     var peekingOriginal by remember { mutableStateOf(false) }
     var resizingAnchor by remember { mutableStateOf(false) }
     var liveAnchorRect by remember(state.targetRect) { mutableStateOf(state.targetRect) }
-    var speakingWord by remember(state.sourceText) { mutableStateOf<String?>(null) }
+    val ttsState by JapaneseTtsPlayer.playbackState.collectAsState()
 
     DisposableEffect(Unit) {
         onDispose {
@@ -880,7 +883,7 @@ internal fun FloatingResultCardOverlay(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 furiganaEntries.forEach { entry ->
-                                    val activeSpeak = speakingWord == entry.surface
+                                    val activeSpeak = ttsState.isSpeaking && ttsState.activeText == entry.surface.trim()
                                     Row(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(9.dp))
@@ -893,10 +896,7 @@ internal fun FloatingResultCardOverlay(
                                                 if (activeSpeak) LensAmber else LensAmber.copy(alpha = 0.30f),
                                                 RoundedCornerShape(9.dp),
                                             )
-                                            .clickable {
-                                                speakingWord = entry.surface
-                                                onSpeakText(entry.surface)
-                                            }
+                                            .clickable { onSpeakText(entry.surface) }
                                             .padding(horizontal = 8.dp, vertical = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -913,9 +913,9 @@ internal fun FloatingResultCardOverlay(
                                             fontSize = 10.5.sp,
                                         )
                                         Icon(
-                                            imageVector = Icons.AutoMirrored.Outlined.VolumeUp,
-                                            contentDescription = "朗读 ${entry.surface}",
-                                            tint = LensAmber.copy(alpha = 0.85f),
+                                            imageVector = if (activeSpeak) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp,
+                                            contentDescription = if (activeSpeak) "停止朗读" else "朗读 ${entry.surface}",
+                                            tint = LensAmber.copy(alpha = 0.9f),
                                             modifier = Modifier.size(11.dp),
                                         )
                                     }
@@ -1000,26 +1000,37 @@ internal fun FloatingResultCardOverlay(
                         }
 
                         if (state.sourceText.isNotBlank()) {
+                            val isSpeakingSource = ttsState.isSpeaking && ttsState.activeText == state.sourceText.trim()
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(Color(0x14F4EFE6))
-                                    .clickable { onSpeakText(state.sourceText) }
+                                    .background(if (isSpeakingSource) LensAmber.copy(alpha = 0.26f) else Color(0x14F4EFE6))
+                                    .then(
+                                        if (isSpeakingSource) Modifier.border(1.dp, LensAmber.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                                        else Modifier,
+                                    )
+                                    .clickable {
+                                        if (ttsState.isSpeaking && isSpeakingSource) {
+                                            JapaneseTtsPlayer.stop()
+                                        } else {
+                                            onSpeakText(state.sourceText)
+                                        }
+                                    }
                                     .padding(horizontal = 9.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.VolumeUp,
-                                    contentDescription = "朗读原文",
+                                    imageVector = if (isSpeakingSource) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp,
+                                    contentDescription = if (isSpeakingSource) "停止朗读" else "朗读原文",
                                     tint = LensAmber,
                                     modifier = Modifier.size(12.dp),
                                 )
                                 Text(
-                                    text = "朗读",
-                                    color = LensTextPrimary,
+                                    text = if (isSpeakingSource) "停止" else "朗读",
+                                    color = if (isSpeakingSource) LensIvory else LensTextPrimary,
                                     fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    fontWeight = if (isSpeakingSource) FontWeight.SemiBold else FontWeight.Medium,
                                 )
                             }
 
@@ -1777,6 +1788,7 @@ internal fun FullScreenBilingualOverlay(
     var showBilingualSheet by remember(readingMode) {
         mutableStateOf(readingMode == LensReadingMode.LEARNING)
     }
+    val ttsState by JapaneseTtsPlayer.playbackState.collectAsState()
     var peekingOriginal by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
         onDispose { peekingOriginal = false }
@@ -1913,10 +1925,11 @@ internal fun FullScreenBilingualOverlay(
                                         lineHeight = ((fontSizeSp - 2f).coerceAtLeast(11.5f) * 1.48f).sp,
                                         modifier = Modifier.weight(1f),
                                     )
+                                    val isPlayingThis = ttsState.isSpeaking && ttsState.activeText == item.node.text.trim()
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Outlined.VolumeUp,
-                                        contentDescription = "朗读第 ${idx + 1} 段",
-                                        tint = LensAmber.copy(alpha = 0.8f),
+                                        imageVector = if (isPlayingThis) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp,
+                                        contentDescription = if (isPlayingThis) "停止朗读" else "朗读第 ${idx + 1} 段",
+                                        tint = if (isPlayingThis) LensIvory else LensAmber.copy(alpha = 0.8f),
                                         modifier = Modifier
                                             .padding(start = 8.dp, top = 2.dp)
                                             .size(14.dp),
@@ -2030,6 +2043,32 @@ internal fun FullScreenBilingualOverlay(
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
+            }
+
+            if (ttsState.isSpeaking) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(LensAmber.copy(alpha = 0.26f))
+                        .border(1.dp, LensAmber.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                        .clickable { JapaneseTtsPlayer.stop() }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Stop,
+                        contentDescription = "停止朗读",
+                        tint = LensAmber,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = "停读",
+                        color = LensIvory,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
 
             Row(
@@ -2571,11 +2610,17 @@ internal fun WordPickerOverlay(
                         modifier = Modifier.weight(1f),
                         onClick = { onCopySelected(selectedText) },
                     )
+                    val pickerTtsState by JapaneseTtsPlayer.playbackState.collectAsState()
+                    val pickerSpeaking = pickerTtsState.isSpeaking
                     CardActionPill(
-                        label = "朗读",
-                        icon = Icons.AutoMirrored.Outlined.VolumeUp,
+                        label = if (pickerSpeaking) "停止" else "朗读",
+                        icon = if (pickerSpeaking) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp,
+                        highlighted = pickerSpeaking,
                         modifier = Modifier.weight(1f),
-                        onClick = { onSpeakSelected(selectedText) },
+                        onClick = {
+                            if (pickerSpeaking) JapaneseTtsPlayer.stop()
+                            else onSpeakSelected(selectedText)
+                        },
                     )
                     CardActionPill(
                         label = "查译",

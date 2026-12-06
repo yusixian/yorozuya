@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.LocalHospital
 import androidx.compose.material.icons.outlined.MedicalServices
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.ShoppingBag
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Straighten
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.HorizontalDivider
@@ -48,6 +49,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,7 +124,7 @@ internal fun rememberJapaneseTts(): (String, Boolean) -> Unit {
     }
     return remember(appContext) {
         { text, slow ->
-            JapaneseTtsPlayer.speak(appContext, text, slow)
+            JapaneseTtsPlayer.toggleSpeak(appContext, text, slow)
         }
     }
 }
@@ -156,6 +159,7 @@ fun FullScreenShowCardOverlay(
             }
         }
         onDispose {
+            JapaneseTtsPlayer.stop()
             if (window != null && originalBrightness != null) {
                 runCatching {
                     val attrs = window.attributes
@@ -309,6 +313,8 @@ fun FullScreenShowCardOverlay(
                     }
 
                     // 底部操作条
+                    val ttsState by JapaneseTtsPlayer.playbackState.collectAsState()
+                    val isSpeakingCard = ttsState.isSpeaking && ttsState.activeText == payload.speakText.trim()
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -317,22 +323,26 @@ fun FullScreenShowCardOverlay(
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(inkDark)
+                                .background(if (isSpeakingCard) Color(0xFFB84A39) else inkDark)
                                 .yorozuyaClickable(pressedScale = 0.95f, haptic = true) {
-                                    onSpeak(payload.speakText, true)
+                                    if (isSpeakingCard) {
+                                        JapaneseTtsPlayer.stop()
+                                    } else {
+                                        onSpeak(payload.speakText, true)
+                                    }
                                 }
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.VolumeUp,
-                                contentDescription = "慢速日语朗读",
+                                imageVector = if (isSpeakingCard) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp,
+                                contentDescription = if (isSpeakingCard) "停止朗读" else "慢速日语朗读",
                                 tint = washiPaper,
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = "日语朗读（慢速）",
+                                text = if (isSpeakingCard) "停止朗读" else "日语朗读（慢速）",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 color = washiPaper,
                             )

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -44,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.yorozuya.app.core.speech.JapaneseTtsPlayer
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.ui.components.YorozuyaCard
 import dev.yorozuya.app.ui.components.YorozuyaCheckbox
@@ -276,17 +279,25 @@ internal fun PhraseCardToolPane(
                         }
                     }
                 }
+                val phraseTtsState by JapaneseTtsPlayer.playbackState.collectAsState()
+                val isSpeakingPhrase = phraseTtsState.isSpeaking && phraseTtsState.activeText == activeCard.jaText.trim()
+                LaunchedEffect(activeCard.id) {
+                    JapaneseTtsPlayer.stop()
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     YorozuyaGhostButton(
-                        text = "慢速朗读",
-                        icon = Icons.AutoMirrored.Outlined.VolumeUp,
+                        text = if (isSpeakingPhrase) "停止朗读" else "慢速朗读",
+                        icon = if (isSpeakingPhrase) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp,
                         height = 38.dp,
-                        textColor = Color(0xFF191512),
-                        borderColor = Color(0x33191512),
-                        onClick = { onSpeak(activeCard.jaText, true) },
+                        textColor = if (isSpeakingPhrase) Color(0xFFB84A39) else Color(0xFF191512),
+                        borderColor = if (isSpeakingPhrase) Color(0x88B84A39) else Color(0x33191512),
+                        onClick = {
+                            if (isSpeakingPhrase) JapaneseTtsPlayer.stop()
+                            else onSpeak(activeCard.jaText, true)
+                        },
                         modifier = Modifier.weight(1f),
                     )
                     YorozuyaIvoryButton(
@@ -1394,11 +1405,16 @@ internal fun GojuonToolPane(
                         color = extColors.brandWarm,
                         modifier = Modifier.weight(1f),
                     )
+                    val gojuonTtsState by JapaneseTtsPlayer.playbackState.collectAsState()
+                    val isSpeakingWord = gojuonTtsState.isSpeaking && gojuonTtsState.activeText == lookupInput.trim()
                     YorozuyaGhostButton(
-                        text = "朗读整词",
-                        icon = Icons.AutoMirrored.Outlined.VolumeUp,
+                        text = if (isSpeakingWord) "停止" else "朗读整词",
+                        icon = if (isSpeakingWord) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp,
                         height = 30.dp,
-                        onClick = { onSpeak(lookupInput.trim(), true) },
+                        onClick = {
+                            if (isSpeakingWord) JapaneseTtsPlayer.stop()
+                            else onSpeak(lookupInput.trim(), true)
+                        },
                     )
                 }
                 Spacer(Modifier.height(6.dp))
@@ -1476,11 +1492,16 @@ internal fun GojuonToolPane(
                     }
                 }
                 Spacer(Modifier.width(10.dp))
+                val kanaTtsState by JapaneseTtsPlayer.playbackState.collectAsState()
+                val isSpeakingKana = kanaTtsState.isSpeaking && kanaTtsState.activeText == selected.hira
                 YorozuyaIvoryButton(
-                    text = "发音",
-                    icon = Icons.AutoMirrored.Outlined.VolumeUp,
+                    text = if (isSpeakingKana) "停止" else "发音",
+                    icon = if (isSpeakingKana) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp,
                     height = 36.dp,
-                    onClick = { onSpeak(selected.hira, false) },
+                    onClick = {
+                        if (isSpeakingKana) JapaneseTtsPlayer.stop()
+                        else onSpeak(selected.hira, false)
+                    },
                 )
             }
         }

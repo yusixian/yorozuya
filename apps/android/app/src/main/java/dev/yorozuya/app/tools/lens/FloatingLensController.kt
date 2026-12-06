@@ -1193,6 +1193,9 @@ object FloatingLensController {
     ) {
         val ctx = hostContext ?: return
         val wm = windowManager ?: return
+        if (overlayModeState.value != mode) {
+            JapaneseTtsPlayer.stop()
+        }
         overlayModeState.value = mode
 
         // 彻底根治双耳标重叠 Bug：进入轮盘/框选/取字/快捷设置时隐藏原耳标
@@ -1614,6 +1617,7 @@ object FloatingLensController {
     }
 
     private fun dismissStage() {
+        JapaneseTtsPlayer.stop()
         activeTranslationJob?.cancel()
         dragOcrJob?.cancel()
         frozenCropOcrJob?.cancel()
@@ -1819,7 +1823,7 @@ object FloatingLensController {
 
     private fun speakJapanese(context: Context, text: String) {
         if (text.isBlank()) return
-        JapaneseTtsPlayer.speak(context, text, slow = false)
+        JapaneseTtsPlayer.toggleSpeak(context, text, slow = false)
     }
 
     private fun getScreenSizePx(context: Context): Pair<Int, Int> {

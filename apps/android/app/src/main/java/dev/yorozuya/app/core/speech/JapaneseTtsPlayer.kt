@@ -17,6 +17,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -28,6 +31,11 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
+
+data class TtsPlaybackState(
+    val isSpeaking: Boolean = false,
+    val activeText: String = "",
+)
 
 /**
  * 全应用统一的日语朗读播放器（便携小工具、全屏出示卡、五十音与浮镜译共用）。
@@ -65,6 +73,8 @@ object JapaneseTtsPlayer {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val playSeq = AtomicLong(0L)
+    private val _playbackState = MutableStateFlow(TtsPlaybackState())
+    val playbackState: StateFlow<TtsPlaybackState> = _playbackState.asStateFlow()
 
     @Volatile
     private var appContext: Context? = null
@@ -121,6 +131,20 @@ object JapaneseTtsPlayer {
     }
 
     /**
+     * 切换朗读/停止：若当前正在朗读同一段文本则立即打断停止，否则打断旧播报并朗读新文本。
+     */
+    fun toggleSpeak(context: Context, text: String, slow: Boolean = false) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        val cur = _playbackState.value
+        if (cur.isSpeaking && cur.activeText == trimmed) {
+            stop()
+            return
+        }
+        speak(context, trimmed, slow)
+    }
+
+    /**
      * 朗读日文文本。
      * @param slow true 为慢速（0.78x，适合外放给对方听或跟读），false 为常速（1.0x）。
      */
@@ -132,6 +156,7 @@ object JapaneseTtsPlayer {
         val seq = playSeq.incrementAndGet()
         warnIfMediaVolumeMuted(app)
         stopAudioOnly()
+        _playbackState.value = TtsPlaybackState(isSpeaking = true, activeText = trimmed)
 
         var action: (() -> Unit)? = null
         synchronized(lock) {
@@ -181,6 +206,13 @@ object JapaneseTtsPlayer {
             activeUtterances.clear()
         }
         stopAudioOnly()
+        _playbackState.value = TtsPlaybackState()
+    }
+
+    private fun clearStateIfSeqMatches(seq: Long) {
+        if (playSeq.get() == seq) {
+            _playbackState.value = TtsPlaybackState()
+        }
     }
 
     private fun stopAudioOnly() {
@@ -419,8 +451,22 @@ object JapaneseTtsPlayer {
             override fun onDone(utteranceId: String?) {
                 startWatchdogJob?.cancel()
                 startWatchdogJob = null
-                if (utteranceId != null) {
+                val finished = if (utteranceId != null) {
                     synchronized(lock) { activeUtterances.remove(utteranceId) }
+                } else null
+                if (finished != null) {
+                    clearStateIfSeqMatches(finished.seq)
+                }
+            }
+
+            override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                startWatchdogJob?.cancel()
+                startWatchdogJob = null
+                val stopped = if (utteranceId != null) {
+                    synchronized(lock) { activeUtterances.remove(utteranceId) }
+                } else null
+                if (stopped != null) {
+                    clearStateIfSeqMatches(stopped.seq)
                 }
             }
 
@@ -495,36 +541,40 @@ object JapaneseTtsPlayer {
     private fun launchNetworkFallback(app: Context, req: SpeakRequest) {
         fallbackJob?.cancel()
         fallbackJob = scope.launch {
-            if (req.seq != playSeq.get()) return@launch
-            val segments = splitJapaneseForTts(req.text)
-            if (segments.isEmpty()) return@launch
-
-            val cacheDir = File(app.cacheDir, CACHE_DIR_NAME).apply { mkdirs() }
-            val files = ArrayList<File>(segments.size)
-            for (segment in segments) {
+            try {
                 if (req.seq != playSeq.get()) return@launch
-                val audioFile = fetchOrGetCachedAudio(cacheDir, segment)
-                if (audioFile != null) {
-                    files += audioFile
-                }
-            }
+                val segments = splitJapaneseForTts(req.text)
+                if (segments.isEmpty()) return@launch
 
-            if (files.isEmpty()) {
-                if (req.seq == playSeq.get()) {
-                    showToastThrottled(
-                        app,
-                        "本机未安装日语语音包且当前无法联网播报，请在系统「文字转语音」设置中下载日语语音",
-                    )
+                val cacheDir = File(app.cacheDir, CACHE_DIR_NAME).apply { mkdirs() }
+                val files = ArrayList<File>(segments.size)
+                for (segment in segments) {
+                    if (req.seq != playSeq.get()) return@launch
+                    val audioFile = fetchOrGetCachedAudio(cacheDir, segment)
+                    if (audioFile != null) {
+                        files += audioFile
+                    }
                 }
-                return@launch
-            }
 
-            for (file in files) {
-                if (req.seq != playSeq.get()) return@launch
-                val ok = playAudioFile(file, req.slow, req.seq)
-                if (!ok) break
+                if (files.isEmpty()) {
+                    if (req.seq == playSeq.get()) {
+                        showToastThrottled(
+                            app,
+                            "本机未安装日语语音包且当前无法联网播报，请在系统「文字转语音」设置中下载日语语音",
+                        )
+                    }
+                    return@launch
+                }
+
+                for (file in files) {
+                    if (req.seq != playSeq.get()) return@launch
+                    val ok = playAudioFile(file, req.slow, req.seq)
+                    if (!ok) break
+                }
+                trimCacheIfNeeded(cacheDir)
+            } finally {
+                clearStateIfSeqMatches(req.seq)
             }
-            trimCacheIfNeeded(cacheDir)
         }
     }
 
