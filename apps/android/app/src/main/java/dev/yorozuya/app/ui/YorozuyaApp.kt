@@ -838,8 +838,18 @@ fun YorozuyaApp(
                             ) { section ->
                                 when (section) {
                                     ActiveSection.RECORDS -> {
-                                        Row(modifier = Modifier.fillMaxSize()) {
-                                            if (sidebarExpanded) {
+                                        dev.yorozuya.app.ui.components.YorozuyaResizableSplitPane(
+                                            paneKey = "records",
+                                            defaultWidthDp = 268.dp,
+                                            minWidthDp = 204.dp,
+                                            maxWidthDp = 380.dp,
+                                            maxWidthFraction = 0.48f,
+                                            collapseThresholdDp = 148.dp,
+                                            collapsedWidthDp = 0.dp,
+                                            collapseLabel = "松手收起记录列表",
+                                            externalCollapsed = !sidebarExpanded,
+                                            onExternalCollapsedChange = { collapsed -> sidebarExpanded = !collapsed },
+                                            leftContent = { onCollapse ->
                                                 RecordListPane(
                                                     records = filteredRecords,
                                                     allRecords = records,
@@ -860,18 +870,11 @@ fun YorozuyaApp(
                                                     pocketConfig = pocketConfig,
                                                     onOpenPocketTool = openPocketTool,
                                                     onOpenToolsTab = openToolsTab,
-                                                    onCollapseSidebar = { sidebarExpanded = false },
-                                                    modifier = Modifier
-                                                        .width(268.dp)
-                                                        .fillMaxHeight(),
+                                                    onCollapseSidebar = onCollapse,
+                                                    modifier = Modifier.fillMaxSize(),
                                                 )
-                                                VerticalDivider(color = extColors.hairline)
-                                            }
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .fillMaxHeight(),
-                                            ) {
+                                            },
+                                            rightContent = { _, _ ->
                                                 RecordDetailOrWelcome(
                                                     selectedRecord = selectedRecord,
                                                     isTabletop = posture.isTabletop,
@@ -880,8 +883,8 @@ fun YorozuyaApp(
                                                     onOpenVision = { navigateToSection(ActiveSection.VISION, false) },
                                                     onOpenAudio = { navigateToSection(ActiveSection.AUDIO, false) },
                                                 )
-                                            }
-                                        }
+                                            },
+                                        )
                                     }
                                     ActiveSection.VISION -> visionContent()
                                     ActiveSection.AUDIO -> audioContent()
@@ -917,8 +920,18 @@ fun YorozuyaApp(
                             ) { section ->
                                 when (section) {
                                     ActiveSection.RECORDS -> {
-                                        Row(modifier = Modifier.fillMaxSize()) {
-                                            if (sidebarExpanded) {
+                                        dev.yorozuya.app.ui.components.YorozuyaResizableSplitPane(
+                                            paneKey = "records",
+                                            defaultWidthDp = 268.dp,
+                                            minWidthDp = 204.dp,
+                                            maxWidthDp = 380.dp,
+                                            maxWidthFraction = 0.48f,
+                                            collapseThresholdDp = 148.dp,
+                                            collapsedWidthDp = 0.dp,
+                                            collapseLabel = "松手收起记录列表",
+                                            externalCollapsed = !sidebarExpanded,
+                                            onExternalCollapsedChange = { collapsed -> sidebarExpanded = !collapsed },
+                                            leftContent = { onCollapse ->
                                                 RecordListPane(
                                                     records = filteredRecords,
                                                     allRecords = records,
@@ -939,18 +952,11 @@ fun YorozuyaApp(
                                                     pocketConfig = pocketConfig,
                                                     onOpenPocketTool = openPocketTool,
                                                     onOpenToolsTab = openToolsTab,
-                                                    onCollapseSidebar = { sidebarExpanded = false },
-                                                    modifier = Modifier
-                                                        .width(268.dp)
-                                                        .fillMaxHeight(),
+                                                    onCollapseSidebar = onCollapse,
+                                                    modifier = Modifier.fillMaxSize(),
                                                 )
-                                                VerticalDivider(color = extColors.hairline)
-                                            }
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .fillMaxHeight(),
-                                            ) {
+                                            },
+                                            rightContent = { _, _ ->
                                                 RecordDetailOrWelcome(
                                                     selectedRecord = selectedRecord,
                                                     isTabletop = posture.isTabletop,
@@ -959,8 +965,8 @@ fun YorozuyaApp(
                                                     onOpenVision = { navigateToSection(ActiveSection.VISION, false) },
                                                     onOpenAudio = { navigateToSection(ActiveSection.AUDIO, false) },
                                                 )
-                                            }
-                                        }
+                                            },
+                                        )
                                     }
                                     ActiveSection.VISION -> visionContent()
                                     ActiveSection.AUDIO -> audioContent()

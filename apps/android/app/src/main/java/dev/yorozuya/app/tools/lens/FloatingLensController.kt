@@ -103,6 +103,8 @@ object FloatingLensController {
     private var lastCropRectBitmapSpace: ScreenRect? = null
     private var lastUnpinnedCardX: Int? = null
     private var lastUnpinnedCardY: Int? = null
+    private var customCardWidthPx: Int? = null
+    private var customCardHeightPx: Int? = null
 
     // Compose 响应式状态
     private val configState = mutableStateOf(ScreenLensConfig())
@@ -1349,7 +1351,7 @@ object FloatingLensController {
 
         if (pinned) {
             params.width = placement.width
-            params.height = WindowManager.LayoutParams.WRAP_CONTENT
+            params.height = placement.customHeightPx ?: WindowManager.LayoutParams.WRAP_CONTENT
             params.x = lastUnpinnedCardX ?: placement.x
             params.y = lastUnpinnedCardY ?: placement.y
             params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -1377,6 +1379,25 @@ object FloatingLensController {
         val (sw, sh) = getScreenSizePx(ctx)
         params.x = (params.x + dx.roundToInt()).coerceIn(0, (sw - params.width).coerceAtLeast(0))
         params.y = (params.y + dy.roundToInt()).coerceIn(dpToPx(ctx, 28), (sh - dpToPx(ctx, 140)).coerceAtLeast(60))
+        runCatching { wm.updateViewLayout(view, params) }
+    }
+
+    private fun resizePinnedWindowTo(widthPx: Int, heightPx: Int?) {
+        val ctx = hostContext ?: return
+        val wm = windowManager ?: return
+        val view = stageView ?: return
+        val params = stageParams ?: return
+        val (sw, sh) = getScreenSizePx(ctx)
+        val minW = dpToPx(ctx, 248)
+        val maxW = (sw - dpToPx(ctx, 20)).coerceAtLeast(minW)
+        val minH = dpToPx(ctx, 168)
+        val maxH = (sh * 0.76f).roundToInt().coerceAtLeast(minH)
+
+        val clampedW = widthPx.coerceIn(minW, maxW)
+        val clampedH = heightPx?.coerceIn(minH, maxH)
+        params.width = clampedW
+        params.height = clampedH ?: WindowManager.LayoutParams.WRAP_CONTENT
+        params.x = params.x.coerceIn(0, (sw - clampedW).coerceAtLeast(0))
         runCatching { wm.updateViewLayout(view, params) }
     }
 
@@ -1608,6 +1629,61 @@ object FloatingLensController {
                                 },
                                 onPinnedWindowDrag = { dx, dy ->
                                     movePinnedWindowBy(dx, dy)
+                                },
+                                onCardSizeChanged = { widthPx, heightPx ->
+                                    customCardWidthPx = widthPx
+                                    customCardHeightPx = heightPx
+                                    val latest = resultUiState.value
+                                    if (latest != null) {
+                                        val nextPlacement = latest.placement.copy(
+                                            x = lastUnpinnedCardX ?: latest.placement.x,
+                                            y = lastUnpinnedCardY ?: latest.placement.y,
+                                            width = widthPx,
+                                            customHeightPx = heightPx,
+                                            maxHeight = heightPx?.coerceAtLeast(latest.placement.maxHeight)
+                                                ?: latest.placement.maxHeight,
+                                        )
+                                        resultUiState.value = latest.copy(placement = nextPlacement)
+                                        if (latest.pinned) {
+                                            resizePinnedWindowTo(widthPx, heightPx)
+                                        }
+                                    }
+                                },
+                                onPinnedWindowResize = { widthPx, heightPx ->
+                                    resizePinnedWindowTo(widthPx, heightPx)
+                                },
+                                onResetCardSize = {
+                                    customCardWidthPx = null
+                                    customCardHeightPx = null
+                                    val latest = resultUiState.value
+                                    if (latest != null) {
+                                        val anchor = latest.targetRect
+                                        val autoPlacement = if (anchor != null) {
+                                            computeCardPlacement(ctx, anchor, latest.resultStyle)
+                                        } else {
+                                            val (sw, sh) = getScreenSizePx(ctx)
+                                            val defaultW = dpToPx(ctx, 360).coerceAtMost(sw - dpToPx(ctx, 28))
+                                            latest.placement.copy(
+                                                width = defaultW,
+                                                customHeightPx = null,
+                                                maxHeight = (sh * 0.56f).roundToInt(),
+                                            )
+                                        }
+                                        val finalPlacement = if (latest.pinned) {
+                                            autoPlacement.copy(
+                                                x = stageParams?.x ?: autoPlacement.x,
+                                                y = stageParams?.y ?: autoPlacement.y,
+                                            )
+                                        } else {
+                                            lastUnpinnedCardX = autoPlacement.x
+                                            lastUnpinnedCardY = autoPlacement.y
+                                            autoPlacement
+                                        }
+                                        resultUiState.value = latest.copy(placement = finalPlacement)
+                                        if (latest.pinned) {
+                                            resizePinnedWindowTo(finalPlacement.width, null)
+                                        }
+                                    }
                                 },
                                 onDeepRead = {
                                     val bmp = activeCroppedBitmap
@@ -1889,7 +1965,7 @@ object FloatingLensController {
         val density = context.resources.displayMetrics.density
         val safeTop = dpToPx(context, 42)
         val safeBottom = dpToPx(context, 42)
-        return when (resultStyle) {
+        val base = when (resultStyle) {
             LensResultStyle.IN_PLACE -> FloatingPositionCalculator.placeInPlaceCard(
                 targetRect = targetRect,
                 screenWidthPx = sw,
@@ -1908,6 +1984,29 @@ object FloatingLensController {
                 avoidFoldHinge = latestConfig.avoidFoldHinge,
             )
         }
+        val savedW = customCardWidthPx
+        val savedH = customCardHeightPx
+        if (savedW == null && savedH == null) return base
+        val marginPx = dpToPx(context, 12)
+        val minW = dpToPx(context, 248)
+        val maxW = (sw - marginPx * 2).coerceAtLeast(minW)
+        val minH = dpToPx(context, 168)
+        val maxH = (sh * 0.76f).roundToInt().coerceAtLeast(minH)
+        val finalW = (savedW ?: base.width).coerceIn(minW, maxW)
+        val finalH = savedH?.coerceIn(minH, maxH)
+        val clampedX = base.x.coerceIn(marginPx, (sw - finalW - marginPx).coerceAtLeast(marginPx))
+        val clampedY = if (finalH != null) {
+            base.y.coerceIn(safeTop, (sh - safeBottom - finalH).coerceAtLeast(safeTop))
+        } else {
+            base.y
+        }
+        return base.copy(
+            x = clampedX,
+            y = clampedY,
+            width = finalW,
+            customHeightPx = finalH,
+            maxHeight = finalH?.coerceAtLeast(base.maxHeight) ?: base.maxHeight,
+        )
     }
 
     private fun scaleBitmapRectToScreen(

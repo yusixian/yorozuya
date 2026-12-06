@@ -317,30 +317,45 @@ fun ScreenLensHubScreen(
             }
 
             if (isWide) {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    Column(
-                        modifier = Modifier
-                            .width(304.dp)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState())
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        leftContent()
-                    }
-                    VerticalDivider(color = extColors.hairline)
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .background(extColors.detailCanvas)
-                            .verticalScroll(rememberScrollState())
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        rightContent()
-                    }
-                }
+                dev.yorozuya.app.ui.components.YorozuyaResizableSplitPane(
+                    paneKey = "lens_hub",
+                    defaultWidthDp = 304.dp,
+                    minWidthDp = 224.dp,
+                    maxWidthDp = 380.dp,
+                    maxWidthFraction = 0.50f,
+                    collapseThresholdDp = 152.dp,
+                    collapsedWidthDp = 0.dp,
+                    collapseLabel = "松手收起控制栏",
+                    leftContent = { _ ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            leftContent()
+                        }
+                    },
+                    rightContent = { isCollapsed, onExpand ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(extColors.detailCanvas)
+                                .verticalScroll(rememberScrollState())
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            if (isCollapsed) {
+                                dev.yorozuya.app.ui.components.YorozuyaExpandPaneChip(
+                                    label = "屏幕翻译",
+                                    onClick = onExpand,
+                                )
+                            }
+                            rightContent()
+                        }
+                    },
+                )
             } else {
                 Column(
                     modifier = Modifier

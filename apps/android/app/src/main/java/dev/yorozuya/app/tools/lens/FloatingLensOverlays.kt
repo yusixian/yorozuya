@@ -101,6 +101,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
@@ -667,6 +671,9 @@ internal fun FloatingResultCardOverlay(
     onSaveCropImage: () -> Unit,
     onUnpinnedPositionChanged: (x: Int, y: Int) -> Unit,
     onPinnedWindowDrag: (dx: Float, dy: Float) -> Unit,
+    onCardSizeChanged: (widthPx: Int, heightPx: Int?) -> Unit,
+    onPinnedWindowResize: (widthPx: Int, heightPx: Int?) -> Unit,
+    onResetCardSize: () -> Unit,
     onDeepRead: () -> Unit,
     onRetranslateSource: (String) -> Unit,
     onRequestUnpinForEdit: () -> Unit,
@@ -674,9 +681,14 @@ internal fun FloatingResultCardOverlay(
     onDismiss: () -> Unit,
 ) {
     val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
     val haptic = LocalHapticFeedback.current
     var unpinnedX by remember(state.placement) { mutableFloatStateOf(state.placement.x.toFloat()) }
     var unpinnedY by remember(state.placement) { mutableFloatStateOf(state.placement.y.toFloat()) }
+    var liveCardWidthPx by remember(state.placement) { mutableFloatStateOf(state.placement.width.toFloat()) }
+    var liveCardHeightPx by remember(state.placement) { mutableStateOf(state.placement.customHeightPx?.toFloat()) }
+    var measuredCardHeightPx by remember { mutableFloatStateOf(0f) }
+    var resizingCard by remember { mutableStateOf(false) }
     var showOriginalInNormal by remember(state.sourceText, state.defaultExpandOriginal, state.trustLevel) {
         mutableStateOf(state.defaultExpandOriginal || state.trustLevel == LensTextTrustLevel.OCR_LOW)
     }
@@ -691,6 +703,7 @@ internal fun FloatingResultCardOverlay(
         onDispose {
             peekingOriginal = false
             resizingAnchor = false
+            resizingCard = false
         }
     }
 
@@ -713,17 +726,38 @@ internal fun FloatingResultCardOverlay(
     val anchorDash = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f) }
 
     val cardContent: @Composable (maxWidthPx: Float, maxHeightPx: Float) -> Unit = { maxWPx, maxHPx ->
-        val cardWidthPx = state.placement.width.toFloat()
+        val screenWPx = with(density) { configuration.screenWidthDp.dp.toPx() }.coerceAtLeast(maxWPx)
+        val screenHPx = with(density) { configuration.screenHeightDp.dp.toPx() }.coerceAtLeast(maxHPx)
         val minMarginPx = with(density) { 10.dp.toPx() }
-        val cardModifier = if (state.pinned) {
+        val minCardWidthPx = with(density) { 248.dp.toPx() }
+        val maxCardWidthPx = ((if (state.pinned) screenWPx else maxWPx) - minMarginPx * 2f).coerceAtLeast(minCardWidthPx)
+        val minCardHeightPx = with(density) { 168.dp.toPx() }
+        val maxCardHeightPx = ((if (state.pinned) screenHPx else maxHPx) * 0.76f).coerceAtLeast(minCardHeightPx)
+        val cardWidthPx = liveCardWidthPx.coerceIn(minCardWidthPx, maxCardWidthPx)
+        val compactActions = with(density) { cardWidthPx.toDp() } < 278.dp
+
+        var cardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+        var cornerHandleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+        var rightHandleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+        var leftHandleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+        var bottomHandleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
+        val sizeModifier = if (liveCardHeightPx != null) {
             Modifier
-                .width(with(density) { state.placement.width.toDp() })
+                .width(with(density) { cardWidthPx.toDp() })
+                .height(with(density) { liveCardHeightPx!!.coerceIn(minCardHeightPx, maxCardHeightPx).toDp() })
+        } else {
+            Modifier
+                .width(with(density) { cardWidthPx.toDp() })
                 .heightIn(max = with(density) { state.placement.maxHeight.toDp() })
+        }
+
+        val cardModifier = if (state.pinned) {
+            sizeModifier
         } else {
             Modifier
                 .offset { IntOffset(unpinnedX.roundToInt(), unpinnedY.roundToInt()) }
-                .width(with(density) { state.placement.width.toDp() })
-                .heightIn(max = with(density) { state.placement.maxHeight.toDp() })
+                .then(sizeModifier)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -732,12 +766,20 @@ internal fun FloatingResultCardOverlay(
         }
 
         Surface(
-            modifier = cardModifier.graphicsLayer { alpha = cardAlpha },
+            modifier = cardModifier
+                .onGloballyPositioned { cardCoords = it }
+                .onSizeChanged { measuredCardHeightPx = it.height.toFloat() }
+                .graphicsLayer { alpha = cardAlpha },
             shape = RoundedCornerShape(16.dp),
             color = Color(0xFF181512).copy(alpha = state.cardBgAlpha),
             border = BorderStroke(
-                width = if (state.pinned) 1.3.dp else 1.1.dp,
+                width = when {
+                    resizingCard -> 1.6.dp
+                    state.pinned -> 1.3.dp
+                    else -> 1.1.dp
+                },
                 color = when {
+                    resizingCard -> LensAmber
                     state.pinned -> LensAmber.copy(alpha = 0.68f)
                     state.readingMode == LensReadingMode.LEARNING -> LensAmber.copy(alpha = 0.54f)
                     else -> LensAmber.copy(alpha = 0.38f)
@@ -745,8 +787,12 @@ internal fun FloatingResultCardOverlay(
             ),
             shadowElevation = 14.dp,
         ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (liveCardHeightPx != null) Modifier.fillMaxHeight() else Modifier)
+                        .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
                     // 顶栏（按住拖动平移；右侧放精简模式/位置切换与关闭）
@@ -1276,20 +1322,24 @@ internal fun FloatingResultCardOverlay(
                         }
                     }
 
-                    // 底部主动作按钮行
+                    // 底部主动作按钮行（右侧留出 12dp 与右下角缩放角标安全间距，窄宽态自动切换图标模式）
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         CardActionPill(
                             label = "复制",
                             icon = Icons.Outlined.ContentCopy,
+                            iconOnly = compactActions,
                             modifier = Modifier.weight(1f),
                             onClick = onCopy,
                         )
                         CardActionPill(
                             label = "取字",
                             icon = Icons.Outlined.TextFields,
+                            iconOnly = compactActions,
                             modifier = Modifier.weight(1f),
                             onClick = onWordPick,
                         )
@@ -1297,6 +1347,7 @@ internal fun FloatingResultCardOverlay(
                             label = if (state.pinned) "取消钉" else "钉住",
                             icon = Icons.Outlined.PushPin,
                             highlighted = state.pinned,
+                            iconOnly = compactActions,
                             modifier = Modifier.weight(1f),
                             onClick = onTogglePin,
                         )
@@ -1305,6 +1356,7 @@ internal fun FloatingResultCardOverlay(
                                 label = "精读",
                                 icon = Icons.Outlined.AutoAwesome,
                                 primary = true,
+                                iconOnly = compactActions,
                                 modifier = Modifier.weight(1f),
                                 onClick = onDeepRead,
                             )
@@ -1313,13 +1365,268 @@ internal fun FloatingResultCardOverlay(
                                 label = if (state.savedSuccess) "已存" else "收藏",
                                 icon = Icons.Outlined.BookmarkBorder,
                                 primary = !state.savedSuccess,
+                                iconOnly = compactActions,
                                 modifier = Modifier.weight(1f),
                                 onClick = onSaveRecord,
                             )
                         }
                     }
                 }
+
+                // 方案 A：隐形右边拉宽热区（16dp）
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(top = 24.dp, bottom = 30.dp)
+                        .width(16.dp)
+                        .fillMaxHeight()
+                        .onGloballyPositioned { rightHandleCoords = it }
+                        .pointerInput(state.pinned, maxCardWidthPx) {
+                            var grabOffsetX = 0f
+                            detectDragGestures(
+                                onDragStart = { startOffset ->
+                                    val cCoords = cardCoords ?: return@detectDragGestures
+                                    val hCoords = rightHandleCoords ?: return@detectDragGestures
+                                    val relX = hCoords.localToWindow(startOffset).x - cCoords.localToWindow(Offset.Zero).x
+                                    grabOffsetX = liveCardWidthPx - relX
+                                    resizingCard = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                },
+                                onDragEnd = {
+                                    resizingCard = false
+                                    onCardSizeChanged(liveCardWidthPx.roundToInt(), liveCardHeightPx?.roundToInt())
+                                },
+                                onDragCancel = { resizingCard = false },
+                            ) { change, _ ->
+                                change.consume()
+                                val cCoords = cardCoords ?: return@detectDragGestures
+                                val hCoords = rightHandleCoords ?: return@detectDragGestures
+                                val relX = hCoords.localToWindow(change.position).x - cCoords.localToWindow(Offset.Zero).x
+                                val nextW = (relX + grabOffsetX).coerceIn(minCardWidthPx, maxCardWidthPx)
+                                liveCardWidthPx = nextW
+                                if (state.pinned) {
+                                    onPinnedWindowResize(nextW.roundToInt(), liveCardHeightPx?.roundToInt())
+                                }
+                            }
+                        },
+                )
+
+                // 方案 A：未钉住态支持左缘隐形拉宽热区（16dp）
+                if (!state.pinned) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(top = 24.dp, bottom = 30.dp)
+                            .width(16.dp)
+                            .fillMaxHeight()
+                            .onGloballyPositioned { leftHandleCoords = it }
+                            .pointerInput(maxCardWidthPx) {
+                                var fixedRightX = 0f
+                                var grabOffsetLeft = 0f
+                                detectDragGestures(
+                                    onDragStart = { startOffset ->
+                                        val hCoords = leftHandleCoords ?: return@detectDragGestures
+                                        fixedRightX = unpinnedX + liveCardWidthPx
+                                        grabOffsetLeft = hCoords.localToWindow(startOffset).x - unpinnedX
+                                        resizingCard = true
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    },
+                                    onDragEnd = {
+                                        resizingCard = false
+                                        onUnpinnedPositionChanged(unpinnedX.roundToInt(), unpinnedY.roundToInt())
+                                        onCardSizeChanged(liveCardWidthPx.roundToInt(), liveCardHeightPx?.roundToInt())
+                                    },
+                                    onDragCancel = { resizingCard = false },
+                                ) { change, _ ->
+                                    change.consume()
+                                    val hCoords = leftHandleCoords ?: return@detectDragGestures
+                                    val winX = hCoords.localToWindow(change.position).x
+                                    val targetLeft = (winX - grabOffsetLeft).coerceIn(minMarginPx, fixedRightX - minCardWidthPx)
+                                    val nextW = (fixedRightX - targetLeft).coerceIn(minCardWidthPx, maxCardWidthPx)
+                                    unpinnedX = fixedRightX - nextW
+                                    liveCardWidthPx = nextW
+                                }
+                            },
+                    )
+                }
+
+                // 方案 A：底边隐形拉高热区（16dp）+ 极细居中 34×3dp 胶囊（双击复位自动适配）
+                val bottomPillW by animateDpAsState(
+                    targetValue = if (resizingCard) 46.dp else 34.dp,
+                    animationSpec = tween(140),
+                    label = "lensBottomPillW",
+                )
+                val bottomPillColor by animateColorAsState(
+                    targetValue = if (resizingCard) LensAmber else Color(0x3DF4EFE6),
+                    animationSpec = tween(140),
+                    label = "lensBottomPillC",
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(start = 28.dp, end = 32.dp)
+                        .fillMaxWidth()
+                        .height(16.dp)
+                        .onGloballyPositioned { bottomHandleCoords = it }
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onResetCardSize()
+                                },
+                            )
+                        }
+                        .pointerInput(state.pinned, maxCardHeightPx) {
+                            var grabOffsetY = 0f
+                            detectDragGestures(
+                                onDragStart = { startOffset ->
+                                    val cCoords = cardCoords ?: return@detectDragGestures
+                                    val hCoords = bottomHandleCoords ?: return@detectDragGestures
+                                    val relY = hCoords.localToWindow(startOffset).y - cCoords.localToWindow(Offset.Zero).y
+                                    val startH = liveCardHeightPx ?: measuredCardHeightPx.coerceAtLeast(minCardHeightPx)
+                                    grabOffsetY = startH - relY
+                                    resizingCard = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                },
+                                onDragEnd = {
+                                    resizingCard = false
+                                    onCardSizeChanged(liveCardWidthPx.roundToInt(), liveCardHeightPx?.roundToInt())
+                                },
+                                onDragCancel = { resizingCard = false },
+                            ) { change, _ ->
+                                change.consume()
+                                val cCoords = cardCoords ?: return@detectDragGestures
+                                val hCoords = bottomHandleCoords ?: return@detectDragGestures
+                                val relY = hCoords.localToWindow(change.position).y - cCoords.localToWindow(Offset.Zero).y
+                                val nextH = (relY + grabOffsetY).coerceIn(minCardHeightPx, maxCardHeightPx)
+                                liveCardHeightPx = nextH
+                                if (state.pinned) {
+                                    onPinnedWindowResize(liveCardWidthPx.roundToInt(), nextH.roundToInt())
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .padding(bottom = 3.dp)
+                            .width(bottomPillW)
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(bottomPillColor),
+                    )
+                }
+
+                // 方案 A：右下角 30dp 斜角自由缩放把手（双斜线精致角标，双击复位自动适配）
+                val cornerTickColor by animateColorAsState(
+                    targetValue = if (resizingCard) LensAmber else Color(0x6BF4EFE6),
+                    animationSpec = tween(140),
+                    label = "lensCornerTickC",
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(30.dp)
+                        .onGloballyPositioned { cornerHandleCoords = it }
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onResetCardSize()
+                                },
+                            )
+                        }
+                        .pointerInput(state.pinned, maxCardWidthPx, maxCardHeightPx) {
+                            var grabOffsetX = 0f
+                            var grabOffsetY = 0f
+                            detectDragGestures(
+                                onDragStart = { startOffset ->
+                                    val cCoords = cardCoords ?: return@detectDragGestures
+                                    val hCoords = cornerHandleCoords ?: return@detectDragGestures
+                                    val cardOrigin = cCoords.localToWindow(Offset.Zero)
+                                    val rel = hCoords.localToWindow(startOffset) - cardOrigin
+                                    val startH = liveCardHeightPx ?: measuredCardHeightPx.coerceAtLeast(minCardHeightPx)
+                                    grabOffsetX = liveCardWidthPx - rel.x
+                                    grabOffsetY = startH - rel.y
+                                    resizingCard = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                },
+                                onDragEnd = {
+                                    resizingCard = false
+                                    onCardSizeChanged(liveCardWidthPx.roundToInt(), liveCardHeightPx?.roundToInt())
+                                },
+                                onDragCancel = { resizingCard = false },
+                            ) { change, _ ->
+                                change.consume()
+                                val cCoords = cardCoords ?: return@detectDragGestures
+                                val hCoords = cornerHandleCoords ?: return@detectDragGestures
+                                val cardOrigin = cCoords.localToWindow(Offset.Zero)
+                                val rel = hCoords.localToWindow(change.position) - cardOrigin
+                                val nextW = (rel.x + grabOffsetX).coerceIn(minCardWidthPx, maxCardWidthPx)
+                                val nextH = (rel.y + grabOffsetY).coerceIn(minCardHeightPx, maxCardHeightPx)
+                                liveCardWidthPx = nextW
+                                liveCardHeightPx = nextH
+                                if (state.pinned) {
+                                    onPinnedWindowResize(nextW.roundToInt(), nextH.roundToInt())
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.BottomEnd,
+                ) {
+                    Canvas(
+                        modifier = Modifier
+                            .padding(end = 6.dp, bottom = 6.dp)
+                            .size(12.dp),
+                    ) {
+                        val stroke = 1.8.dp.toPx()
+                        drawLine(
+                            color = cornerTickColor,
+                            start = Offset(size.width, size.height * 0.36f),
+                            end = Offset(size.width * 0.36f, size.height),
+                            strokeWidth = stroke,
+                            cap = StrokeCap.Round,
+                        )
+                        drawLine(
+                            color = cornerTickColor,
+                            start = Offset(size.width, size.height * 0.74f),
+                            end = Offset(size.width * 0.74f, size.height),
+                            strokeWidth = stroke,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                }
+
+                // 拖拽缩放时顶部居中浮出实时 W × H dp 尺寸读数胶囊（钉住/未钉住均不裁切）
+                AnimatedVisibility(
+                    visible = resizingCard,
+                    enter = fadeIn(tween(100)),
+                    exit = fadeOut(tween(120)),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 6.dp),
+                ) {
+                    val wDp = with(density) { cardWidthPx.toDp().value.roundToInt() }
+                    val hDp = with(density) {
+                        (liveCardHeightPx ?: measuredCardHeightPx).toDp().value.roundToInt()
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0xEB1C1916),
+                        border = BorderStroke(1.dp, LensAmber.copy(alpha = 0.75f)),
+                        shadowElevation = 6.dp,
+                    ) {
+                        Text(
+                            text = "$wDp × $hDp dp",
+                            color = LensAmber,
+                            fontSize = 10.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                        )
+                    }
+                }
             }
+        }
     }
 
     if (state.pinned) {
@@ -1385,8 +1692,8 @@ internal fun FloatingResultCardOverlay(
 
             cardContent(maxWPx, maxHPx)
 
-            // 四角独立外置拖拽热区（无论原位或旁侧模式，直接捏住四角即可微调选区，松手原地重译）
-            if (anchor != null) {
+            // 四角独立外置拖拽热区：仅在旁侧对照或透视原图时激活，彻底避免在原位模式下抢占译卡自身缩放角标
+            if (anchor != null && showAnchorOutline) {
                 val expandPx = with(density) { if (hideCardForOriginalView) 5.dp.toPx() else 3.dp.toPx() }
                 val handleLeft = (anchor.left.toFloat() - expandPx).coerceAtLeast(2f)
                 val handleTop = (anchor.top.toFloat() - expandPx).coerceAtLeast(2f)
@@ -2848,6 +3155,7 @@ private fun CardActionPill(
     modifier: Modifier = Modifier,
     primary: Boolean = false,
     highlighted: Boolean = false,
+    iconOnly: Boolean = false,
     onClick: () -> Unit,
 ) {
     val bg = when {
@@ -2872,19 +3180,21 @@ private fun CardActionPill(
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = null,
+            contentDescription = label,
             tint = fg,
             modifier = Modifier.size(13.dp),
         )
-        Spacer(Modifier.width(3.dp))
-        Text(
-            text = label,
-            color = fg,
-            fontSize = 11.sp,
-            fontWeight = if (primary) FontWeight.Bold else FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (!iconOnly) {
+            Spacer(Modifier.width(3.dp))
+            Text(
+                text = label,
+                color = fg,
+                fontSize = 11.sp,
+                fontWeight = if (primary) FontWeight.Bold else FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

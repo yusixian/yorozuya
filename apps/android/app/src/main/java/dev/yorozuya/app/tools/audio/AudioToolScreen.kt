@@ -1015,39 +1015,57 @@ fun AudioToolScreen(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val viewportHeight = maxHeight
         if (maxWidth >= 540.dp) {
-            // 1:1 对齐 fold-v2-recording：始终展示左 276dp 稳录中控 + 右全高实时字幕/同传配置双栏
-            Row(modifier = Modifier.fillMaxSize()) {
-                studioRecorderPane(
-                    Modifier
-                        .width(276.dp)
-                        .fillMaxHeight(),
-                    true,
-                    viewportHeight,
-                )
-                VerticalDivider(color = extColors.hairline)
-                AnimatedContent(
-                    targetState = isActive || recState.subtitles.isNotEmpty(),
-                    transitionSpec = { YorozuyaMotion.panelCrossfade() },
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    label = "audioRightPaneTransition",
-                ) { showSubtitles ->
-                    if (showSubtitles) {
-                        LiveSubtitleFeed(
-                            subtitles = recState.subtitles,
-                            partialTranscript = recState.partialTranscript,
-                            partialTranslatedText = recState.partialTranslatedText,
-                            modelTitle = recState.activeAsrModelTitle ?: activeInstalledModel?.title,
-                            translateEnabled = recState.liveTranslateEnabled,
-                            translateMode = recState.liveTranslateMode,
+            // 宽屏可拖拽调宽 & 磁吸收起双栏：左稳录中控 + 右全高实时字幕/同传配置
+            dev.yorozuya.app.ui.components.YorozuyaResizableSplitPane(
+                paneKey = "audio",
+                defaultWidthDp = 276.dp,
+                minWidthDp = 220.dp,
+                maxWidthDp = 360.dp,
+                maxWidthFraction = 0.48f,
+                collapseThresholdDp = 152.dp,
+                collapsedWidthDp = 0.dp,
+                collapseLabel = "松手收起录音栏",
+                leftContent = { _ ->
+                    studioRecorderPane(
+                        Modifier.fillMaxSize(),
+                        true,
+                        viewportHeight,
+                    )
+                },
+                rightContent = { isCollapsed, onExpand ->
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AnimatedContent(
+                            targetState = isActive || recState.subtitles.isNotEmpty(),
+                            transitionSpec = { YorozuyaMotion.panelCrossfade() },
                             modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        studioSetupPane(Modifier.fillMaxSize(), true)
+                            label = "audioRightPaneTransition",
+                        ) { showSubtitles ->
+                            if (showSubtitles) {
+                                LiveSubtitleFeed(
+                                    subtitles = recState.subtitles,
+                                    partialTranscript = recState.partialTranscript,
+                                    partialTranslatedText = recState.partialTranslatedText,
+                                    modelTitle = recState.activeAsrModelTitle ?: activeInstalledModel?.title,
+                                    translateEnabled = recState.liveTranslateEnabled,
+                                    translateMode = recState.liveTranslateMode,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                studioSetupPane(Modifier.fillMaxSize(), true)
+                            }
+                        }
+                        if (isCollapsed) {
+                            dev.yorozuya.app.ui.components.YorozuyaExpandPaneChip(
+                                label = "录音控制",
+                                onClick = onExpand,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(start = 12.dp, top = 10.dp),
+                            )
+                        }
                     }
-                }
-            }
+                },
+            )
         } else {
             // 手机 / 外屏单栏（外层统一承担垂直滚动，内部面板禁用独立 verticalScroll 避免嵌套滚动崩溃）
             Column(

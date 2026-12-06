@@ -1,0 +1,619 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="anjian-icons" content="1" />
+<title>屏幕翻译悬浮窗 · 自由拖拽调大小交互原型</title>
+<script type="application/json" data-anjian-tweaks>
+{
+  "version": 1,
+  "controls": {
+    "handleStyle": {
+      "type": "enum",
+      "label": "缩放把手形态",
+      "default": "free",
+      "options": [
+        { "value": "free", "label": "方案 A · 右下角标 + 隐形三边自由拉" },
+        { "value": "presets", "label": "方案 B · 角标 + 顶栏「小/中/宽」三档" }
+      ],
+      "section": "悬浮窗缩放"
+    }
+  }
+}
+</script>
+<style>
+  :root {
+    --chat-bg: #101216;
+    --chat-bar: #171A20;
+    --chat-bubble: #1D2129;
+    --chat-bubble-me: #243040;
+    --chat-text: #ECEEF2;
+    --chat-muted: #8E97A8;
+
+    --lens-bg: rgba(24, 21, 18, 0.94);
+    --lens-surface: rgba(244, 239, 230, 0.08);
+    --lens-hairline: rgba(244, 239, 230, 0.10);
+    --lens-text: #F4EFE6;
+    --lens-muted: #A69D91;
+    --lens-amber: #D9A773;
+    --lens-amber-soft: rgba(217, 167, 115, 0.14);
+    --lens-amber-border: rgba(217, 167, 115, 0.42);
+    --lens-ivory: #EFE9DE;
+    --lens-ivory-fg: #161412;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 680px; height: 960px; overflow: hidden;
+    background: var(--chat-bg); color: var(--chat-text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", "Noto Sans CJK SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+  button { font-family: inherit; color: inherit; cursor: pointer; border: none; background: transparent; padding: 0; }
+  .mono { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
+
+  /* Mock host chat app (fictional Japan-life group chat) */
+  .host-app {
+    width: 100%; height: 100%;
+    display: flex; flex-direction: column;
+    background:
+      radial-gradient(circle at 20% 20%, rgba(217, 167, 115, 0.05), transparent 40%),
+      radial-gradient(circle at 80% 75%, rgba(120, 150, 190, 0.06), transparent 45%),
+      var(--chat-bg);
+    position: relative;
+  }
+  .sysbar {
+    height: 32px; padding: 0 18px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 600; color: #A8B0BE;
+    background: var(--chat-bar);
+  }
+  .chat-top {
+    height: 54px; padding: 0 16px;
+    background: var(--chat-bar);
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    display: flex; align-items: center; gap: 12px;
+  }
+  .chat-av {
+    width: 34px; height: 34px; border-radius: 50%;
+    background: linear-gradient(135deg, #4F6B8A, #2D3D52);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 700; color: #E8EEF7;
+  }
+  .chat-name { font-size: 15px; font-weight: 700; }
+  .chat-sub { font-size: 11px; color: var(--chat-muted); margin-top: 1px; }
+
+  .chat-stream {
+    flex: 1; padding: 16px 18px;
+    display: flex; flex-direction: column; gap: 14px;
+    overflow: hidden;
+  }
+  .msg { display: flex; gap: 10px; align-items: flex-start; max-width: 86%; }
+  .m-av {
+    width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0;
+    background: #272D38; color: #C8D1DF;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700;
+  }
+  .m-bubble {
+    background: var(--chat-bubble);
+    border: 1px solid rgba(255,255,255,0.05);
+    border-radius: 14px; padding: 11px 14px;
+    font-size: 13.5px; line-height: 1.55;
+  }
+  .m-sender { font-size: 11.5px; font-weight: 700; color: #9BB8DE; margin-bottom: 4px; }
+  .m-sender.ja { color: #9CC7AC; }
+  .m-time { font-size: 10px; color: var(--chat-muted); text-align: right; margin-top: 4px; }
+  .m-quote {
+    border-left: 2.5px solid #6F93BF; padding-left: 8px; margin-bottom: 6px;
+    font-size: 12px; color: var(--chat-muted);
+  }
+
+  .chat-input {
+    height: 54px; padding: 0 16px;
+    background: var(--chat-bar);
+    border-top: 1px solid rgba(255,255,255,0.06);
+    display: flex; align-items: center; justify-content: space-between;
+    color: var(--chat-muted); font-size: 13px;
+  }
+
+  /* Screen Lens Dock Pill (visible when pinned) */
+  .lens-dock {
+    position: absolute; right: 0; top: 360px;
+    width: 24px; height: 52px;
+    border-radius: 12px 0 0 12px;
+    background: rgba(24, 21, 18, 0.92);
+    border: 1px solid var(--lens-amber-border); border-right: none;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--lens-amber);
+    opacity: 0; pointer-events: none; transition: opacity 180ms;
+  }
+  .lens-dock.show { opacity: 1; }
+
+  /* Floating Resizable Translation Card */
+  .lens-card {
+    position: absolute;
+    background: var(--lens-bg);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1.2px solid var(--lens-amber-border);
+    border-radius: 16px;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.56);
+    display: flex; flex-direction: column;
+    color: var(--lens-text);
+    transition: border-color 140ms, box-shadow 140ms, opacity 120ms;
+    z-index: 30;
+  }
+  .lens-card.resizing {
+    border-color: var(--lens-amber);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65), 0 0 0 2px rgba(217, 167, 115, 0.24);
+  }
+  .lens-card.pinned {
+    border-color: rgba(217, 167, 115, 0.72);
+  }
+  .lens-card.peeking { opacity: 0.08; }
+  .lens-card.snap-anim {
+    transition: width 220ms cubic-bezier(0.22,1,0.36,1), height 220ms cubic-bezier(0.22,1,0.36,1), left 220ms cubic-bezier(0.22,1,0.36,1), top 220ms cubic-bezier(0.22,1,0.36,1), border-color 140ms;
+  }
+
+  /* Live Size Readout Pill (appears while resizing) */
+  .size-pill {
+    position: absolute; top: -32px; right: 0;
+    padding: 4px 10px; border-radius: 999px;
+    background: #1C1916; border: 1px solid var(--lens-amber);
+    color: var(--lens-amber); font-size: 11px; font-weight: 700;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    opacity: 0; pointer-events: none; transition: opacity 120ms;
+    white-space: nowrap;
+  }
+  .lens-card.resizing .size-pill { opacity: 1; }
+
+  /* Card Inner Layout */
+  .lc-inner {
+    flex: 1; min-height: 0;
+    padding: 11px 14px 13px;
+    display: flex; flex-direction: column; gap: 9px;
+    overflow: hidden;
+  }
+
+  /* Draggable Header */
+  .lc-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    cursor: grab; touch-action: none; flex-shrink: 0;
+  }
+  .lc-head:active { cursor: grabbing; }
+  .lc-meta {
+    display: flex; align-items: center; gap: 6px; min-width: 0;
+    font-size: 11px; font-weight: 600; color: var(--lens-amber);
+  }
+  .lc-meta-txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lc-tools { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+  .chip {
+    height: 22px; padding: 0 8px; border-radius: 999px;
+    background: var(--lens-surface); border: 1px solid var(--lens-hairline);
+    font-size: 10.5px; font-weight: 600; color: var(--lens-muted);
+    display: inline-flex; align-items: center; gap: 3px; white-space: nowrap;
+  }
+  .chip.on {
+    background: var(--lens-amber-soft); border-color: var(--lens-amber-border);
+    color: var(--lens-amber);
+  }
+  .chip.preset-chip { display: none; }
+  html[data-tweak-handleStyle="presets"] .chip.preset-chip { display: inline-flex; }
+
+  .close-btn {
+    width: 22px; height: 22px; border-radius: 50%;
+    background: var(--lens-surface); color: var(--lens-muted);
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  /* Scrollable Translation Body */
+  .lc-body {
+    flex: 1; min-height: 0;
+    overflow-y: auto; scrollbar-width: thin;
+    display: flex; flex-direction: column; gap: 8px;
+    padding-right: 2px;
+  }
+  .lc-body::-webkit-scrollbar { width: 3px; }
+  .lc-body::-webkit-scrollbar-thumb { background: rgba(244,239,230,0.18); border-radius: 99px; }
+
+  .zh-main { font-size: 14.5px; line-height: 1.56; font-weight: 500; color: var(--lens-text); }
+  .bi-pair { display: flex; flex-direction: column; gap: 3px; padding-bottom: 8px; border-bottom: 1px solid var(--lens-hairline); }
+  .bi-pair:last-child { border-bottom: none; padding-bottom: 0; }
+  .bi-ja { font-size: 12px; line-height: 1.48; color: #B8AEA1; }
+  .bi-zh { font-size: 14px; line-height: 1.52; font-weight: 500; color: var(--lens-text); }
+
+  .furi-row { display: flex; flex-wrap: wrap; gap: 5px; }
+  .furi-chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 3px 8px; border-radius: 8px;
+    background: var(--lens-amber-soft); border: 1px solid rgba(217,167,115,0.28);
+    font-size: 11px;
+  }
+  .fc-kanji { font-weight: 700; color: var(--lens-ivory); }
+  .fc-read { color: var(--lens-amber); font-size: 10px; }
+
+  /* Utility Micro-Row */
+  .micro-row {
+    display: flex; align-items: center; gap: 6px;
+    flex-shrink: 0; overflow-x: auto; scrollbar-width: none;
+  }
+  .micro-row::-webkit-scrollbar { display: none; }
+  .m-pill {
+    height: 24px; padding: 0 9px; border-radius: 999px;
+    background: var(--lens-surface);
+    font-size: 10.5px; font-weight: 600; color: var(--lens-text);
+    display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; flex-shrink: 0;
+  }
+  .m-pill.peek { border: 1px solid rgba(217,167,115,0.38); color: var(--lens-ivory); }
+  .m-pill .ic { color: var(--lens-amber); display: flex; }
+
+  /* Bottom Primary Action Bar (adapts smoothly to narrow widths) */
+  .act-row {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+    flex-shrink: 0; padding-right: 12px; /* clear corner grip breathing room */
+  }
+  .act-btn {
+    height: 32px; border-radius: 10px;
+    background: var(--lens-surface); border: 1px solid var(--lens-hairline);
+    color: var(--lens-text); font-size: 11.5px; font-weight: 600;
+    display: flex; align-items: center; justify-content: center; gap: 4px;
+    white-space: nowrap; overflow: hidden;
+  }
+  .act-btn.on { background: var(--lens-amber-soft); border-color: var(--lens-amber-border); color: var(--lens-amber); }
+  .act-btn.primary { background: var(--lens-ivory); border-color: var(--lens-ivory); color: var(--lens-ivory-fg); font-weight: 700; }
+  .lens-card.compact .act-btn span { display: none; }
+
+  /* Resize Handles (100% dedicated to resizing the floating card itself) */
+  .rz-right {
+    position: absolute; top: 18px; bottom: 26px; right: -7px; width: 15px;
+    cursor: ew-resize; touch-action: none; z-index: 35;
+  }
+  .rz-left {
+    position: absolute; top: 18px; bottom: 26px; left: -7px; width: 15px;
+    cursor: ew-resize; touch-action: none; z-index: 35;
+  }
+  .rz-bottom {
+    position: absolute; left: 26px; right: 28px; bottom: -7px; height: 15px;
+    cursor: ns-resize; touch-action: none; z-index: 35;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .rz-bottom-pill {
+    width: 34px; height: 3px; border-radius: 99px;
+    background: rgba(244, 239, 230, 0.24);
+    transition: background 140ms, width 140ms;
+  }
+  .rz-bottom:hover .rz-bottom-pill,
+  .lens-card.resizing .rz-bottom-pill {
+    width: 48px; background: var(--lens-amber);
+  }
+
+  /* Bottom-Right Corner Diagonal Resize Grip */
+  .rz-corner {
+    position: absolute; right: -4px; bottom: -4px;
+    width: 30px; height: 30px;
+    cursor: nwse-resize; touch-action: none; z-index: 40;
+    display: flex; align-items: flex-end; justify-content: flex-end;
+    padding: 7px;
+  }
+  .corner-svg {
+    width: 12px; height: 12px;
+    stroke: rgba(244, 239, 230, 0.42);
+    transition: stroke 140ms, transform 140ms;
+  }
+  .rz-corner:hover .corner-svg,
+  .lens-card.resizing .corner-svg {
+    stroke: var(--lens-amber);
+    transform: scale(1.12);
+  }
+
+  /* Bottom Prototype Guide Banner */
+  .proto-banner {
+    position: absolute; left: 16px; right: 16px; bottom: 68px;
+    padding: 9px 13px; border-radius: 11px;
+    background: rgba(24, 21, 18, 0.90);
+    border: 1px dashed rgba(217, 167, 115, 0.45);
+    color: var(--lens-amber); font-size: 11px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    z-index: 20;
+  }
+  .pb-reset {
+    font-size: 11px; font-weight: 700; color: var(--lens-ivory);
+    text-decoration: underline; text-underline-offset: 2px; flex-shrink: 0;
+  }
+</style>
+</head>
+<body>
+<div class="host-app" id="hostApp">
+  <div class="sysbar">
+    <span class="mono">18:07</span>
+    <span class="mono">5G · 23%</span>
+  </div>
+
+  <div class="chat-top">
+    <div class="chat-av">东</div>
+    <div>
+      <div class="chat-name">东京租房与生活互助群</div>
+      <div class="chat-sub">68 位成员 · 6 人在线</div>
+    </div>
+  </div>
+
+  <div class="chat-stream">
+    <div class="msg">
+      <div class="m-av">千</div>
+      <div class="m-bubble">
+        <div class="m-sender">小千</div>
+        刚收到管理公司发来的更新通知，整封都是敬语长图，用悬浮球截了一段看看有没有涨房租。
+        <div class="m-time mono">18:03</div>
+      </div>
+    </div>
+
+    <div class="msg">
+      <div class="m-av">管</div>
+      <div class="m-bubble">
+        <div class="m-sender ja">管理会社・お知らせ（日文原文示例）</div>
+        <div class="m-quote">賃貸借契約 更新のご案内（2026年12月）</div>
+        平素は格別のご高配を賜り厚く御礼申し上げます。現在ご入居いただいております物件につきまして、次回更新時の賃料変更はございません。更新料は新賃料の1ヶ月分となり、火災保険の継続手続きと合わせて今月末までにお手続きください。
+        <br/><br/>
+        なお、口座振替をご希望の場合は同封の依頼書にご記入の上、返信用封筒にてご投函をお願いいたします。
+        <div class="m-time mono">18:05</div>
+      </div>
+    </div>
+
+    <div class="msg">
+      <div class="m-av">澈</div>
+      <div class="m-bubble">
+        <div class="m-sender">阿澈</div>
+        好消息是不涨房租！不过更新料 1 个月 + 火灾保险续保要在月底前寄回。
+        <div class="m-time mono">18:06</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="lens-dock" id="lensDock">
+    <anjian-icon name="scan-text" size="13"></anjian-icon>
+  </div>
+
+  <!-- Resizable Floating Translation Card -->
+  <div class="lens-card" id="lensCard" style="left: 96px; top: 340px; width: 416px; height: 248px;">
+    <div class="size-pill mono" id="sizePill">416 × 248 dp</div>
+
+    <div class="lc-inner">
+      <div class="lc-head" id="cardHeader">
+        <div class="lc-meta">
+          <span class="lc-meta-txt" id="metaTxt">原位贴译 · 在线译文</span>
+        </div>
+        <div class="lc-tools">
+          <button class="chip preset-chip mono" id="btnPreset" title="切换小/中/宽三档尺寸">中</button>
+          <button class="chip" id="btnMode">正常</button>
+          <button class="chip" id="btnStyle">⇄旁侧</button>
+          <button class="close-btn" title="关闭"><anjian-icon name="x" size="12"></anjian-icon></button>
+        </div>
+      </div>
+
+      <div class="lc-body" id="cardBody">
+        <div class="zh-main" id="normalView">
+          感谢您一直以来对本公司的支持与厚爱。关于您目前居住的房源，下次续约时<strong>房租维持不变</strong>。续约手续费为 1 个月新房租，请连同火灾保险续保手续于本月底前一并办理。<br/><br/>
+          此外，若希望采用银行自动扣款，请填写随信附上的委托书并装入回邮信封寄回。
+        </div>
+
+        <div id="learningView" style="display:none;">
+          <div class="bi-pair">
+            <div class="bi-ja">現在ご入居いただいております物件につきまして、次回更新時の賃料変更はございません。</div>
+            <div class="bi-zh">关于您目前居住的房源，下次续约时房租维持不变。</div>
+          </div>
+          <div class="bi-pair">
+            <div class="bi-ja">更新料は新賃料の1ヶ月分となり、火災保険の継続手続きと合わせて今月末までにお手続きください。</div>
+            <div class="bi-zh">续约手续费为 1 个月房租，请连同火灾保险续保于本月底前办理。</div>
+          </div>
+          <div class="bi-pair">
+            <div class="bi-ja">口座振替をご希望の場合は同封の依頼書にご記入の上、返信用封筒にてご投函をお願いいたします。</div>
+            <div class="bi-zh">如需银行自动扣款，请填写随附委托书并用回邮信封寄回。</div>
+          </div>
+          <div class="furi-row" style="margin-top:6px;">
+            <span class="furi-chip"><span class="fc-kanji">賃料</span><span class="fc-read">ちんりょう</span></span>
+            <span class="furi-chip"><span class="fc-kanji">更新料</span><span class="fc-read">こうしんりょう</span></span>
+            <span class="furi-chip"><span class="fc-kanji">口座振替</span><span class="fc-read">こうざふりかえ</span></span>
+            <span class="furi-chip"><span class="fc-kanji">投函</span><span class="fc-read">とうかん</span></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="micro-row">
+        <button class="m-pill peek" id="btnPeek"><span class="ic"><anjian-icon name="eye" size="12"></anjian-icon></span>按住透视</button>
+        <button class="m-pill"><span class="ic"><anjian-icon name="volume-2" size="12"></anjian-icon></span>朗读</button>
+        <button class="m-pill">看原文</button>
+        <button class="m-pill"><span class="ic"><anjian-icon name="download" size="12"></anjian-icon></span>存图</button>
+      </div>
+
+      <div class="act-row">
+        <button class="act-btn"><anjian-icon name="copy" size="13"></anjian-icon><span>复制</span></button>
+        <button class="act-btn"><anjian-icon name="type" size="13"></anjian-icon><span>取字</span></button>
+        <button class="act-btn" id="btnPin"><anjian-icon name="pin" size="13"></anjian-icon><span id="pinTxt">钉住</span></button>
+        <button class="act-btn primary"><anjian-icon name="sparkles" size="13"></anjian-icon><span>精读</span></button>
+      </div>
+    </div>
+
+    <!-- Dedicated Card Resize Handles -->
+    <div class="rz-left" id="rzLeft" title="左拖调宽"></div>
+    <div class="rz-right" id="rzRight" title="右拖调宽"></div>
+    <div class="rz-bottom" id="rzBottom" title="下拖调高 · 双击自动适配"><div class="rz-bottom-pill"></div></div>
+    <div class="rz-corner" id="rzCorner" title="拖动右下角自由调大小 · 双击复位自动适配">
+      <svg class="corner-svg" viewBox="0 0 14 14" fill="none" stroke-width="1.8" stroke-linecap="round">
+        <path d="M12.5 5.5 L5.5 12.5" />
+        <path d="M12.5 10.2 L10.2 12.5" />
+      </svg>
+    </div>
+  </div>
+
+  <div class="proto-banner">
+    <span id="guideTxt">拖右下角自由调大小 · 拖左右/底边单向微调 · 拖顶栏移动 · 双击角标复位</span>
+    <button class="pb-reset" id="btnReset">自动适配</button>
+  </div>
+
+  <div class="chat-input">
+    <span>输入消息...</span>
+    <span class="mono" style="font-size:11px;">18:07</span>
+  </div>
+</div>
+
+<script>
+(function () {
+  const host = document.getElementById('hostApp');
+  const card = document.getElementById('lensCard');
+  const header = document.getElementById('cardHeader');
+  const sizePill = document.getElementById('sizePill');
+  const guideTxt = document.getElementById('guideTxt');
+  const metaTxt = document.getElementById('metaTxt');
+  const btnMode = document.getElementById('btnMode');
+  const btnPin = document.getElementById('btnPin');
+  const pinTxt = document.getElementById('pinTxt');
+  const btnPeek = document.getElementById('btnPeek');
+  const btnPreset = document.getElementById('btnPreset');
+  const btnReset = document.getElementById('btnReset');
+  const lensDock = document.getElementById('lensDock');
+  const normalView = document.getElementById('normalView');
+  const learningView = document.getElementById('learningView');
+
+  const MIN_W = 248, MAX_W = 656;
+  const MIN_H = 168, MAX_H = 680;
+  const AUTO_RECT = { x: 96, y: 340, w: 416, h: 248 };
+
+  let rect = { ...AUTO_RECT };
+  let learning = false;
+  let pinned = false;
+  let presetIdx = 1; // 0: 小(288x192), 1: 中(416x248), 2: 宽(624x420)
+  const PRESETS = [
+    { label: '小', w: 288, h: 196 },
+    { label: '中', w: 416, h: 248 },
+    { label: '宽', w: 624, h: 412 },
+  ];
+
+  function renderRect(animate = false) {
+    card.classList.toggle('snap-anim', animate);
+    rect.w = Math.max(MIN_W, Math.min(MAX_W, Math.round(rect.w)));
+    rect.h = Math.max(MIN_H, Math.min(MAX_H, Math.round(rect.h)));
+    rect.x = Math.max(12, Math.min(680 - rect.w - 12, Math.round(rect.x)));
+    rect.y = Math.max(44, Math.min(960 - rect.h - 60, Math.round(rect.y)));
+
+    card.style.left = rect.x + 'px';
+    card.style.top = rect.y + 'px';
+    card.style.width = rect.w + 'px';
+    card.style.height = rect.h + 'px';
+    card.classList.toggle('compact', rect.w < 292);
+    sizePill.textContent = `${rect.w} × ${rect.h} dp`;
+    guideTxt.textContent = `当前 ${rect.w} × ${rect.h} dp · 拖右下角/边缘缩放 · 拖顶栏移动 · 双击角标复位`;
+  }
+
+  let drag = null;
+
+  function startDrag(type, e) {
+    e.stopPropagation();
+    e.preventDefault();
+    drag = {
+      type,
+      startX: e.clientX,
+      startY: e.clientY,
+      init: { ...rect }
+    };
+    card.classList.remove('snap-anim');
+    if (type !== 'move') card.classList.add('resizing');
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+
+  window.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    const i = drag.init;
+
+    if (drag.type === 'move') {
+      rect.x = i.x + dx;
+      rect.y = i.y + dy;
+    } else if (drag.type === 'corner') {
+      rect.w = i.w + dx;
+      rect.h = i.h + dy;
+    } else if (drag.type === 'right') {
+      rect.w = i.w + dx;
+    } else if (drag.type === 'left') {
+      const nextW = Math.max(MIN_W, Math.min(MAX_W, i.w - dx));
+      const actualDx = i.w - nextW;
+      rect.x = i.x + actualDx;
+      rect.w = nextW;
+    } else if (drag.type === 'bottom') {
+      rect.h = i.h + dy;
+    }
+    renderRect(false);
+  });
+
+  window.addEventListener('pointerup', () => {
+    if (!drag) return;
+    drag = null;
+    card.classList.remove('resizing');
+  });
+
+  header.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button')) return;
+    startDrag('move', e);
+  });
+  document.getElementById('rzCorner').addEventListener('pointerdown', (e) => startDrag('corner', e));
+  document.getElementById('rzRight').addEventListener('pointerdown', (e) => startDrag('right', e));
+  document.getElementById('rzLeft').addEventListener('pointerdown', (e) => startDrag('left', e));
+  document.getElementById('rzBottom').addEventListener('pointerdown', (e) => startDrag('bottom', e));
+
+  function resetAuto() {
+    rect = { ...AUTO_RECT };
+    if (learning) { rect.w = 500; rect.h = 340; rect.x = 90; rect.y = 290; }
+    renderRect(true);
+  }
+  document.getElementById('rzCorner').addEventListener('dblclick', resetAuto);
+  document.getElementById('rzBottom').addEventListener('dblclick', resetAuto);
+  btnReset.addEventListener('click', resetAuto);
+
+  btnMode.addEventListener('click', () => {
+    learning = !learning;
+    btnMode.textContent = learning ? '学习' : '正常';
+    btnMode.classList.toggle('on', learning);
+    normalView.style.display = learning ? 'none' : 'block';
+    learningView.style.display = learning ? 'block' : 'none';
+    metaTxt.textContent = `${pinned ? '已钉住 · ' : ''}${learning ? '学习双语' : '原位贴译'} · 在线译文`;
+  });
+
+  btnPin.addEventListener('click', () => {
+    pinned = !pinned;
+    card.classList.toggle('pinned', pinned);
+    btnPin.classList.toggle('on', pinned);
+    pinTxt.textContent = pinned ? '取消钉' : '钉住';
+    lensDock.classList.toggle('show', pinned);
+    metaTxt.textContent = `${pinned ? '已钉住 · ' : ''}${learning ? '学习双语' : '原位贴译'} · 在线译文`;
+  });
+
+  btnPreset.addEventListener('click', () => {
+    presetIdx = (presetIdx + 1) % PRESETS.length;
+    const p = PRESETS[presetIdx];
+    btnPreset.textContent = p.label;
+    rect.w = p.w;
+    rect.h = p.h;
+    if (p.w > 540) rect.x = 28;
+    renderRect(true);
+  });
+
+  btnPeek.addEventListener('pointerdown', () => card.classList.add('peeking'));
+  window.addEventListener('pointerup', () => card.classList.remove('peeking'));
+
+  window.addEventListener('message', (ev) => {
+    const msg = ev.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'anjian:tweak' || msg.type === 'tweak') {
+      const vals = msg.values || msg.payload || msg;
+      if (vals.handleStyle) {
+        document.documentElement.setAttribute('data-tweak-handleStyle', vals.handleStyle);
+      }
+    }
+  });
+})();
+</script>
+</body>
+</html>

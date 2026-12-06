@@ -340,6 +340,7 @@ data class FloatingCardPlacement(
     val y: Int,
     val width: Int,
     val maxHeight: Int,
+    val customHeightPx: Int? = null,
     val placedOnOppositeFoldPane: Boolean = false,
 )
 

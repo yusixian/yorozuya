@@ -95,6 +95,7 @@ import dev.yorozuya.app.ui.components.YorozuyaDialog
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaGhostIconButton
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
+import dev.yorozuya.app.ui.components.YorozuyaResizableSplitPane
 import dev.yorozuya.app.ui.components.YorozuyaSectionLabel
 import dev.yorozuya.app.ui.components.YorozuyaSwitch
 import dev.yorozuya.app.ui.components.yorozuyaClickable
@@ -363,261 +364,59 @@ fun PocketToolsHubScreen(
         }
 
         if (isWide) {
-            val density = LocalDensity.current
-            val haptic = LocalHapticFeedback.current
-            val railWidthDp = 56f
-            val minExpandedWidthDp = 188f
-            val defaultExpandedWidthDp = 252f
-            val maxExpandedWidthDp = (maxWidth.value * 0.48f).coerceIn(minExpandedWidthDp, 320f)
-            val snapThresholdDp = 140f
-            val railSwitchDp = 96f
-
-            val persistedExpandedDp = config.sidebarWidthDp.toFloat().coerceIn(minExpandedWidthDp, maxExpandedWidthDp)
-            var isDraggingDivider by remember { mutableStateOf(false) }
-            var dragCurrentWidthDp by remember { mutableFloatStateOf(persistedExpandedDp) }
-            var lastBelowThreshold by remember { mutableStateOf(config.sidebarCollapsedRail) }
-            var splitRootLeftPx by remember { mutableFloatStateOf(0f) }
-            var handleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-
-            val targetWidthDp = when {
-                isDraggingDivider -> dragCurrentWidthDp
-                config.sidebarCollapsedRail -> railWidthDp
-                else -> persistedExpandedDp
-            }
-            val animatedWidthDp by animateFloatAsState(
-                targetValue = targetWidthDp,
-                animationSpec = if (isDraggingDivider) {
-                    snap()
-                } else {
-                    spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+            YorozuyaResizableSplitPane(
+                paneKey = "toolbox",
+                defaultWidthDp = 252.dp,
+                minWidthDp = 188.dp,
+                maxWidthDp = 320.dp,
+                maxWidthFraction = 0.48f,
+                collapseThresholdDp = 140.dp,
+                collapsedWidthDp = 56.dp,
+                collapseLabel = "松手切为图标 Rail",
+                externalWidthDp = config.sidebarWidthDp,
+                externalCollapsed = config.sidebarCollapsedRail,
+                onExternalLayoutSaved = { widthDp, collapsed ->
+                    scope.launch {
+                        configStore.setSidebarLayout(widthDp = widthDp, collapsedRail = collapsed)
+                    }
                 },
-                label = "toolboxSidebarWidth",
-            )
-
-            val showRail = (!isDraggingDivider && config.sidebarCollapsedRail) ||
-                (isDraggingDivider && dragCurrentWidthDp <= railSwitchDp)
-            val catalogAlpha = if (isDraggingDivider && dragCurrentWidthDp < snapThresholdDp) {
-                ((dragCurrentWidthDp - railSwitchDp) / (snapThresholdDp - railSwitchDp)).coerceIn(0.25f, 1f)
-            } else {
-                1f
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .onGloballyPositioned { coords ->
-                        splitRootLeftPx = coords.positionInRoot().x
-                    },
-            ) {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    // 左栏：支持无级拖拽调宽（188-320dp）与磁吸收起为 56dp 图标 Rail
-                    Box(
-                        modifier = Modifier
-                            .width(animatedWidthDp.dp)
-                            .fillMaxHeight()
-                            .clipToBounds(),
-                        contentAlignment = Alignment.TopStart,
-                    ) {
-                        if (showRail) {
-                            PocketToolsIconRail(
-                                enabledDescriptors = enabledDescriptors,
-                                activeToolId = activeToolId,
-                                screenLensActive = screenLensActive,
-                                onExpandSidebar = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    scope.launch {
-                                        configStore.setSidebarLayout(
-                                            widthDp = persistedExpandedDp.roundToInt(),
-                                            collapsedRail = false,
-                                        )
-                                    }
-                                },
-                                onOpenScreenLens = onOpenScreenLens,
-                                onClickTool = ::handleToolClick,
-                                onOpenCreator = { showCreatorDialog = true },
-                                onOpenManager = { showManagerDialog = true },
-                                modifier = Modifier
-                                    .width(railWidthDp.dp)
-                                    .fillMaxHeight(),
-                            )
-                        } else {
-                            PocketToolsCatalogPane(
-                                enabledDescriptors = enabledDescriptors,
-                                activeToolId = activeToolId,
-                                screenLensActive = screenLensActive,
-                                onOpenScreenLens = onOpenScreenLens,
-                                onClickTool = ::handleToolClick,
-                                onOpenCreator = { showCreatorDialog = true },
-                                onOpenManager = { showManagerDialog = true },
-                                onCollapseToRail = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    scope.launch {
-                                        configStore.setSidebarLayout(
-                                            widthDp = persistedExpandedDp.roundToInt(),
-                                            collapsedRail = true,
-                                        )
-                                    }
-                                },
-                                compactGrid = false,
-                                modifier = Modifier
-                                    .requiredWidth(maxOf(animatedWidthDp, minExpandedWidthDp).dp)
-                                    .fillMaxHeight()
-                                    .graphicsLayer { alpha = catalogAlpha },
-                            )
-                        }
-                    }
-
-                    val seamLineColor by animateColorAsState(
-                        targetValue = if (isDraggingDivider) extColors.brandWarm.copy(alpha = 0.45f) else extColors.hairline,
-                        animationSpec = tween(140),
-                        label = "toolboxSeamLine",
+                railContent = { onExpand ->
+                    PocketToolsIconRail(
+                        enabledDescriptors = enabledDescriptors,
+                        activeToolId = activeToolId,
+                        screenLensActive = screenLensActive,
+                        onExpandSidebar = onExpand,
+                        onOpenScreenLens = onOpenScreenLens,
+                        onClickTool = ::handleToolClick,
+                        onOpenCreator = { showCreatorDialog = true },
+                        onOpenManager = { showManagerDialog = true },
+                        modifier = Modifier.fillMaxSize(),
                     )
-                    VerticalDivider(color = seamLineColor)
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    ) {
-                        if (activeDescriptor != null) {
-                            activeToolBody(activeDescriptor)
-                        } else {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("选择左侧工具或新建小工具", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-
-                // 24dp 宽热区隐形拖拽抓手（视觉仅 3x36dp 竖药丸，拖动时暖琥珀高亮并触发轻震动；双击复位默认宽度）
-                val pillWidth by animateDpAsState(
-                    targetValue = if (isDraggingDivider) 4.dp else 3.dp,
-                    animationSpec = tween(140),
-                    label = "seamPillW",
-                )
-                val pillHeight by animateDpAsState(
-                    targetValue = if (isDraggingDivider) 50.dp else 36.dp,
-                    animationSpec = tween(140),
-                    label = "seamPillH",
-                )
-                val pillColor by animateColorAsState(
-                    targetValue = if (isDraggingDivider) {
-                        extColors.brandWarm
+                },
+                leftContent = { onCollapse ->
+                    PocketToolsCatalogPane(
+                        enabledDescriptors = enabledDescriptors,
+                        activeToolId = activeToolId,
+                        screenLensActive = screenLensActive,
+                        onOpenScreenLens = onOpenScreenLens,
+                        onClickTool = ::handleToolClick,
+                        onOpenCreator = { showCreatorDialog = true },
+                        onOpenManager = { showManagerDialog = true },
+                        onCollapseToRail = onCollapse,
+                        compactGrid = false,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                },
+                rightContent = { _, _ ->
+                    if (activeDescriptor != null) {
+                        activeToolBody(activeDescriptor)
                     } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = if (extColors.isDark) 0.22f else 0.18f)
-                    },
-                    animationSpec = tween(140),
-                    label = "seamPillColor",
-                )
-
-                Box(
-                    modifier = Modifier
-                        .offset(x = (animatedWidthDp - 12f).dp)
-                        .width(24.dp)
-                        .fillMaxHeight()
-                        .onGloballyPositioned { handleCoords = it }
-                        .pointerInput(Unit) {
-                            detectTapGestures(
-                                onDoubleTap = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    scope.launch {
-                                        configStore.setSidebarLayout(
-                                            widthDp = defaultExpandedWidthDp.roundToInt(),
-                                            collapsedRail = false,
-                                        )
-                                    }
-                                },
-                            )
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("选择左侧工具或新建小工具", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        .pointerInput(maxExpandedWidthDp, persistedExpandedDp, config.sidebarCollapsedRail) {
-                            detectHorizontalDragGestures(
-                                onDragStart = {
-                                    isDraggingDivider = true
-                                    dragCurrentWidthDp = if (config.sidebarCollapsedRail) railWidthDp else persistedExpandedDp
-                                    lastBelowThreshold = dragCurrentWidthDp < snapThresholdDp
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                },
-                                onHorizontalDrag = { change, _ ->
-                                    change.consume()
-                                    val coords = handleCoords ?: return@detectHorizontalDragGestures
-                                    val rootX = coords.localToRoot(change.position).x
-                                    val rawDp = with(density) { (rootX - splitRootLeftPx).toDp().value }
-                                    val clamped = rawDp.coerceIn(railWidthDp, maxExpandedWidthDp)
-                                    dragCurrentWidthDp = clamped
-                                    val nowBelow = clamped < snapThresholdDp
-                                    if (nowBelow != lastBelowThreshold) {
-                                        lastBelowThreshold = nowBelow
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                },
-                                onDragEnd = {
-                                    val collapse = dragCurrentWidthDp < snapThresholdDp
-                                    val nextWidth = if (collapse) {
-                                        persistedExpandedDp.roundToInt()
-                                    } else {
-                                        dragCurrentWidthDp.coerceIn(minExpandedWidthDp, maxExpandedWidthDp).roundToInt()
-                                    }
-                                    isDraggingDivider = false
-                                    scope.launch {
-                                        configStore.setSidebarLayout(
-                                            widthDp = nextWidth,
-                                            collapsedRail = collapse,
-                                        )
-                                    }
-                                },
-                                onDragCancel = {
-                                    isDraggingDivider = false
-                                },
-                            )
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(pillWidth)
-                            .height(pillHeight)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(pillColor),
-                    )
-                }
-
-                // 拖拽中实时宽度 / 磁吸收起提示徽标
-                AnimatedVisibility(
-                    visible = isDraggingDivider,
-                    enter = fadeIn(tween(110)),
-                    exit = fadeOut(tween(110)),
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .offset(x = (animatedWidthDp + 14f).dp),
-                ) {
-                    val willCollapse = dragCurrentWidthDp < snapThresholdDp
-                    val badgeText = when {
-                        willCollapse && config.sidebarCollapsedRail -> "继续右拖展开"
-                        willCollapse -> "松手切为图标 Rail"
-                        else -> "${dragCurrentWidthDp.roundToInt()} dp"
                     }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (willCollapse) extColors.brandWarm else extColors.cardSurface,
-                        border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.5f)),
-                        shadowElevation = 6.dp,
-                    ) {
-                        Text(
-                            text = badgeText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = if (willCollapse) {
-                                if (extColors.isDark) Color(0xFF161412) else Color(0xFFFAF7F2)
-                            } else {
-                                extColors.brandWarm
-                            },
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
-                    }
-                }
-            }
+                },
+            )
         } else {
             if (activeDescriptor != null) {
                 activeToolBody(activeDescriptor)
