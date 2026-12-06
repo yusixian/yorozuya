@@ -16,6 +16,9 @@ import dev.yorozuya.app.core.spec.SpecAssetLoader
 import dev.yorozuya.app.core.speech.LiveSubtitleTranslator
 import dev.yorozuya.app.core.speech.SpeechModelManager
 import dev.yorozuya.app.core.update.AppUpdater
+import dev.yorozuya.app.tools.lens.LocalOcrEngine
+import dev.yorozuya.app.tools.lens.ScreenLensPreferencesRepository
+import dev.yorozuya.app.tools.lens.ScreenTranslationEngine
 import dev.yorozuya.app.tools.vision.ImagePreprocessor
 import java.io.File
 
@@ -78,6 +81,20 @@ class AppContainer(context: Context) {
         LiveSubtitleTranslator(
             repository = repository,
             aiClient = aiClient,
+        )
+    }
+
+    val screenLensPreferences: ScreenLensPreferencesRepository by lazy {
+        ScreenLensPreferencesRepository(appContext)
+    }
+
+    val localOcrEngine: LocalOcrEngine by lazy { LocalOcrEngine() }
+
+    val screenTranslationEngine: ScreenTranslationEngine by lazy {
+        ScreenTranslationEngine(
+            repository = repository,
+            aiClient = aiClient,
+            mediaRootDir = mediaRootDir,
         )
     }
 }

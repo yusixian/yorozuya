@@ -49,6 +49,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuOpen
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.CenterFocusWeak
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
@@ -113,6 +114,8 @@ import dev.yorozuya.app.tools.audio.AudioPlaybackBar
 import dev.yorozuya.app.tools.audio.AudioRecordingService
 import dev.yorozuya.app.tools.audio.AudioToolScreen
 import dev.yorozuya.app.tools.audio.RecordingPhase
+import dev.yorozuya.app.tools.lens.ScreenLensHubScreen
+import dev.yorozuya.app.tools.lens.ScreenLensRuntime
 import dev.yorozuya.app.tools.vision.VisionToolScreen
 import dev.yorozuya.app.ui.adaptive.FoldableLayoutMode
 import dev.yorozuya.app.ui.adaptive.layoutModeForWidth
@@ -150,6 +153,8 @@ fun YorozuyaApp(
     onConsumeSharedImages: () -> Unit = {},
     incomingSharedAudio: Uri? = null,
     onConsumeSharedAudio: () -> Unit = {},
+    openScreenLensRequest: Boolean = false,
+    onConsumeOpenScreenLens: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val prefs by container.userPreferences.preferencesFlow.collectAsState(initial = UserPreferences())
@@ -159,10 +164,12 @@ fun YorozuyaApp(
     val presets by container.repository.observePromptPresets().collectAsState(initial = container.repository.getBuiltinPresets())
     val requestLogs by container.repository.observeRequestLogs().collectAsState(initial = emptyList())
     val recState by AudioRecordingService.state.collectAsState()
+    val lensRuntime by ScreenLensRuntime.state.collectAsState()
     val posture = rememberFoldablePosture()
     val scope = rememberCoroutineScope()
 
     var activeSection by rememberSaveable { mutableStateOf(ActiveSection.RECORDS) }
+    var showScreenLensHub by rememberSaveable { mutableStateOf(false) }
     var pendingVisionPresetId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedRecordId by rememberSaveable { mutableStateOf<String?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -170,6 +177,13 @@ fun YorozuyaApp(
     var sidebarExpanded by rememberSaveable { mutableStateOf(true) }
 
     val isRecordingNow = recState.phase == RecordingPhase.RECORDING || recState.phase == RecordingPhase.PAUSED
+
+    LaunchedEffect(openScreenLensRequest) {
+        if (openScreenLensRequest) {
+            showScreenLensHub = true
+            onConsumeOpenScreenLens()
+        }
+    }
 
     LaunchedEffect(incomingSharedImages) {
         if (incomingSharedImages.isNotEmpty()) {
@@ -465,8 +479,17 @@ fun YorozuyaApp(
                 val quickJumpAudio: () -> Unit = {
                     activeSection = ActiveSection.AUDIO
                 }
+                val openScreenLens: () -> Unit = {
+                    showScreenLensHub = true
+                }
 
-                when (layoutMode) {
+                if (showScreenLensHub) {
+                    ScreenLensHubScreen(
+                        container = container,
+                        onBack = { showScreenLensHub = false },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else when (layoutMode) {
                     FoldableLayoutMode.COMPACT -> {
                         Column(modifier = Modifier.fillMaxSize()) {
                             Box(modifier = Modifier.weight(1f)) {
@@ -489,6 +512,8 @@ fun YorozuyaApp(
                                     onManualRenameRecord = manualRenameRecord,
                                     onQuickJumpVision = quickJumpVisionPreset,
                                     onQuickJumpAudio = quickJumpAudio,
+                                    onOpenScreenLens = openScreenLens,
+                                    screenLensActive = lensRuntime.floatingVisible,
                                     onCloseDetail = { selectedRecordId = null },
                                     visionContent = visionContent,
                                     audioContent = audioContent,
@@ -536,6 +561,8 @@ fun YorozuyaApp(
                                             onManualRenameRecord = manualRenameRecord,
                                             onQuickJumpVision = quickJumpVisionPreset,
                                             onQuickJumpAudio = quickJumpAudio,
+                                            onOpenScreenLens = openScreenLens,
+                                            screenLensActive = lensRuntime.floatingVisible,
                                             onCollapseSidebar = { sidebarExpanded = false },
                                             modifier = Modifier
                                                 .width(268.dp)
@@ -621,6 +648,8 @@ fun YorozuyaApp(
                                         onManualRenameRecord = manualRenameRecord,
                                         onQuickJumpVision = quickJumpVisionPreset,
                                         onQuickJumpAudio = quickJumpAudio,
+                                        onOpenScreenLens = openScreenLens,
+                                        screenLensActive = lensRuntime.floatingVisible,
                                         onCollapseSidebar = { sidebarExpanded = false },
                                         modifier = Modifier
                                             .width(268.dp)
@@ -874,6 +903,8 @@ private fun CompactShellBody(
     onManualRenameRecord: (String, String) -> Unit,
     onQuickJumpVision: (String?) -> Unit,
     onQuickJumpAudio: () -> Unit,
+    onOpenScreenLens: () -> Unit,
+    screenLensActive: Boolean,
     onCloseDetail: () -> Unit,
     visionContent: @Composable () -> Unit,
     audioContent: @Composable () -> Unit,
@@ -917,6 +948,8 @@ private fun CompactShellBody(
                 onManualRenameRecord = onManualRenameRecord,
                 onQuickJumpVision = onQuickJumpVision,
                 onQuickJumpAudio = onQuickJumpAudio,
+                onOpenScreenLens = onOpenScreenLens,
+                screenLensActive = screenLensActive,
                 onCollapseSidebar = null,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -941,6 +974,8 @@ private fun RecordListPane(
     onManualRenameRecord: (String, String) -> Unit = { _, _ -> },
     onQuickJumpVision: (String?) -> Unit = {},
     onQuickJumpAudio: () -> Unit = {},
+    onOpenScreenLens: () -> Unit = {},
+    screenLensActive: Boolean = false,
     onCollapseSidebar: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -1127,6 +1162,52 @@ private fun RecordListPane(
             onValueChange = onSearchChange,
             placeholder = "搜索记录、重点或字幕...",
         )
+
+        // 重型便携工具显性外露入口：屏幕翻译（悬浮球取词与译屏）
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                    if (screenLensActive) extColors.brandWarm.copy(alpha = 0.14f) else extColors.inputSurface,
+                )
+                .border(
+                    1.dp,
+                    if (screenLensActive) extColors.brandWarm.copy(alpha = 0.38f) else extColors.hairline,
+                    RoundedCornerShape(10.dp),
+                )
+                .clickable(onClick = onOpenScreenLens)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.CenterFocusWeak,
+                    contentDescription = null,
+                    tint = extColors.brandWarm,
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    text = "屏幕翻译",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
+            }
+            Text(
+                text = if (screenLensActive) "浮球已开启" else "悬浮球 · 圈选",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (screenLensActive) extColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
 
         // 2×2 快捷工具网格（完全不截断，1:1 对齐 fold-v2-workspace .tools）
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -52,8 +52,8 @@ android {
         applicationId = "dev.yorozuya.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "0.1.18"
+        versionCode = 20
+        versionName = "0.1.19"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
         buildConfigField("String", "REPO_SLUG", "\"$gitRepoSlug\"")
@@ -135,6 +135,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.okhttp.sse)
     implementation(libs.commons.compress)
+    implementation(libs.mlkit.text.recognition.japanese)
     implementation(files("libs/sherpa-onnx-static-link-onnxruntime-2.0.3.aar"))
 
     debugImplementation(libs.androidx.ui.tooling)
