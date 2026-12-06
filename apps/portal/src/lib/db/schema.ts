@@ -1,0 +1,294 @@
+import {
+  bigint,
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+// ============================================================================
+// Better Auth 核心表（PostgreSQL）
+// ============================================================================
+
+export const user = pgTable("user", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  image: text("image"),
+  role: text("role").notNull().default("user"),
+  banned: boolean("banned").notNull().default(false),
+  banReason: text("ban_reason"),
+  banExpires: timestamp("ban_expires"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const session = pgTable(
+  "session",
+  {
+    id: text("id").primaryKey(),
+    expiresAt: timestamp("expires_at").notNull(),
+    token: text("token").notNull().unique(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    impersonatedBy: text("impersonated_by"),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [index("session_user_id_idx").on(table.userId)],
+);
+
+export const account = pgTable(
+  "account",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: timestamp("access_token_expires_at"),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at"),
+    scope: text("scope"),
+    password: text("password"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [index("account_user_id_idx").on(table.userId)],
+);
+
+export const verification = pgTable("verification", {
+  id: text("id").primaryKey(),
+  identifier: text("identifier").notNull(),
+  value: text("value").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// ============================================================================
+// 业务表：邀请码、极速配对码、云端 AI 配置、S3/R2 存储、APK 版本、Bug 收集、按需备份
+// ============================================================================
+
+export const inviteCodes = pgTable("invite_codes", {
+  id: text("id").primaryKey(),
+  code: text("code").notNull().unique(),
+  label: text("label").notNull().default(""),
+  maxUses: integer("max_uses").notNull().default(1),
+  usedCount: integer("used_count").notNull().default(0),
+  active: boolean("active").notNull().default(true),
+  expiresAt: timestamp("expires_at"),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const pairTokens = pgTable(
+  "pair_tokens",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    codeHash: text("code_hash").notNull().unique(),
+    expiresAt: timestamp("expires_at").notNull(),
+    consumedAt: timestamp("consumed_at"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [index("pair_tokens_user_id_idx").on(table.userId)],
+);
+
+export interface CloudCapabilitiesJson {
+  vision: boolean;
+  audio: boolean;
+  streaming: boolean;
+  stt: boolean;
+}
+
+export const cloudAiProfiles = pgTable("cloud_ai_profiles", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  protocol: text("protocol").notNull(), // "gemini_native" | "openai_compatible"
+  baseUrl: text("base_url").notNull(),
+  defaultModel: text("default_model").notNull(),
+  audioMode: text("audio_mode").notNull().default("openai_input_audio"),
+  sttModel: text("stt_model"),
+  capabilities: jsonb("capabilities").$type<CloudCapabilitiesJson>().notNull(),
+  extraHeaders: jsonb("extra_headers").$type<Record<string, string>>().notNull().default({}),
+  encryptedApiKey: text("encrypted_api_key").notNull(),
+  apiKeyHint: text("api_key_hint").notNull().default("••••••••"),
+  note: text("note").notNull().default(""),
+  enabled: boolean("enabled").notNull().default(true),
+  configVersion: integer("config_version").notNull().default(1),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const userAiAssignments = pgTable(
+  "user_ai_assignments",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    profileId: text("profile_id")
+      .notNull()
+      .references(() => cloudAiProfiles.id, { onDelete: "cascade" }),
+    isDefault: boolean("is_default").notNull().default(false),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("user_ai_assignment_unique_idx").on(table.userId, table.profileId),
+    index("user_ai_assignment_user_idx").on(table.userId),
+  ],
+);
+
+/**
+ * Web GUI 可动态配置的 S3 / Cloudflare R2 对象存储设置（单行主键 id = "default"）。
+ */
+export const storageSettings = pgTable("storage_settings", {
+  id: text("id").primaryKey(),
+  enabled: boolean("enabled").notNull().default(false),
+  endpoint: text("endpoint").notNull().default(""),
+  region: text("region").notNull().default("auto"),
+  bucket: text("bucket").notNull().default(""),
+  accessKeyId: text("access_key_id").notNull().default(""),
+  encryptedSecretAccessKey: text("encrypted_secret_access_key").notNull().default(""),
+  secretKeyHint: text("secret_key_hint").notNull().default(""),
+  publicBaseUrl: text("public_base_url").notNull().default(""),
+  forcePathStyle: boolean("force_path_style").notNull().default(true),
+  perUserQuotaMb: integer("per_user_quota_mb").notNull().default(200),
+  apkRetentionCount: integer("apk_retention_count").notNull().default(3),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+/**
+ * 共用桶文件记账表：跟踪每个对象归属用户与大致字节数，用于管理员按人查看存储用量。
+ */
+export const storageObjects = pgTable(
+  "storage_objects",
+  {
+    id: text("id").primaryKey(),
+    ownerUserId: text("owner_user_id").references(() => user.id, { onDelete: "set null" }),
+    kind: text("kind").notNull(), // "apk" | "bug_screenshot" | "user_backup"
+    provider: text("provider").notNull(), // "s3" | "local"
+    storageKey: text("storage_key").notNull().unique(),
+    fileName: text("file_name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    sha256: text("sha256").notNull().default(""),
+    refId: text("ref_id"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at"),
+  },
+  (table) => [
+    index("storage_objects_owner_idx").on(table.ownerUserId),
+    index("storage_objects_kind_idx").on(table.kind),
+  ],
+);
+
+export const appReleases = pgTable(
+  "app_releases",
+  {
+    id: text("id").primaryKey(),
+    channel: text("channel").notNull().default("stable"),
+    versionName: text("version_name").notNull(),
+    versionCode: integer("version_code").notNull().unique(),
+    gitSha: text("git_sha").notNull().default(""),
+    title: text("title").notNull().default(""),
+    changelog: text("changelog").notNull().default(""),
+    storageObjectId: text("storage_object_id").references(() => storageObjects.id, {
+      onDelete: "set null",
+    }),
+    storageProvider: text("storage_provider").notNull().default("local"),
+    storageKey: text("storage_key").notNull(),
+    fileName: text("file_name").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    sha256: text("sha256").notNull(),
+    apkAvailable: boolean("apk_available").notNull().default(true),
+    forceUpdate: boolean("force_update").notNull().default(false),
+    published: boolean("published").notNull().default(true),
+    publishedAt: timestamp("published_at").notNull().defaultNow(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [index("app_releases_channel_pub_idx").on(table.channel, table.published)],
+);
+
+export interface BugRequestLogItem {
+  operation: string;
+  protocol: string;
+  model?: string | null;
+  httpStatus?: number | null;
+  success: boolean;
+  latencyMs: number;
+  summary: string;
+  createdAt: string;
+}
+
+export const bugReports = pgTable(
+  "bug_reports",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    reporterName: text("reporter_name").notNull().default(""),
+    category: text("category").notNull(),
+    description: text("description").notNull(),
+    status: text("status").notNull().default("open"), // "open" | "triaged" | "fixed" | "wontfix"
+    appVersion: text("app_version").notNull().default(""),
+    versionCode: integer("version_code").notNull().default(0),
+    gitSha: text("git_sha").notNull().default(""),
+    deviceInfo: text("device_info").notNull().default(""),
+    currentRoute: text("current_route").notNull().default(""),
+    crashReport: text("crash_report").notNull().default(""),
+    recentRequestLogs: jsonb("recent_request_logs").$type<BugRequestLogItem[]>().notNull().default([]),
+    screenshotObjectIds: jsonb("screenshot_object_ids").$type<string[]>().notNull().default([]),
+    adminNote: text("admin_note").notNull().default(""),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("bug_reports_status_idx").on(table.status),
+    index("bug_reports_created_idx").on(table.createdAt),
+  ],
+);
+
+/**
+ * 按需云端备份记录（默认存本地，用户手动选择重要记录备份到云端）。
+ */
+export const userBackups = pgTable(
+  "user_backups",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    clientRecordId: text("client_record_id").notNull(),
+    toolType: text("tool_type").notNull(),
+    title: text("title").notNull(),
+    summary: text("summary").notNull().default(""),
+    payloadJson: text("payload_json").notNull(),
+    attachmentObjectIds: jsonb("attachment_object_ids").$type<string[]>().notNull().default([]),
+    totalBytes: bigint("total_bytes", { mode: "number" }).notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at"),
+  },
+  (table) => [
+    uniqueIndex("user_backups_user_record_idx").on(table.userId, table.clientRecordId),
+    index("user_backups_user_idx").on(table.userId),
+  ],
+);

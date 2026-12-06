@@ -1,0 +1,38 @@
+@import "tailwindcss";
+
+:root {
+  --yoru-canvas: #141210;
+  --yoru-surface: #1f1c18;
+  --yoru-elevated: #28241f;
+  --yoru-highlight: #27211b;
+  --yoru-primary-key: #efe9de;
+  --yoru-on-primary-key: #161412;
+  --yoru-brand-warm: #d9a773;
+  --yoru-text-primary: #f4efe6;
+  --yoru-text-secondary: #9c9387;
+  --yoru-hairline: rgba(244, 239, 230, 0.1);
+  --yoru-success: #88b397;
+  --yoru-warning: #e6c25a;
+  --yoru-error: #e05263;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--yoru-canvas);
+  color: var(--yoru-text-primary);
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Hiragino Sans", "PingFang SC",
+    "Noto Sans CJK SC", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: rgba(217, 167, 115, 0.28);
+  color: var(--yoru-text-primary);
+}

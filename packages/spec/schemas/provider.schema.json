@@ -114,6 +114,23 @@
       "type": "boolean",
       "description": "Whether this profile is selected by default for new tasks."
     },
+    "source": {
+      "type": "string",
+      "enum": [
+        "local",
+        "cloud_managed"
+      ],
+      "default": "local",
+      "description": "Origin of this profile. Local profiles are user-managed BYOK entries; cloud_managed profiles are synced from the self-hosted portal and hide plaintext secrets in UI."
+    },
+    "cloudProfileId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 128,
+      "description": "Stable server-side profile identifier used to upsert or revoke cloud_managed profiles without touching local BYOK entries."
+    },
     "createdAt": {
       "type": "string",
       "format": "date-time"
