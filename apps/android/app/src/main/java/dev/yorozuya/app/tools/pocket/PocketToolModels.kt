@@ -209,6 +209,7 @@ data class PocketToolsConfig(
     val customPhraseCards: List<PhraseCardItem> = emptyList(),
     val customTools: List<CustomPocketTool> = emptyList(),
     val dismissedBuiltinCustomIds: List<String> = emptyList(),
+    val seededPlacesToolsV1: Boolean = false,
 ) {
     /**
      * 规范化后的多人地址档案列表：

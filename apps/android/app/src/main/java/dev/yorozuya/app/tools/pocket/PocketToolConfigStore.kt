@@ -334,11 +334,25 @@ class PocketToolConfigStore(private val context: Context) {
         val missingTemplates = BuiltinCustomToolTemplates.defaults().filter { tpl ->
             tpl.id !in existingIds && tpl.id !in cfg.dismissedBuiltinCustomIds
         }
-        return if (missingTemplates.isEmpty()) {
+        var next = if (missingTemplates.isEmpty()) {
             cfg
         } else {
             cfg.copy(customTools = cfg.customTools + missingTemplates)
         }
+        if (!next.seededPlacesToolsV1) {
+            val newTools = listOf(PocketToolIds.ASK_YOROZUYA, PocketToolIds.NEARBY_PLACES)
+                .filter { it !in next.enabledToolIds }
+            val updatedEnabled = if (newTools.isEmpty()) {
+                next.enabledToolIds
+            } else {
+                // 保持前三项首页货架顺序不变，将新工具插入到第四位开始
+                val head = next.enabledToolIds.take(3)
+                val tail = next.enabledToolIds.drop(3)
+                head + newTools + tail
+            }
+            next = next.copy(enabledToolIds = updatedEnabled, seededPlacesToolsV1 = true)
+        }
+        return next
     }
 }
 
