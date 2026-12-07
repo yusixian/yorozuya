@@ -34,6 +34,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-home-cache-cleanup: true
+      - name: Cache Robolectric Android SDK artifacts
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-m2-${{ runner.os }}-${{ hashFiles('apps/android/app/build.gradle.kts') }}
+          restore-keys: |
+            robolectric-m2-${{ runner.os }}-
       - name: Run unit tests, UI snapshot verification & Android/Compose lint
         working-directory: apps/android
         run: ./gradlew :app:verifyRoborazziDebug :app:lintDebug --stacktrace
