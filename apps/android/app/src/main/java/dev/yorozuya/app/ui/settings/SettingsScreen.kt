@@ -190,6 +190,8 @@ fun SettingsScreen(
     cloudSessionManager: CloudSessionManager? = null,
     mapProviderConfigStore: dev.yorozuya.app.core.places.MapProviderConfigStore? = null,
     placeRepository: dev.yorozuya.app.core.places.PlaceRepository? = null,
+    webSearchConfigStore: dev.yorozuya.app.core.search.WebSearchConfigStore? = null,
+    webSearchRepository: dev.yorozuya.app.core.search.WebSearchRepository? = null,
     onRestoreTrashRecord: (String) -> Unit = {},
     onPermanentlyDeleteTrashRecord: (String) -> Unit = {},
     onEmptyTrash: () -> Unit = {},
@@ -1373,6 +1375,14 @@ fun SettingsScreen(
                     MapProviderSettingsSection(
                         configStore = mapProviderConfigStore,
                         placeRepository = placeRepository,
+                    )
+                }
+            }
+            if (webSearchConfigStore != null && webSearchRepository != null) {
+                item {
+                    WebSearchSettingsSection(
+                        configStore = webSearchConfigStore,
+                        webSearchRepository = webSearchRepository,
                     )
                 }
             }

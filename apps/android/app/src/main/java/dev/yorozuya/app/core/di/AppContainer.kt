@@ -186,6 +186,24 @@ class AppContainer(context: Context) {
         )
     }
 
+    val webSearchConfigStore: dev.yorozuya.app.core.search.WebSearchConfigStore by lazy {
+        dev.yorozuya.app.core.search.WebSearchConfigStore(
+            storeFile = File(appContext.filesDir, "web_search_providers.json"),
+            secretStore = secretStore,
+        )
+    }
+
+    val braveSearchClient: dev.yorozuya.app.core.search.BraveSearchClient by lazy {
+        dev.yorozuya.app.core.search.BraveSearchClient()
+    }
+
+    val webSearchRepository: dev.yorozuya.app.core.search.WebSearchRepository by lazy {
+        dev.yorozuya.app.core.search.WebSearchRepository(
+            configStore = webSearchConfigStore,
+            client = braveSearchClient,
+        )
+    }
+
     val askYorozuyaEngine: dev.yorozuya.app.core.places.AskYorozuyaEngine by lazy {
         dev.yorozuya.app.core.places.AskYorozuyaEngine(
             repository = repository,
@@ -193,6 +211,7 @@ class AppContainer(context: Context) {
             placeRepository = placeRepository,
             pocketConfigStore = pocketToolConfigStore,
             vaultStore = documentVaultStore,
+            webSearchRepository = webSearchRepository,
         )
     }
 
@@ -204,6 +223,7 @@ class AppContainer(context: Context) {
             repository = repository,
             userPreferences = userPreferences,
             mapProviderConfigStore = mapProviderConfigStore,
+            webSearchConfigStore = webSearchConfigStore,
         )
     }
 }

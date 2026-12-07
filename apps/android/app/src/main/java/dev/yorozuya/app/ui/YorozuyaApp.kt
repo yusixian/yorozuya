@@ -453,6 +453,8 @@ fun YorozuyaApp(
                         cloudSessionManager = container.cloudSessionManager,
                         mapProviderConfigStore = container.mapProviderConfigStore,
                         placeRepository = container.placeRepository,
+                        webSearchConfigStore = container.webSearchConfigStore,
+                        webSearchRepository = container.webSearchRepository,
                         onRestoreTrashRecord = { id ->
                             scope.launch { container.repository.restoreRecord(id) }
                         },

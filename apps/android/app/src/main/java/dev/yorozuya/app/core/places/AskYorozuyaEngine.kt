@@ -7,6 +7,8 @@ import dev.yorozuya.app.core.data.repository.YorozuyaRepository
 import dev.yorozuya.app.core.model.AnalysisUsage
 import dev.yorozuya.app.core.model.FollowUpMessage
 import dev.yorozuya.app.core.model.FollowUpRole
+import dev.yorozuya.app.core.search.WebSearchRepository
+import dev.yorozuya.app.core.search.WebSearchResult
 import dev.yorozuya.app.tools.pocket.AddressProfile
 import dev.yorozuya.app.tools.pocket.PocketToolConfigStore
 import dev.yorozuya.app.tools.vault.DocumentVaultStore
@@ -20,6 +22,7 @@ enum class LocalContextKind(val tagLabel: String, val badgeTitle: String) {
     VAULT_DOCS("@证件夹", "重要证件保险箱"),
     RECENT_RECORDS("@历史记录", "识图 & 录音记录"),
     NEARBY_OPEN("@附近营业", "附近实时营业店"),
+    WEB_SEARCH("@联网搜索", "Brave 联网搜索"),
 }
 
 sealed interface AskStreamEvent {
@@ -27,6 +30,7 @@ sealed interface AskStreamEvent {
     data class ToolEvidence(
         val badges: List<String>,
         val places: List<PlaceSummary> = emptyList(),
+        val webResults: List<WebSearchResult> = emptyList(),
     ) : AskStreamEvent
     data class Delta(val text: String) : AskStreamEvent
     data class Completed(val usage: AnalysisUsage? = null) : AskStreamEvent
@@ -45,6 +49,7 @@ class AskYorozuyaEngine(
     private val placeRepository: PlaceRepository,
     private val pocketConfigStore: PocketToolConfigStore,
     private val vaultStore: DocumentVaultStore,
+    private val webSearchRepository: WebSearchRepository? = null,
 ) {
     fun askStream(
         question: String,
@@ -68,6 +73,7 @@ class AskYorozuyaEngine(
         val badges = mutableListOf<String>()
         val contextBlocks = mutableListOf<String>()
         val resolvedPlaces = mutableListOf<PlaceSummary>()
+        val resolvedWebResults = mutableListOf<WebSearchResult>()
 
         // 1. 地址 & 片假名卡检索
         val pocketCfg = pocketConfigStore.currentConfig()
@@ -199,14 +205,53 @@ class AskYorozuyaEngine(
             }
         }
 
-        if (badges.isNotEmpty() || resolvedPlaces.isNotEmpty()) {
-            emit(AskStreamEvent.ToolEvidence(badges = badges.distinct(), places = resolvedPlaces))
+        // 5. Brave 联网搜索（按需或手动勾选 @联网搜索 触发）
+        val explicitWebSearch = LocalContextKind.WEB_SEARCH in selectedContexts
+        val autoWebSearch = WEB_SEARCH_HINTS.any { cleanQ.contains(it, ignoreCase = true) } &&
+            (webSearchRepository?.isConfigured() == true)
+        if (explicitWebSearch || autoWebSearch) {
+            if (webSearchRepository == null || !webSearchRepository.isConfigured()) {
+                if (explicitWebSearch) {
+                    badges += "联网搜索未配置"
+                    contextBlocks += "【联网搜索提示】用户勾选了 @联网搜索，但当前尚未配置 Brave Search API Key，请在回答中提示用户前往「设置 → 接口与模型 → 联网搜索服务 (Brave)」填写或同步云端密钥。"
+                }
+            } else {
+                emit(AskStreamEvent.ToolProgress("正在通过 Brave 联网检索最新信息…"))
+                val searchOut = webSearchRepository.search(cleanQ)
+                if (searchOut.results.isNotEmpty()) {
+                    resolvedWebResults += searchOut.results
+                    badges += if (searchOut.fromCache) "Brave 联网搜索（缓存）" else "Brave 联网搜索"
+                    contextBlocks += buildString {
+                        appendLine("【联网搜索实况（来源：Brave Search）】")
+                        searchOut.results.forEachIndexed { idx, r ->
+                            appendLine("${idx + 1}. ${r.title}")
+                            appendLine("   URL: ${r.url}")
+                            if (r.snippet.isNotBlank()) {
+                                appendLine("   摘要: ${r.snippet}")
+                            }
+                        }
+                    }
+                } else if (explicitWebSearch && !searchOut.errorMessage.isNullOrBlank()) {
+                    badges += "联网搜索失败"
+                    contextBlocks += "【联网搜索异常】${searchOut.errorMessage}"
+                }
+            }
         }
 
-        // 5. 组装 Grounding Prompt 并走原生 SSE 流式输出
+        if (badges.isNotEmpty() || resolvedPlaces.isNotEmpty() || resolvedWebResults.isNotEmpty()) {
+            emit(
+                AskStreamEvent.ToolEvidence(
+                    badges = badges.distinct(),
+                    places = resolvedPlaces,
+                    webResults = resolvedWebResults,
+                ),
+            )
+        }
+
+        // 6. 组装 Grounding Prompt 并走原生 SSE 流式输出
         val systemPrompt = buildString {
             appendLine("你是「万事屋（Yorozuya）」在日生活 AI 助手。请始终使用简体中文回答，风格干练、精准、实用。")
-            appendLine("如果下方提供了【本地数据】或【实时地点与营业信息】，请优先基于这些真实数据作答，不要编造地址、电话或营业时间；若某项字段缺失请如实说明。")
+            appendLine("如果下方提供了【本地数据】、【实时地点与营业信息】或【联网搜索实况】，请优先基于这些真实数据作答，不要编造地址、电话、营业时间或网页事实；若某项字段缺失请如实说明。")
             if (contextBlocks.isNotEmpty()) {
                 appendLine()
                 contextBlocks.forEach { appendLine(it) }
@@ -281,6 +326,10 @@ class AskYorozuyaEngine(
         private val PLACES_HINTS = listOf(
             "药局", "药店", "诊所", "医院", "居酒屋", "餐厅", "咖啡", "区役所", "邮局", "便利店",
             "超市", "酒店", "开门", "关门", "营业", "几点", "电话", "地址", "哪家", "附近", "导航",
+        )
+        private val WEB_SEARCH_HINTS = listOf(
+            "最新", "官网", "怎么办理", "流程", "签证", "更新", "政策", "规定",
+            "价格", "多少钱", "新闻", "攻略", "什么时候", "网上", "搜一下",
         )
     }
 }

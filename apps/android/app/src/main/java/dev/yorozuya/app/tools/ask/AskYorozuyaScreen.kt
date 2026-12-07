@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -44,7 +45,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.yorozuya.app.core.model.FollowUpMessage
@@ -54,6 +57,7 @@ import dev.yorozuya.app.core.places.AskYorozuyaEngine
 import dev.yorozuya.app.core.places.LocalContextKind
 import dev.yorozuya.app.core.places.PlaceRepository
 import dev.yorozuya.app.core.places.PlaceSummary
+import dev.yorozuya.app.core.search.WebSearchResult
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.ui.components.PlaceDetailDialog
 import dev.yorozuya.app.ui.components.PlaceSummaryCard
@@ -72,6 +76,7 @@ data class AskChatTurn(
     val text: String,
     val badges: List<String> = emptyList(),
     val places: List<PlaceSummary> = emptyList(),
+    val webResults: List<WebSearchResult> = emptyList(),
     val isStreaming: Boolean = false,
 )
 
@@ -151,7 +156,11 @@ fun AskYorozuyaScreen(
                         badges = ev.badges
                         places = ev.places
                         if (idx >= 0) {
-                            turns[idx] = turns[idx].copy(badges = badges, places = places)
+                            turns[idx] = turns[idx].copy(
+                                badges = badges,
+                                places = places,
+                                webResults = ev.webResults,
+                            )
                         }
                     }
                     is AskStreamEvent.Delta -> {
@@ -472,6 +481,67 @@ private fun AskTurnBubble(
                         place = place,
                         onOpenDetails = onOpenPlaceDetails,
                     )
+                }
+            }
+        }
+
+        if (turn.webResults.isNotEmpty()) {
+            val uriHandler = LocalUriHandler.current
+            Column(
+                modifier = Modifier.widthIn(max = 560.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                turn.webResults.take(5).forEach { result ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = palette.recessedSurface,
+                        border = BorderStroke(1.dp, palette.hairline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                runCatching { uriHandler.openUri(result.url) }
+                            },
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Public,
+                                    contentDescription = null,
+                                    tint = palette.brandWarm,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = result.title,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (result.snippet.isNotBlank()) {
+                                Text(
+                                    text = result.snippet,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = result.url,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.brandWarm,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
         }

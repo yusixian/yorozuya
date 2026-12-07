@@ -74,10 +74,23 @@ data class CloudMapProfileDto(
 )
 
 @Serializable
+data class CloudWebSearchProfileDto(
+    val cloudProfileId: String,
+    val name: String,
+    val providerType: String = "brave",
+    val resultCount: Int = 5,
+    val apiKey: String,
+    val isDefault: Boolean = false,
+    val configVersion: Int = 1,
+    val updatedAt: String = "",
+)
+
+@Serializable
 data class CloudBootstrapResponse(
     val user: CloudUserInfo,
     val aiProfiles: List<CloudAiProfileDto> = emptyList(),
     val mapProfiles: List<CloudMapProfileDto> = emptyList(),
+    val webSearchProfiles: List<CloudWebSearchProfileDto> = emptyList(),
     val latestRelease: CloudReleaseDto? = null,
     val storage: CloudStorageInfo = CloudStorageInfo(),
 )

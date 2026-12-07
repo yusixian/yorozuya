@@ -2147,6 +2147,25 @@ internal fun EmergencyCardToolPane(
                     icon = Icons.Outlined.Fullscreen,
                     height = 38.dp,
                     onClick = {
+                        val selfName = buildString {
+                            append(personalCard.nameKanji.trim())
+                            if (personalCard.nameKatakana.isNotBlank()) {
+                                if (isNotEmpty()) append("（")
+                                append(personalCard.nameKatakana.trim())
+                                if (personalCard.nameKanji.isNotBlank()) append("）")
+                            }
+                        }.trim()
+                        val selfAddress = listOfNotNull(
+                            personalCard.postalCode.trim().takeIf { it.isNotBlank() }?.let { "〒$it" },
+                            personalCard.addressJa.trim().takeIf { it.isNotBlank() },
+                            personalCard.buildingJa.trim().takeIf { it.isNotBlank() },
+                        ).joinToString(" ")
+                        val cleanEmergency = personalCard.emergencyContact
+                            .trim()
+                            .removePrefix("緊急連絡先：")
+                            .removePrefix("緊急連絡先:")
+                            .trim()
+
                         onShowFullScreen(
                             FullScreenCardPayload(
                                 eyebrow = "EMERGENCY HELP · 緊急のお願い",
@@ -2155,14 +2174,35 @@ internal fun EmergencyCardToolPane(
                                 furigana = card.furigana,
                                 secondaryZh = card.zhExplain,
                                 extraItems = listOfNotNull(
-                                    personalCard.bloodAndAllergy.takeIf { it.isNotBlank() }?.let {
+                                    selfName.takeIf { it.isNotBlank() }?.let {
+                                        FullScreenCardItem(
+                                            labelJa = "お名前（フリガナ）",
+                                            labelZh = "本人姓名",
+                                            value = it,
+                                        )
+                                    },
+                                    personalCard.phone.trim().takeIf { it.isNotBlank() }?.let {
+                                        FullScreenCardItem(
+                                            labelJa = "電話番号",
+                                            labelZh = "本人电话",
+                                            value = it,
+                                        )
+                                    },
+                                    selfAddress.takeIf { it.isNotBlank() }?.let {
+                                        FullScreenCardItem(
+                                            labelJa = "ご住所",
+                                            labelZh = "本人住址",
+                                            value = it,
+                                        )
+                                    },
+                                    personalCard.bloodAndAllergy.trim().takeIf { it.isNotBlank() }?.let {
                                         FullScreenCardItem(
                                             labelJa = "血液型・アレルギー",
                                             labelZh = "血型与过敏",
                                             value = it,
                                         )
                                     },
-                                    personalCard.emergencyContact.takeIf { it.isNotBlank() }?.let {
+                                    cleanEmergency.takeIf { it.isNotBlank() }?.let {
                                         FullScreenCardItem(
                                             labelJa = "緊急連絡先",
                                             labelZh = "紧急联系人",
