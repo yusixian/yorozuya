@@ -63,6 +63,9 @@ interface CaptureRecordDao {
     @Query("UPDATE capture_records SET title = :title, updatedAt = :updatedAt WHERE id = :recordId")
     suspend fun updateTitle(recordId: String, title: String, updatedAt: String)
 
+    @Query("UPDATE capture_records SET promptPresetId = :presetId, updatedAt = :updatedAt WHERE id = :recordId")
+    suspend fun updatePromptPresetId(recordId: String, presetId: String, updatedAt: String)
+
     @Query("UPDATE capture_records SET deletedAt = :deletedAt, updatedAt = :deletedAt WHERE id = :recordId")
     suspend fun softDelete(recordId: String, deletedAt: String)
 

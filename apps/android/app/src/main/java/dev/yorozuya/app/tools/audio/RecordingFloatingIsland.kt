@@ -71,6 +71,8 @@ object RecordingFloatingIsland {
     private var expandedTitle: TextView? = null
     private var expandedTimer: TextView? = null
     private var expandedMeta: TextView? = null
+    private var expandedProgressTrack: View? = null
+    private var expandedProgressFill: View? = null
     private var expandedSubtitleBox: View? = null
     private var expandedSubtitleSource: TextView? = null
     private var expandedSubtitleZh: TextView? = null
@@ -208,6 +210,8 @@ object RecordingFloatingIsland {
         expandedTitle = null
         expandedTimer = null
         expandedMeta = null
+        expandedProgressTrack = null
+        expandedProgressFill = null
         expandedSubtitleBox = null
         expandedSubtitleSource = null
         expandedSubtitleZh = null
@@ -438,17 +442,41 @@ object RecordingFloatingIsland {
         )
         card.addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        // 次行：已保存段数 · 重点数
+        // 次行：当前分段进度 + 落盘/重点数 + 4 分钟切片进度条
         val metaView = TextView(ctx).apply {
             setTextColor(Color.parseColor("#B5ADA2"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            text = "已保存 0 段"
+            text = "第 1 段录制中 · 00:00 / 04:00"
         }
         expandedMeta = metaView
         card.addView(
             metaView,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(ctx, 4f)
+            },
+        )
+
+        val progressTrack = FrameLayout(ctx).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(ctx, 99f).toFloat()
+                setColor(Color.parseColor("#1FFFFFFF"))
+            }
+        }
+        val progressFill = View(ctx).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(ctx, 99f).toFloat()
+                setColor(COLOR_WARM_GOLD)
+            }
+        }
+        progressTrack.addView(progressFill, FrameLayout.LayoutParams(dp(ctx, 8f), FrameLayout.LayoutParams.MATCH_PARENT))
+        expandedProgressTrack = progressTrack
+        expandedProgressFill = progressFill
+        card.addView(
+            progressTrack,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 4f)).apply {
+                topMargin = dp(ctx, 6f)
             },
         )
 
@@ -649,6 +677,8 @@ object RecordingFloatingIsland {
             }
         }
 
+        val formatted = RecordingNotificationFormatter.format(state, AudioRecordingService.CHUNK_ROTATE_INTERVAL_MS)
+
         // 收起态右侧小角标
         val now = System.currentTimeMillis()
         val markJustAdded = now < markToastUntilMs
@@ -664,27 +694,29 @@ object RecordingFloatingIsland {
                     badge.setTextColor(COLOR_AMBER)
                     badge.visibility = View.VISIBLE
                 }
-                state.savedChunkCount > 0 -> {
-                    badge.text = "${state.savedChunkCount}段"
+                else -> {
+                    badge.text = "第${state.savedChunkCount + 1}段 ${formatted.chunkPercent}%"
                     badge.setTextColor(COLOR_SAGE)
                     badge.visibility = View.VISIBLE
-                }
-                else -> {
-                    badge.visibility = View.GONE
                 }
             }
         }
 
-        // 展开态信息
-        val displayTitle = state.title.ifBlank { if (isPaused) "录音已暂停" else "万事屋录音中" }
-        expandedTitle?.text = if (isPaused) "$displayTitle（已暂停）" else displayTitle
+        // 展开态信息（与系统 Live Update 保持同一数据源）
+        expandedTitle?.text = formatted.title
+        expandedMeta?.text = formatted.segmentSummary
 
-        val metaParts = buildList {
-            add("已保存 ${state.savedChunkCount} 段")
-            if (state.marks.isNotEmpty()) add("重点 ${state.marks.size} 处")
-            if (state.liveSubtitlesActive) add("实时字幕中")
+        expandedProgressTrack?.let { track ->
+            val trackWidth = track.width.takeIf { it > 0 } ?: dp(ctx, 290f)
+            val fillWidth = ((trackWidth * formatted.chunkPercent) / 100f).roundToInt().coerceIn(dp(ctx, 6f), trackWidth)
+            expandedProgressFill?.let { fill ->
+                val lp = fill.layoutParams
+                if (lp != null && lp.width != fillWidth) {
+                    lp.width = fillWidth
+                    fill.layoutParams = lp
+                }
+            }
         }
-        expandedMeta?.text = metaParts.joinToString(" · ")
 
         expandedMarkBtn?.text = if (markJustAdded) "已记重点" else "记重点"
         expandedToggleBtn?.text = if (isPaused) "继续" else "暂停"
@@ -695,7 +727,7 @@ object RecordingFloatingIsland {
         val lastLine = state.subtitles.lastOrNull()
         val srcText = partialSrc.ifBlank { lastLine?.sourceText.orEmpty() }
         val zhText = if (partialSrc.isNotBlank()) partialZh else lastLine?.translatedText.orEmpty()
-        if (state.liveSubtitlesActive && (srcText.isNotBlank() || zhText.isNotBlank())) {
+        if (state.liveSubtitlesActive && !state.liveAsrPaused && (srcText.isNotBlank() || zhText.isNotBlank())) {
             expandedSubtitleBox?.visibility = View.VISIBLE
             expandedSubtitleSource?.apply {
                 text = srcText

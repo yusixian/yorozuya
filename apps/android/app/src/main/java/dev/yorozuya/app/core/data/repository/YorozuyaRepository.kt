@@ -92,6 +92,10 @@ class YorozuyaRepository(
         db.captureRecordDao().updateTitle(recordId, title, TimeUtil.nowIsoUtc())
     }
 
+    suspend fun updateRecordPromptPreset(recordId: String, presetId: String) {
+        db.captureRecordDao().updatePromptPresetId(recordId, presetId, TimeUtil.nowIsoUtc())
+    }
+
     suspend fun updateChunkResult(mediaId: String, status: ChunkStatus, transcript: String?) {
         db.captureRecordDao().updateChunkResult(mediaId, status.wireName(), transcript)
     }

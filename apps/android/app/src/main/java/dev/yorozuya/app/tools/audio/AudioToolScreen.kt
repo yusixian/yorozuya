@@ -50,13 +50,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -107,6 +110,7 @@ import dev.yorozuya.app.core.translate.LocalTranslateEngine
 import dev.yorozuya.app.core.translate.OfflinePackStatus
 import dev.yorozuya.app.core.util.TimeUtil
 import dev.yorozuya.app.ui.components.YorozuyaCard
+import dev.yorozuya.app.ui.components.YorozuyaDialog
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
 import dev.yorozuya.app.ui.components.YorozuyaSectionLabel
@@ -117,6 +121,7 @@ import dev.yorozuya.app.ui.components.YorozuyaSwitch
 import dev.yorozuya.app.ui.components.YorozuyaTextField
 import dev.yorozuya.app.ui.components.yorozuyaClickable
 import dev.yorozuya.app.ui.components.yorozuyaPressScale
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -171,6 +176,9 @@ fun AudioToolScreen(
 
     var titleInput by remember { mutableStateOf("") }
     var markNoteInput by remember { mutableStateOf("") }
+    var showMarkNotePrompt by remember { mutableStateOf(false) }
+    var lastMarkedId by remember { mutableStateOf<String?>(null) }
+    var showLiveSettingsDialog by remember { mutableStateOf(false) }
     var selectedPresetId by remember(audioPresets) {
         mutableStateOf(audioPresets.firstOrNull()?.id ?: "general-long-audio")
     }
@@ -181,6 +189,35 @@ fun AudioToolScreen(
     var showKeepAliveDialog by remember { mutableStateOf(false) }
     var pendingStartAfterKeepAlive by remember { mutableStateOf(false) }
     var promptedKeepAliveThisSession by remember { mutableStateOf(false) }
+
+    val isActive = recState.phase == RecordingPhase.RECORDING || recState.phase == RecordingPhase.PAUSED
+    val effectivePresetId = if (isActive) recState.promptPresetId else selectedPresetId
+    val activePresetTitle = remember(effectivePresetId, audioPresets) {
+        audioPresets.firstOrNull { it.id == effectivePresetId }?.title ?: "通用长录音解读"
+    }
+
+    // 标重点后自动追踪最新 markId，允许用户在 5 秒内可选补充短备注，不打断录音
+    LaunchedEffect(recState.marks.size) {
+        val newest = recState.marks.lastOrNull()
+        if (newest != null && newest.id != lastMarkedId && isActive) {
+            lastMarkedId = newest.id
+        }
+    }
+    LaunchedEffect(showMarkNotePrompt, markNoteInput) {
+        if (showMarkNotePrompt && markNoteInput.isBlank()) {
+            delay(5000L)
+            showMarkNotePrompt = false
+        }
+    }
+    LaunchedEffect(isActive) {
+        if (!isActive) {
+            showLiveSettingsDialog = false
+            showMarkNotePrompt = false
+            markNoteInput = ""
+            lastMarkedId = null
+            titleInput = ""
+        }
+    }
 
     val keepAliveDismissed by RecordingKeepAliveHelper.promptDismissed.collectAsState()
     val displayMode by RecordingKeepAliveHelper.displayMode.collectAsState()
@@ -197,10 +234,6 @@ fun AudioToolScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    val activePresetTitle = remember(selectedPresetId, audioPresets) {
-        audioPresets.firstOrNull { it.id == selectedPresetId }?.title ?: "通用长录音解读"
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -268,7 +301,42 @@ fun AudioToolScreen(
         )
     }
 
-    val isActive = recState.phase == RecordingPhase.RECORDING || recState.phase == RecordingPhase.PAUSED
+    if (showLiveSettingsDialog && isActive) {
+        LiveRecordingSettingsDialog(
+            recState = recState,
+            audioPresets = audioPresets,
+            displayMode = displayMode,
+            keepAliveStatus = keepAliveStatus,
+            onUpdateTitle = { newTitle ->
+                AudioRecordingService.updateTitle(context, newTitle)
+            },
+            onSelectPreset = { presetId ->
+                selectedPresetId = presetId
+                AudioRecordingService.updatePreset(context, presetId)
+            },
+            onToggleLiveTranslate = { enabled ->
+                onSetLiveTranslateEnabled(enabled)
+                AudioRecordingService.updateLiveConfig(context, translateEnabled = enabled)
+            },
+            onSelectTranslateMode = { mode ->
+                onSetLiveTranslateMode(mode)
+                AudioRecordingService.updateLiveConfig(context, translateMode = mode)
+            },
+            onToggleAsrPaused = { paused ->
+                AudioRecordingService.updateLiveConfig(context, asrPaused = paused)
+            },
+            onSelectDisplayMode = { mode ->
+                RecordingKeepAliveHelper.setDisplayMode(context, mode)
+                keepAliveStatus = RecordingKeepAliveHelper.inspectStatus(context)
+            },
+            onOpenKeepAliveDialog = {
+                showLiveSettingsDialog = false
+                pendingStartAfterKeepAlive = false
+                showKeepAliveDialog = true
+            },
+            onDismiss = { showLiveSettingsDialog = false },
+        )
+    }
 
     // 半折 Tabletop Mode：上半屏显示实时字幕 + 计时波形，下半屏放大操作按钮
     if (isTabletop && isActive) {
@@ -387,20 +455,51 @@ fun AudioToolScreen(
                 .padding(horizontal = 18.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            // 顶部场景名 + 保活状态药丸
+            // 顶部场景名（录音中可点击弹出热切换设置）+ 保活状态药丸 + 录音状态药丸
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = activePresetTitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .then(
+                            if (isActive) {
+                                Modifier
+                                    .background(extColors.cardSurface.copy(alpha = 0.72f))
+                                    .border(1.dp, extColors.hairline, RoundedCornerShape(10.dp))
+                                    .yorozuyaClickable(pressedScale = 0.97f) {
+                                        showLiveSettingsDialog = true
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                            } else {
+                                Modifier.padding(vertical = 2.dp)
+                            },
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = activePresetTitle,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
+                        ),
+                        color = if (isActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (isActive) {
+                        Icon(
+                            imageVector = Icons.Outlined.Tune,
+                            contentDescription = "录音中调设置",
+                            tint = extColors.brandWarm,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
                 Spacer(Modifier.width(8.dp))
                 if (!keepAliveDismissed && !keepAliveStatus.allReady) {
                     Surface(
@@ -435,8 +534,8 @@ fun AudioToolScreen(
                 val pillBg by animateColorAsState(
                     targetValue = when (recState.phase) {
                         RecordingPhase.RECORDING -> extColors.recording.copy(alpha = 0.14f)
-                        RecordingPhase.STOPPED_AWAITING_ACTION -> extColors.success.copy(alpha = 0.14f)
-                        else -> extColors.cardSurface
+                        RecordingPhase.PAUSED -> extColors.warning.copy(alpha = 0.14f)
+                        RecordingPhase.IDLE -> extColors.cardSurface
                     },
                     animationSpec = tween(180),
                     label = "recPillBg",
@@ -444,8 +543,8 @@ fun AudioToolScreen(
                 val pillBorder by animateColorAsState(
                     targetValue = when (recState.phase) {
                         RecordingPhase.RECORDING -> extColors.recording.copy(alpha = 0.36f)
-                        RecordingPhase.STOPPED_AWAITING_ACTION -> extColors.success.copy(alpha = 0.36f)
-                        else -> extColors.hairline
+                        RecordingPhase.PAUSED -> extColors.warning.copy(alpha = 0.36f)
+                        RecordingPhase.IDLE -> extColors.hairline
                     },
                     animationSpec = tween(180),
                     label = "recPillBorder",
@@ -453,8 +552,8 @@ fun AudioToolScreen(
                 val pillTextColor by animateColorAsState(
                     targetValue = when (recState.phase) {
                         RecordingPhase.RECORDING -> extColors.recording
-                        RecordingPhase.STOPPED_AWAITING_ACTION -> extColors.success
-                        else -> extColors.brandWarm
+                        RecordingPhase.PAUSED -> extColors.warning
+                        RecordingPhase.IDLE -> extColors.brandWarm
                     },
                     animationSpec = tween(180),
                     label = "recPillText",
@@ -490,9 +589,8 @@ fun AudioToolScreen(
                         Text(
                             text = when (recState.phase) {
                                 RecordingPhase.IDLE -> "就绪"
-                                RecordingPhase.RECORDING -> if (recState.liveSubtitlesActive) "同传中" else "录音中"
+                                RecordingPhase.RECORDING -> if (recState.liveSubtitlesActive && !recState.liveAsrPaused) "同传中" else "录音中"
                                 RecordingPhase.PAUSED -> "已暂停"
-                                RecordingPhase.STOPPED_AWAITING_ACTION -> "已保存"
                             },
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                             color = pillTextColor,
@@ -559,6 +657,7 @@ fun AudioToolScreen(
                                     markNoteInput.ifBlank { null },
                                 )
                                 markNoteInput = ""
+                                showMarkNotePrompt = true
                             },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
@@ -577,88 +676,79 @@ fun AudioToolScreen(
                         )
                     }
 
-                    // 2 列防丢切片网格（1:1 对齐 fold-v2-recording .chunks）
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        color = extColors.inputSurface,
-                        border = BorderStroke(1.dp, extColors.hairline),
+                    AnimatedVisibility(
+                        visible = showMarkNotePrompt && lastMarkedId != null,
+                        enter = fadeIn(tween(150)),
+                        exit = fadeOut(tween(150)),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(11.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = "自动分段保存",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = "已保存 ${recState.savedChunkCount} 段",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = extColors.success,
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                if (recState.savedChunkCount > 0) {
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(9.dp))
-                                            .background(MaterialTheme.colorScheme.background)
-                                            .border(1.dp, extColors.success.copy(alpha = 0.3f), RoundedCornerShape(9.dp))
-                                            .padding(horizontal = 9.dp, vertical = 7.dp),
-                                    ) {
-                                        Text(
-                                            text = "第 ${recState.savedChunkCount} 段",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        )
-                                        Text(
-                                            text = "已保存",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                            color = extColors.success,
-                                        )
+                            YorozuyaTextField(
+                                value = markNoteInput,
+                                onValueChange = { markNoteInput = it },
+                                placeholder = "补充刚标重点的备注（可选）",
+                                singleLine = true,
+                                minHeight = 36.dp,
+                                modifier = Modifier.weight(1f),
+                            )
+                            YorozuyaGhostButton(
+                                text = "保存",
+                                height = 36.dp,
+                                onClick = {
+                                    val targetId = lastMarkedId
+                                    val note = markNoteInput.trim()
+                                    if (targetId != null && note.isNotEmpty()) {
+                                        AudioRecordingService.updateMarkLabel(context, targetId, note)
                                     }
-                                }
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(MaterialTheme.colorScheme.background)
-                                        .border(1.dp, extColors.hairline, RoundedCornerShape(9.dp))
-                                        .padding(horizontal = 9.dp, vertical = 7.dp),
-                                ) {
-                                    Text(
-                                        text = "第 ${recState.savedChunkCount + 1} 段",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    )
-                                    Text(
-                                        text = if (recState.phase == RecordingPhase.PAUSED) "已暂停" else "录制中",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                        color = extColors.brandWarm,
-                                    )
-                                }
-                            }
+                                    markNoteInput = ""
+                                    showMarkNotePrompt = false
+                                },
+                            )
                         }
                     }
-                } else if (recState.phase == RecordingPhase.IDLE) {
+
+                    ChunkProgressCard(
+                        state = recState,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    val lastSaved = recState.lastSavedRecording
+                    if (lastSaved != null) {
+                        val savedPreset = audioPresets.firstOrNull { it.id == lastSaved.promptPresetId }
+                            ?: audioPresets.firstOrNull()
+                        val provider = providers.firstOrNull { it.id == selectedProviderId }
+                        LastSavedRecordingBanner(
+                            summary = lastSaved,
+                            canAnalyze = savedPreset != null,
+                            onAnalyzeNow = {
+                                if (savedPreset != null) {
+                                    onFinishAnalyzeNow(lastSaved.recordId, savedPreset, provider)
+                                }
+                                AudioRecordingService.dismissLastSavedRecording()
+                            },
+                            onViewRecord = {
+                                onFinishSaveOnly(lastSaved.recordId)
+                                AudioRecordingService.dismissLastSavedRecording()
+                            },
+                            onDismiss = {
+                                AudioRecordingService.dismissLastSavedRecording()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     YorozuyaTextField(
                         value = titleInput,
                         onValueChange = { titleInput = it },
-                        placeholder = "录音标题（可选）",
+                        placeholder = "录音标题（可选，录音中也能随时改）",
                         singleLine = true,
                         minHeight = 40.dp,
                     )
                 }
 
-                // 底部主操作按钮组
+                // 底部主操作按钮组：彻底消除阻塞式「等待操作」状态
                 when (recState.phase) {
                     RecordingPhase.IDLE -> {
                         YorozuyaIvoryButton(
@@ -707,42 +797,6 @@ fun AudioToolScreen(
                                 contentColor = Color(0xFFFFF9F5),
                                 onClick = { AudioRecordingService.sendAction(context, AudioRecordingService.ACTION_STOP) },
                                 modifier = Modifier.weight(1.25f),
-                            )
-                        }
-                    }
-
-                    RecordingPhase.STOPPED_AWAITING_ACTION -> {
-                        val finishedId = recState.recordId
-                        val preset = audioPresets.firstOrNull { it.id == recState.promptPresetId }
-                            ?: audioPresets.firstOrNull()
-                        val provider = providers.firstOrNull { it.id == selectedProviderId }
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            YorozuyaIvoryButton(
-                                text = "立即解读",
-                                icon = Icons.Outlined.AutoAwesome,
-                                enabled = finishedId != null && preset != null,
-                                pill = false,
-                                height = 46.dp,
-                                onClick = {
-                                    if (finishedId != null && preset != null) {
-                                        onFinishAnalyzeNow(finishedId, preset, provider)
-                                    }
-                                    AudioRecordingService.resetToIdle()
-                                    titleInput = ""
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            YorozuyaGhostButton(
-                                text = "仅保存",
-                                icon = Icons.Outlined.Save,
-                                height = 38.dp,
-                                cornerRadius = 11.dp,
-                                onClick = {
-                                    if (finishedId != null) onFinishSaveOnly(finishedId)
-                                    AudioRecordingService.resetToIdle()
-                                    titleInput = ""
-                                },
-                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }
@@ -1048,6 +1102,12 @@ fun AudioToolScreen(
                                     modelTitle = recState.activeAsrModelTitle ?: activeInstalledModel?.title,
                                     translateEnabled = recState.liveTranslateEnabled,
                                     translateMode = recState.liveTranslateMode,
+                                    liveAsrPaused = recState.liveAsrPaused,
+                                    onOpenLiveSettings = if (isActive) {
+                                        { showLiveSettingsDialog = true }
+                                    } else {
+                                        null
+                                    },
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             } else {
@@ -1067,39 +1127,199 @@ fun AudioToolScreen(
                 },
             )
         } else {
-            // 手机 / 外屏单栏（外层统一承担垂直滚动，内部面板禁用独立 verticalScroll 避免嵌套滚动崩溃）
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                studioRecorderPane(Modifier.fillMaxWidth(), false, 0.dp)
-                HorizontalDivider(color = extColors.hairline)
-                val narrowBottomMode = when {
-                    (isActive && recState.liveSubtitlesActive) || recState.subtitles.isNotEmpty() -> "subtitles"
-                    recState.phase == RecordingPhase.IDLE -> "setup"
-                    else -> "none"
-                }
-                AnimatedContent(
-                    targetState = narrowBottomMode,
-                    transitionSpec = { YorozuyaMotion.panelCrossfade() },
-                    label = "audioNarrowBottomTransition",
-                ) { mode ->
-                    when (mode) {
-                        "subtitles" -> LiveSubtitleFeed(
-                            subtitles = recState.subtitles,
-                            partialTranscript = recState.partialTranscript,
-                            partialTranslatedText = recState.partialTranslatedText,
-                            modelTitle = recState.activeAsrModelTitle ?: activeInstalledModel?.title,
-                            translateEnabled = recState.liveTranslateEnabled,
-                            translateMode = recState.liveTranslateMode,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(320.dp),
+            // 手机 / 外屏单栏：同传录音中采用紧凑顶部 + 最大化双语字幕流 + 底部操作栏，避免小屏上下反复滚动
+            if (isActive && recState.liveSubtitlesActive) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (recState.phase == RecordingPhase.PAUSED) extColors.warning else extColors.recording,
+                                        ),
+                                )
+                                Text(
+                                    text = TimeUtil.formatDurationMs(recState.elapsedMs),
+                                    fontSize = 26.sp,
+                                    fontWeight = FontWeight.Light,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = extColors.brandWarm.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.34f)),
+                                modifier = Modifier.yorozuyaClickable(pressedScale = 0.96f) {
+                                    showLiveSettingsDialog = true
+                                },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Text(
+                                        text = if (recState.liveAsrPaused) {
+                                            "识别已暂停"
+                                        } else if (recState.liveTranslateEnabled) {
+                                            recState.liveTranslateMode.shortLabel
+                                        } else {
+                                            "仅原文"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = extColors.brandWarm,
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Outlined.Tune,
+                                        contentDescription = "调设置",
+                                        tint = extColors.brandWarm,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
+                            }
+                        }
+                        ChunkProgressCard(
+                            state = recState,
+                            compact = true,
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                        "setup" -> studioSetupPane(Modifier.fillMaxWidth(), false)
-                        else -> Unit
+                    }
+                    HorizontalDivider(color = extColors.hairline)
+                    LiveSubtitleFeed(
+                        subtitles = recState.subtitles,
+                        partialTranscript = recState.partialTranscript,
+                        partialTranslatedText = recState.partialTranslatedText,
+                        modelTitle = recState.activeAsrModelTitle ?: activeInstalledModel?.title,
+                        translateEnabled = recState.liveTranslateEnabled,
+                        translateMode = recState.liveTranslateMode,
+                        liveAsrPaused = recState.liveAsrPaused,
+                        onOpenLiveSettings = { showLiveSettingsDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    )
+                    HorizontalDivider(color = extColors.hairline)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AnimatedVisibility(
+                            visible = showMarkNotePrompt && lastMarkedId != null,
+                            enter = fadeIn(tween(150)),
+                            exit = fadeOut(tween(150)),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                YorozuyaTextField(
+                                    value = markNoteInput,
+                                    onValueChange = { markNoteInput = it },
+                                    placeholder = "补充重点备注（可选）",
+                                    singleLine = true,
+                                    minHeight = 36.dp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                YorozuyaGhostButton(
+                                    text = "保存",
+                                    height = 36.dp,
+                                    onClick = {
+                                        val targetId = lastMarkedId
+                                        val note = markNoteInput.trim()
+                                        if (targetId != null && note.isNotEmpty()) {
+                                            AudioRecordingService.updateMarkLabel(context, targetId, note)
+                                        }
+                                        markNoteInput = ""
+                                        showMarkNotePrompt = false
+                                    },
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            YorozuyaGhostButton(
+                                text = "重点",
+                                icon = Icons.Outlined.BookmarkAdd,
+                                height = 40.dp,
+                                cornerRadius = 11.dp,
+                                containerColor = extColors.cardSurface,
+                                onClick = {
+                                    AudioRecordingService.sendAction(
+                                        context,
+                                        AudioRecordingService.ACTION_MARK,
+                                        markNoteInput.ifBlank { null },
+                                    )
+                                    markNoteInput = ""
+                                    showMarkNotePrompt = true
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            YorozuyaGhostButton(
+                                text = if (recState.phase == RecordingPhase.PAUSED) "继续" else "暂停",
+                                icon = if (recState.phase == RecordingPhase.PAUSED) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
+                                height = 40.dp,
+                                cornerRadius = 11.dp,
+                                containerColor = extColors.cardSurface,
+                                onClick = {
+                                    val act = if (recState.phase == RecordingPhase.PAUSED) {
+                                        AudioRecordingService.ACTION_RESUME
+                                    } else {
+                                        AudioRecordingService.ACTION_PAUSE
+                                    }
+                                    AudioRecordingService.sendAction(context, act)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            YorozuyaIvoryButton(
+                                text = "结束",
+                                icon = Icons.Outlined.Stop,
+                                pill = false,
+                                height = 40.dp,
+                                containerColor = extColors.recording,
+                                contentColor = Color(0xFFFFF9F5),
+                                onClick = { AudioRecordingService.sendAction(context, AudioRecordingService.ACTION_STOP) },
+                                modifier = Modifier.weight(1.15f),
+                            )
+                        }
+                    }
+                }
+            } else {
+                // 就绪态或普通录音（无字幕）：外层统一承担垂直滚动，内部面板禁用独立 verticalScroll 避免嵌套滚动崩溃
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    studioRecorderPane(Modifier.fillMaxWidth(), false, 0.dp)
+                    if (recState.phase == RecordingPhase.IDLE) {
+                        HorizontalDivider(color = extColors.hairline)
+                        studioSetupPane(Modifier.fillMaxWidth(), false)
                     }
                 }
             }
@@ -1115,6 +1335,8 @@ private fun LiveSubtitleFeed(
     modelTitle: String?,
     translateEnabled: Boolean,
     translateMode: LiveTranslateMode = LiveTranslateMode.OFFLINE_FIRST_THEN_AI,
+    liveAsrPaused: Boolean = false,
+    onOpenLiveSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val extColors = LocalYorozuyaColors.current
@@ -1143,10 +1365,17 @@ private fun LiveSubtitleFeed(
                 shape = RoundedCornerShape(999.dp),
                 color = extColors.brandWarm.copy(alpha = 0.12f),
                 border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.25f)),
+                modifier = if (onOpenLiveSettings != null) {
+                    Modifier.yorozuyaClickable(pressedScale = 0.96f) { onOpenLiveSettings() }
+                } else {
+                    Modifier
+                },
             ) {
                 val badge = buildString {
                     append(modelTitle ?: "本地识别")
-                    if (translateEnabled) {
+                    if (liveAsrPaused) {
+                        append(" · 已暂停")
+                    } else if (translateEnabled) {
                         append(" · ")
                         append(
                             when (translateMode) {
@@ -1155,14 +1384,29 @@ private fun LiveSubtitleFeed(
                                 LiveTranslateMode.AI_ONLY -> "AI 翻译"
                             },
                         )
+                    } else {
+                        append(" · 仅原文")
                     }
                 }
-                Text(
-                    text = badge,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                    color = extColors.brandWarm,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        color = extColors.brandWarm,
+                    )
+                    if (onOpenLiveSettings != null) {
+                        Icon(
+                            imageVector = Icons.Outlined.Tune,
+                            contentDescription = "切换模式与设置",
+                            tint = extColors.brandWarm,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                }
             }
         }
         HorizontalDivider(color = extColors.hairline)
@@ -1175,7 +1419,22 @@ private fun LiveSubtitleFeed(
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (subtitles.isEmpty() && partialTranscript.isBlank()) {
+            if (liveAsrPaused) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = extColors.brandWarm.copy(alpha = 0.08f),
+                    border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.24f)),
+                ) {
+                    Text(
+                        text = "实时识别已暂停（省电模式），音频仍在持续录制；点右上角可随时恢复。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = extColors.brandWarm,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+            if (subtitles.isEmpty() && partialTranscript.isBlank() && !liveAsrPaused) {
                 Text(
                     text = "聆听中，说话后字幕将实时显示...",
                     style = MaterialTheme.typography.bodySmall,
@@ -1365,5 +1624,413 @@ private fun AudioLevelMeter(level: Float) {
                 .clip(RoundedCornerShape(999.dp))
                 .background(extColors.brandWarm),
         )
+    }
+}
+
+@Composable
+private fun ChunkProgressCard(
+    state: RecordingUiState,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val extColors = LocalYorozuyaColors.current
+    val intervalMs = AudioRecordingService.CHUNK_ROTATE_INTERVAL_MS
+    val progress = (state.currentChunkElapsedMs.toFloat() / intervalMs.toFloat()).coerceIn(0.02f, 1f)
+    val smoothProgress by animateFloatAsState(
+        targetValue = progress,
+        animationSpec = tween(260),
+        label = "chunkProgress",
+    )
+    val currentSegIndex = state.savedChunkCount + 1
+    val segStatusText = if (state.phase == RecordingPhase.PAUSED) "已暂停" else "录制中"
+    val chunkClock = TimeUtil.formatDurationMs(state.currentChunkElapsedMs)
+    val totalClock = TimeUtil.formatDurationMs(intervalMs)
+
+    if (compact) {
+        Column(
+            modifier = modifier,
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "第 $currentSegIndex 段$segStatusText · $chunkClock / $totalClock",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = buildString {
+                        append("已落盘 ${state.savedChunkCount} 段")
+                        if (state.marks.isNotEmpty()) append(" · 重点 ${state.marks.size}")
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                    color = extColors.success,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(extColors.hairline),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(smoothProgress)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(extColors.brandWarm),
+                )
+            }
+        }
+        return
+    }
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = extColors.inputSurface,
+        border = BorderStroke(1.dp, extColors.hairline),
+    ) {
+        Column(
+            modifier = Modifier.padding(11.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "第 $currentSegIndex 段$segStatusText · $chunkClock / $totalClock",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "已落盘 ${state.savedChunkCount} 段",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = extColors.success,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(extColors.hairline),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(smoothProgress)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(extColors.brandWarm),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "每 4 分钟自动切片防丢",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "重点 ${state.marks.size} 处",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = if (state.marks.isNotEmpty()) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LastSavedRecordingBanner(
+    summary: LastSavedRecordingSummary,
+    canAnalyze: Boolean,
+    onAnalyzeNow: () -> Unit,
+    onViewRecord: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val extColors = LocalYorozuyaColors.current
+    val metaText = buildList {
+        add(TimeUtil.formatDurationMs(summary.durationMs))
+        add("${summary.savedChunkCount} 段音频")
+        if (summary.subtitleCount > 0) add("${summary.subtitleCount} 句字幕")
+        if (summary.markCount > 0) add("${summary.markCount} 处重点")
+    }.joinToString(" · ")
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = extColors.cardSurface,
+        border = BorderStroke(1.dp, extColors.success.copy(alpha = 0.36f)),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CheckCircle,
+                        contentDescription = null,
+                        tint = extColors.success,
+                        modifier = Modifier
+                            .padding(top = 1.dp)
+                            .size(17.dp),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "已自动保存 · ${summary.title}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = metaText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = "关闭提示",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .yorozuyaClickable(pressedScale = 0.9f) { onDismiss() }
+                        .padding(2.dp),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                YorozuyaIvoryButton(
+                    text = "立即解读",
+                    icon = Icons.Outlined.AutoAwesome,
+                    enabled = canAnalyze,
+                    pill = false,
+                    height = 36.dp,
+                    onClick = onAnalyzeNow,
+                    modifier = Modifier.weight(1.2f),
+                )
+                YorozuyaGhostButton(
+                    text = "查看记录",
+                    icon = Icons.Outlined.Visibility,
+                    height = 36.dp,
+                    cornerRadius = 10.dp,
+                    onClick = onViewRecord,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveRecordingSettingsDialog(
+    recState: RecordingUiState,
+    audioPresets: List<PromptPreset>,
+    displayMode: RecordingBackgroundDisplayMode,
+    keepAliveStatus: RecordingKeepAliveStatus,
+    onUpdateTitle: (String) -> Unit,
+    onSelectPreset: (String) -> Unit,
+    onToggleLiveTranslate: (Boolean) -> Unit,
+    onSelectTranslateMode: (LiveTranslateMode) -> Unit,
+    onToggleAsrPaused: (Boolean) -> Unit,
+    onSelectDisplayMode: (RecordingBackgroundDisplayMode) -> Unit,
+    onOpenKeepAliveDialog: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val extColors = LocalYorozuyaColors.current
+    var draftTitle by remember(recState.recordId) { mutableStateOf(recState.title) }
+
+    YorozuyaDialog(
+        title = "录音中快捷设置",
+        subtitle = "所有修改即时生效，不会中断当前录音",
+        onDismissRequest = {
+            if (draftTitle.trim().isNotEmpty() && draftTitle.trim() != recState.title) {
+                onUpdateTitle(draftTitle)
+            }
+            onDismiss()
+        },
+        scrollableBody = true,
+        actions = {
+            YorozuyaGhostButton(
+                text = "保活 ${keepAliveStatus.readyCount}/${keepAliveStatus.totalCount}",
+                height = 36.dp,
+                onClick = {
+                    if (draftTitle.trim().isNotEmpty() && draftTitle.trim() != recState.title) {
+                        onUpdateTitle(draftTitle)
+                    }
+                    onOpenKeepAliveDialog()
+                },
+            )
+            Spacer(Modifier.weight(1f))
+            YorozuyaIvoryButton(
+                text = "完成",
+                height = 36.dp,
+                onClick = {
+                    if (draftTitle.trim().isNotEmpty() && draftTitle.trim() != recState.title) {
+                        onUpdateTitle(draftTitle)
+                    }
+                    onDismiss()
+                },
+            )
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            YorozuyaSectionLabel(text = "录音标题（实时同步至灵动岛）")
+            YorozuyaTextField(
+                value = draftTitle,
+                onValueChange = { draftTitle = it },
+                placeholder = "输入录音标题",
+                singleLine = true,
+                minHeight = 38.dp,
+            )
+        }
+
+        if (recState.liveSubtitlesActive) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                YorozuyaSectionLabel(text = "同传与实时字幕")
+                YorozuyaCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("同步翻成中文", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                            Text(
+                                text = "立即作用于下一句字幕",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        YorozuyaSwitch(
+                            checked = recState.liveTranslateEnabled,
+                            onCheckedChange = onToggleLiveTranslate,
+                        )
+                    }
+                    if (recState.liveTranslateEnabled) {
+                        val modes = LiveTranslateMode.entries
+                        YorozuyaSegmentedBar(
+                            options = modes.map { it.shortLabel },
+                            selectedIndex = modes.indexOf(recState.liveTranslateMode).coerceAtLeast(0),
+                            onSelect = { idx -> onSelectTranslateMode(modes[idx]) },
+                        )
+                    }
+                    HorizontalDivider(color = extColors.hairline)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("暂停实时识别（省电）", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                            Text(
+                                text = "音频持续录制，仅暂停端侧字幕识别",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        YorozuyaSwitch(
+                            checked = recState.liveAsrPaused,
+                            onCheckedChange = onToggleAsrPaused,
+                        )
+                    }
+                }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            YorozuyaSectionLabel(text = "解读场景")
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                audioPresets.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        pair.forEach { preset ->
+                            val selected = recState.promptPresetId == preset.id
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(if (selected) MaterialTheme.colorScheme.primary else extColors.inputSurface)
+                                    .border(
+                                        1.dp,
+                                        if (selected) MaterialTheme.colorScheme.primary else extColors.hairline,
+                                        RoundedCornerShape(11.dp),
+                                    )
+                                    .yorozuyaClickable(pressedScale = 0.96f) {
+                                        onSelectPreset(preset.id)
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = preset.title,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    ),
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = preset.subtitle,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.72f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            YorozuyaSectionLabel(text = "后台灵动岛样式")
+            val bgModes = RecordingBackgroundDisplayMode.entries
+            YorozuyaSegmentedBar(
+                options = bgModes.map { it.label },
+                selectedIndex = bgModes.indexOf(displayMode).coerceAtLeast(0),
+                onSelect = { idx -> onSelectDisplayMode(bgModes[idx]) },
+            )
+            Text(
+                text = RecordingKeepAliveHelper.describeEffectiveDisplay(keepAliveStatus),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }

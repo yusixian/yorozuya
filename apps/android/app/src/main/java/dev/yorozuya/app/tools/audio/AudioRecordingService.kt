@@ -18,6 +18,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import dev.yorozuya.app.AppForegroundTracker
 import dev.yorozuya.app.MainActivity
 import dev.yorozuya.app.YorozuyaApplication
 import dev.yorozuya.app.core.data.prefs.LiveTranslateMode
@@ -66,8 +67,17 @@ enum class RecordingPhase {
     IDLE,
     RECORDING,
     PAUSED,
-    STOPPED_AWAITING_ACTION,
 }
+
+data class LastSavedRecordingSummary(
+    val recordId: String,
+    val title: String,
+    val promptPresetId: String,
+    val durationMs: Long,
+    val savedChunkCount: Int,
+    val subtitleCount: Int,
+    val markCount: Int,
+)
 
 enum class SubtitleTranslateStatus {
     TRANSLATING,
@@ -91,11 +101,13 @@ data class RecordingUiState(
     val title: String = "",
     val promptPresetId: String = "general-long-audio",
     val elapsedMs: Long = 0L,
+    val currentChunkElapsedMs: Long = 0L,
     val savedChunkCount: Int = 0,
     val amplitudeLevel: Float = 0f,
     val marks: List<RecordMark> = emptyList(),
     val errorMessage: String? = null,
     val liveSubtitlesActive: Boolean = false,
+    val liveAsrPaused: Boolean = false,
     val activeAsrModelTitle: String? = null,
     val liveTranslateEnabled: Boolean = true,
     val liveTranslateMode: LiveTranslateMode = LiveTranslateMode.OFFLINE_FIRST_THEN_AI,
@@ -103,6 +115,7 @@ data class RecordingUiState(
     val partialTranslatedText: String = "",
     val subtitles: List<LiveSubtitleLine> = emptyList(),
     val liveSubtitleNotice: String? = null,
+    val lastSavedRecording: LastSavedRecordingSummary? = null,
 )
 
 /**
@@ -136,11 +149,18 @@ class AudioRecordingService : Service() {
     private val isPausedAtomic = AtomicBoolean(false)
     @Volatile
     private var latestPcmAmplitude: Float = 0.05f
+    @Volatile
+    private var liveTranslateEnabledRuntime: Boolean = true
+    @Volatile
+    private var liveTranslateModeRuntime: LiveTranslateMode = LiveTranslateMode.OFFLINE_FIRST_THEN_AI
+    @Volatile
+    private var liveAsrPausedRuntime: Boolean = false
 
     private var currentChunkIndex: Int = 0
     private var currentChunkElapsedMs: Long = 0L
     private var currentChunkStartOffsetMs: Long = 0L
     private var tickerJob: Job? = null
+    private var foregroundObserverJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
     @SuppressLint("WakelockTimeout")
@@ -175,6 +195,37 @@ class AudioRecordingService : Service() {
             ACTION_PAUSE -> pauseRecording()
             ACTION_RESUME -> resumeRecording()
             ACTION_MARK -> addMark(intent.getStringExtra(EXTRA_MARK_LABEL))
+            ACTION_UPDATE_MARK_LABEL -> {
+                val markId = intent.getStringExtra(EXTRA_MARK_ID).orEmpty()
+                val label = intent.getStringExtra(EXTRA_MARK_LABEL).orEmpty()
+                if (markId.isNotBlank() && label.isNotBlank()) {
+                    updateMarkLabel(markId, label)
+                }
+            }
+            ACTION_UPDATE_TITLE -> {
+                updateTitleRuntime(intent.getStringExtra(EXTRA_TITLE).orEmpty())
+            }
+            ACTION_UPDATE_PRESET -> {
+                val presetId = intent.getStringExtra(EXTRA_PRESET_ID).orEmpty()
+                if (presetId.isNotBlank()) updatePresetRuntime(presetId)
+            }
+            ACTION_UPDATE_LIVE_CONFIG -> {
+                val transEnabled = if (intent.hasExtra(EXTRA_LIVE_TRANSLATE_ENABLED)) {
+                    intent.getBooleanExtra(EXTRA_LIVE_TRANSLATE_ENABLED, liveTranslateEnabledRuntime)
+                } else {
+                    null
+                }
+                val transModeRaw = intent.getStringExtra(EXTRA_LIVE_TRANSLATE_MODE)
+                val transMode = transModeRaw?.let { raw ->
+                    LiveTranslateMode.entries.firstOrNull { it.name == raw }
+                }
+                val asrPaused = if (intent.hasExtra(EXTRA_LIVE_ASR_PAUSED)) {
+                    intent.getBooleanExtra(EXTRA_LIVE_ASR_PAUSED, liveAsrPausedRuntime)
+                } else {
+                    null
+                }
+                updateLiveConfigRuntime(transEnabled, transMode, asrPaused)
+            }
             ACTION_STOP -> stopRecordingSession()
             ACTION_REFRESH_NOTIFICATION -> updateNotificationFromState()
         }
@@ -183,6 +234,7 @@ class AudioRecordingService : Service() {
 
     override fun onDestroy() {
         tickerJob?.cancel()
+        foregroundObserverJob?.cancel()
         pcmCaptureJob?.cancel()
         asrWorkerJob?.cancel()
         partialTranslateJob?.cancel()
@@ -226,6 +278,7 @@ class AudioRecordingService : Service() {
         isPausedAtomic.set(false)
         latestPcmAmplitude = 0.05f
         usingLivePcmMode = false
+        liveAsrPausedRuntime = false
 
         _state.value = RecordingUiState(
             phase = RecordingPhase.RECORDING,
@@ -233,11 +286,13 @@ class AudioRecordingService : Service() {
             title = title,
             promptPresetId = presetId,
             elapsedMs = 0L,
+            currentChunkElapsedMs = 0L,
             savedChunkCount = 0,
             amplitudeLevel = 0f,
             marks = emptyList(),
             errorMessage = null,
             liveSubtitlesActive = false,
+            liveAsrPaused = false,
             activeAsrModelTitle = null,
             liveTranslateEnabled = true,
             liveTranslateMode = LiveTranslateMode.OFFLINE_FIRST_THEN_AI,
@@ -245,9 +300,10 @@ class AudioRecordingService : Service() {
             partialTranslatedText = "",
             subtitles = emptyList(),
             liveSubtitleNotice = null,
+            lastSavedRecording = null,
         )
 
-        val notification = buildNotification(isPaused = false, elapsedMs = 0L, chunks = 0, marksCount = 0, title = title)
+        val notification = buildNotification(_state.value)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ServiceCompat.startForeground(
                 this,
@@ -260,11 +316,14 @@ class AudioRecordingService : Service() {
         }
         acquireWakeLock()
         RecordingFloatingIsland.startObserving(applicationContext)
+        startForegroundObserver()
 
         serviceScope.launch {
             container.repository.saveRecord(record)
 
             val prefs = container.userPreferences.preferencesFlow.first()
+            liveTranslateEnabledRuntime = prefs.liveTranslateEnabled
+            liveTranslateModeRuntime = prefs.liveTranslateMode
             val asrSpec = if (prefs.liveSubtitlesEnabled) resolveActiveAsrSpec(prefs.activeAsrModelId) else null
 
             var liveInitNotice: String? = null
@@ -289,12 +348,14 @@ class AudioRecordingService : Service() {
                     _state.update {
                         it.copy(
                             liveSubtitlesActive = true,
+                            liveAsrPaused = false,
                             activeAsrModelTitle = asrSpec.title,
                             liveTranslateEnabled = prefs.liveTranslateEnabled,
                             liveTranslateMode = prefs.liveTranslateMode,
                             liveSubtitleNotice = offlineNotice,
                         )
                     }
+                    updateNotificationFromState()
                     startTickerLoop()
                     return@launch
                 } else {
@@ -355,7 +416,6 @@ class AudioRecordingService : Service() {
         }
         CrashDiagnostics.breadcrumb("live_init: model=${spec.id} kind=${spec.kind} vad=${vadPath != null} tMode=$translateMode")
 
-        val enablePartialOffline = translateEnabled && translateMode != LiveTranslateMode.AI_ONLY
         val session = runCatching {
             LocalSpeechRecognizerFactory.createSession(
                 spec = spec,
@@ -369,7 +429,7 @@ class AudioRecordingService : Service() {
                                 partialTranslatedText = if (text.isBlank()) "" else it.partialTranslatedText,
                             )
                         }
-                        if (enablePartialOffline) {
+                        if (liveTranslateEnabledRuntime && liveTranslateModeRuntime != LiveTranslateMode.AI_ONLY) {
                             partialInputFlow.value = text to detectedLang
                         }
                     }
@@ -378,7 +438,13 @@ class AudioRecordingService : Service() {
                         CrashDiagnostics.breadcrumb("live_final: len=${text.length} lang=$detectedLang")
                         partialInputFlow.value = "" to null
                         _state.update { it.copy(partialTranscript = "", partialTranslatedText = "") }
-                        handleFinalizedSubtitle(text, offsetMs, translateEnabled, translateMode, detectedLang)
+                        handleFinalizedSubtitle(
+                            text = text,
+                            offsetMs = offsetMs,
+                            translateEnabled = liveTranslateEnabledRuntime,
+                            translateMode = liveTranslateModeRuntime,
+                            detectedLang = detectedLang,
+                        )
                     }
                 },
             )
@@ -441,43 +507,44 @@ class AudioRecordingService : Service() {
 
         partialTranslateJob?.cancel()
         partialInputFlow.value = "" to null
-        if (enablePartialOffline) {
-            partialTranslateJob = serviceScope.launch(partialTranslateDispatcher) {
-                var lastTranslatedSource = ""
-                var lastTranslateAtMs = 0L
-                partialInputFlow.collectLatest { (raw, detectedLang) ->
-                    val cleaned = raw.trim()
-                    if (cleaned.isEmpty()) {
-                        lastTranslatedSource = ""
-                        _state.update { it.copy(partialTranslatedText = "") }
-                        return@collectLatest
-                    }
-                    if (cleaned.length < LiveSubtitleTranslator.MIN_PARTIAL_TRANSLATE_CHARS) {
-                        return@collectLatest
-                    }
-                    if (cleaned == lastTranslatedSource) return@collectLatest
-                    if (
-                        lastTranslatedSource.isNotEmpty() &&
-                        abs(cleaned.length - lastTranslatedSource.length) < PARTIAL_MIN_CHAR_DELTA &&
-                        cleaned.startsWith(lastTranslatedSource.take(LiveSubtitleTranslator.MIN_PARTIAL_TRANSLATE_CHARS))
-                    ) {
-                        return@collectLatest
-                    }
+        partialTranslateJob = serviceScope.launch(partialTranslateDispatcher) {
+            var lastTranslatedSource = ""
+            var lastTranslateAtMs = 0L
+            partialInputFlow.collectLatest { (raw, detectedLang) ->
+                if (!liveTranslateEnabledRuntime || liveTranslateModeRuntime == LiveTranslateMode.AI_ONLY) {
+                    return@collectLatest
+                }
+                val cleaned = raw.trim()
+                if (cleaned.isEmpty()) {
+                    lastTranslatedSource = ""
+                    _state.update { it.copy(partialTranslatedText = "") }
+                    return@collectLatest
+                }
+                if (cleaned.length < LiveSubtitleTranslator.MIN_PARTIAL_TRANSLATE_CHARS) {
+                    return@collectLatest
+                }
+                if (cleaned == lastTranslatedSource) return@collectLatest
+                if (
+                    lastTranslatedSource.isNotEmpty() &&
+                    abs(cleaned.length - lastTranslatedSource.length) < PARTIAL_MIN_CHAR_DELTA &&
+                    cleaned.startsWith(lastTranslatedSource.take(LiveSubtitleTranslator.MIN_PARTIAL_TRANSLATE_CHARS))
+                ) {
+                    return@collectLatest
+                }
 
-                    val elapsedSinceLast = System.currentTimeMillis() - lastTranslateAtMs
-                    val waitMs = PARTIAL_TRANSLATE_MIN_INTERVAL_MS - elapsedSinceLast
-                    if (waitMs > 0L) delay(waitMs)
+                val elapsedSinceLast = System.currentTimeMillis() - lastTranslateAtMs
+                val waitMs = PARTIAL_TRANSLATE_MIN_INTERVAL_MS - elapsedSinceLast
+                if (waitMs > 0L) delay(waitMs)
 
-                    val previewZh = runCatching {
-                        container.liveSubtitleTranslator.translatePartialOffline(cleaned, detectedLang)
-                    }.getOrNull()
+                val previewZh = runCatching {
+                    container.liveSubtitleTranslator.translatePartialOffline(cleaned, detectedLang)
+                }.getOrNull()
 
-                    lastTranslatedSource = cleaned
-                    lastTranslateAtMs = System.currentTimeMillis()
+                lastTranslatedSource = cleaned
+                lastTranslateAtMs = System.currentTimeMillis()
 
-                    if (!previewZh.isNullOrBlank() && _state.value.partialTranscript.trim() == cleaned) {
-                        _state.update { it.copy(partialTranslatedText = previewZh) }
-                    }
+                if (!previewZh.isNullOrBlank() && _state.value.partialTranscript.trim() == cleaned) {
+                    _state.update { it.copy(partialTranslatedText = previewZh) }
                 }
             }
         }
@@ -509,7 +576,9 @@ class AudioRecordingService : Service() {
                 pcmWriterMutex.withLock {
                     runCatching { pcmChunkWriter?.writePcm(shortBuf, read) }
                 }
-                channel.trySend(floats to _state.value.elapsedMs)
+                if (!liveAsrPausedRuntime) {
+                    channel.trySend(floats to _state.value.elapsedMs)
+                }
             }
         }
 
@@ -618,6 +687,18 @@ class AudioRecordingService : Service() {
         }
     }
 
+    private fun startForegroundObserver() {
+        foregroundObserverJob?.cancel()
+        foregroundObserverJob = serviceScope.launch {
+            AppForegroundTracker.isInForeground.collect { inForeground ->
+                if (!inForeground) {
+                    // 切后台瞬间立即刷新实况岛/通知，避免出现旧时间戳
+                    updateNotificationFromState()
+                }
+            }
+        }
+    }
+
     private fun startTickerLoop() {
         tickerJob?.cancel()
         tickerJob = serviceScope.launch {
@@ -639,9 +720,17 @@ class AudioRecordingService : Service() {
                     if (tickCount % 4 == 0) {
                         val nextElapsed = current.elapsedMs + 1000L
                         currentChunkElapsedMs += 1000L
-                        _state.update { it.copy(elapsedMs = nextElapsed, amplitudeLevel = level) }
-                        // 通知栏启用原生 Chronometer 秒表走字，每 15 秒同步一次实况短文本，避免高频刷新打扰系统
-                        if ((nextElapsed / 1000L) % 15L == 0L) {
+                        _state.update {
+                            it.copy(
+                                elapsedMs = nextElapsed,
+                                currentChunkElapsedMs = currentChunkElapsedMs,
+                                amplitudeLevel = level,
+                            )
+                        }
+                        // 切后台或锁屏时以 1Hz 静默同步实况通知与切片进度条，确保超级岛/Android 16 岛实时走字；
+                        // 前台时每 15 秒低频同步，降低系统开销。
+                        val inBackground = !AppForegroundTracker.isInForeground.value
+                        if (inBackground || (nextElapsed / 1000L) % 15L == 0L) {
                             updateNotificationFromState()
                         }
 
@@ -686,6 +775,8 @@ class AudioRecordingService : Service() {
             if (finishedFile != null && finishedFile.exists() && finishedFile.length() > 0L) {
                 persistChunk(recordId, finishedFile, finishedMime, finishedIdx, finishedDuration, transcriptForChunk)
             }
+            _state.update { it.copy(currentChunkElapsedMs = 0L) }
+            updateNotificationFromState()
             return
         }
 
@@ -707,6 +798,8 @@ class AudioRecordingService : Service() {
             currentChunkStartOffsetMs = chunkEndOffsetMs
             startNewChunkRecorderUnsafe(recordId, currentChunkIndex)
         }
+        _state.update { it.copy(currentChunkElapsedMs = 0L) }
+        updateNotificationFromState()
     }
 
     private fun pauseRecording() {
@@ -763,10 +856,98 @@ class AudioRecordingService : Service() {
         }
     }
 
+    private fun updateMarkLabel(markId: String, rawLabel: String) {
+        val current = _state.value
+        val recordId = current.recordId ?: return
+        val cleaned = rawLabel.trim()
+        if (cleaned.isEmpty()) return
+        val existing = current.marks.firstOrNull { it.id == markId } ?: return
+        val updated = existing.copy(label = cleaned)
+        _state.update { state ->
+            state.copy(marks = state.marks.map { if (it.id == markId) updated else it })
+        }
+        val container = (application as YorozuyaApplication).container
+        serviceScope.launch {
+            container.repository.addMark(recordId, updated)
+        }
+    }
+
+    private fun updateTitleRuntime(rawTitle: String) {
+        val current = _state.value
+        val recordId = current.recordId ?: return
+        if (current.phase != RecordingPhase.RECORDING && current.phase != RecordingPhase.PAUSED) return
+        val nextTitle = rawTitle.trim()
+        if (nextTitle.isEmpty() || nextTitle == current.title) return
+        _state.update { it.copy(title = nextTitle) }
+        updateNotificationFromState()
+        val container = (application as YorozuyaApplication).container
+        serviceScope.launch {
+            container.repository.updateRecordTitle(recordId, nextTitle)
+        }
+    }
+
+    private fun updatePresetRuntime(presetId: String) {
+        val current = _state.value
+        val recordId = current.recordId ?: return
+        if (current.phase != RecordingPhase.RECORDING && current.phase != RecordingPhase.PAUSED) return
+        if (presetId == current.promptPresetId) return
+        _state.update { it.copy(promptPresetId = presetId) }
+        val container = (application as YorozuyaApplication).container
+        serviceScope.launch {
+            container.repository.updateRecordPromptPreset(recordId, presetId)
+        }
+    }
+
+    private fun updateLiveConfigRuntime(
+        translateEnabled: Boolean?,
+        translateMode: LiveTranslateMode?,
+        asrPaused: Boolean?,
+    ) {
+        val current = _state.value
+        if (current.phase != RecordingPhase.RECORDING && current.phase != RecordingPhase.PAUSED) return
+        val nextTranslateEnabled = translateEnabled ?: liveTranslateEnabledRuntime
+        val nextTranslateMode = translateMode ?: liveTranslateModeRuntime
+        val nextAsrPaused = asrPaused ?: liveAsrPausedRuntime
+
+        liveTranslateEnabledRuntime = nextTranslateEnabled
+        liveTranslateModeRuntime = nextTranslateMode
+        liveAsrPausedRuntime = nextAsrPaused
+
+        val container = (application as YorozuyaApplication).container
+        if (nextTranslateEnabled && nextTranslateMode != LiveTranslateMode.AI_ONLY) {
+            serviceScope.launch(Dispatchers.IO) {
+                runCatching { container.localTranslateEngine.refreshDownloadedModels() }
+            }
+        }
+        val offlineNotice = if (
+            current.liveSubtitlesActive &&
+            !nextAsrPaused &&
+            nextTranslateEnabled &&
+            nextTranslateMode == LiveTranslateMode.OFFLINE_ONLY &&
+            !container.localTranslateEngine.packStatus.value.isJaZhReady()
+        ) {
+            "离线翻译语言包未下载，当前仅显示原文（可在设置 → 离线语音字幕一键下载）"
+        } else {
+            null
+        }
+        _state.update {
+            it.copy(
+                liveTranslateEnabled = nextTranslateEnabled,
+                liveTranslateMode = nextTranslateMode,
+                liveAsrPaused = nextAsrPaused,
+                partialTranscript = if (nextAsrPaused) "" else it.partialTranscript,
+                partialTranslatedText = if (nextAsrPaused || !nextTranslateEnabled) "" else it.partialTranslatedText,
+                liveSubtitleNotice = offlineNotice,
+            )
+        }
+        updateNotificationFromState()
+    }
+
     private fun stopRecordingSession() {
         val current = _state.value
         val recordId = current.recordId ?: return
         tickerJob?.cancel()
+        foregroundObserverJob?.cancel()
 
         val container = (application as YorozuyaApplication).container
         serviceScope.launch {
@@ -829,26 +1010,27 @@ class AudioRecordingService : Service() {
             val totalSaved = _state.value.savedChunkCount
             if (totalSaved == 0) {
                 container.repository.updateRecordStatus(recordId, RecordStatus.ERROR)
-                _state.update {
-                    it.copy(
-                        phase = RecordingPhase.IDLE,
-                        amplitudeLevel = 0f,
-                        partialTranscript = "",
-                        partialTranslatedText = "",
-                        errorMessage = stopErr ?: "录音时长过短或未采集到有效音频数据，请重试",
-                    )
-                }
+                _state.value = RecordingUiState(
+                    phase = RecordingPhase.IDLE,
+                    errorMessage = stopErr ?: "录音时长过短或未采集到有效音频数据，请重试",
+                )
             } else {
                 container.repository.updateRecordStatus(recordId, RecordStatus.PENDING)
-                _state.update {
-                    it.copy(
-                        phase = RecordingPhase.STOPPED_AWAITING_ACTION,
-                        amplitudeLevel = 0f,
-                        partialTranscript = "",
-                        partialTranslatedText = "",
-                        errorMessage = null,
-                    )
-                }
+                val finalState = _state.value
+                val summary = LastSavedRecordingSummary(
+                    recordId = recordId,
+                    title = finalState.title.ifBlank { "长录音" },
+                    promptPresetId = finalState.promptPresetId,
+                    durationMs = finalState.elapsedMs.coerceAtLeast(1000L),
+                    savedChunkCount = totalSaved,
+                    subtitleCount = finalState.subtitles.size,
+                    markCount = finalState.marks.size,
+                )
+                // 结束即自动保存并立即回到就绪态，彻底消除阻塞式「等待操作」僵尸态
+                _state.value = RecordingUiState(
+                    phase = RecordingPhase.IDLE,
+                    lastSavedRecording = summary,
+                )
             }
             releaseWakeLock()
             RecordingFloatingIsland.stopObserving()
@@ -993,25 +1175,11 @@ class AudioRecordingService : Service() {
         if (s.phase != RecordingPhase.RECORDING && s.phase != RecordingPhase.PAUSED) return
         ensureNotificationChannel()
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.notify(
-            NOTIFICATION_ID,
-            buildNotification(
-                isPaused = s.phase == RecordingPhase.PAUSED,
-                elapsedMs = s.elapsedMs,
-                chunks = s.savedChunkCount,
-                marksCount = s.marks.size,
-                title = s.title,
-            ),
-        )
+        manager.notify(NOTIFICATION_ID, buildNotification(s))
     }
 
-    private fun buildNotification(
-        isPaused: Boolean,
-        elapsedMs: Long,
-        chunks: Int,
-        marksCount: Int,
-        title: String,
-    ): Notification {
+    private fun buildNotification(state: RecordingUiState): Notification {
+        val isPaused = state.phase == RecordingPhase.PAUSED
         val promoteSystemLive = RecordingKeepAliveHelper.resolveEffectiveDisplay(this) ==
             EffectiveRecordingDisplay.SYSTEM_LIVE
         val channelId = if (promoteSystemLive) CHANNEL_ID_LIVE else CHANNEL_ID_QUIET
@@ -1045,22 +1213,15 @@ class AudioRecordingService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val shortClock = TimeUtil.formatDurationMs(elapsedMs)
-        val statusTitle = when {
-            isPaused -> "录音已暂停"
-            title.isNotBlank() -> title
-            else -> "万事屋录音中"
-        }
-        val contentParts = buildList {
-            add("已保存 $chunks 段")
-            if (marksCount > 0) add("重点 $marksCount 处")
-            if (isPaused) add(shortClock)
-        }
+        val formatted = RecordingNotificationFormatter.format(state, CHUNK_ROTATE_INTERVAL_MS)
 
         val builder = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle(statusTitle)
-            .setContentText(contentParts.joinToString(" · "))
+            .setContentTitle(formatted.title)
+            .setContentText(formatted.contentText)
+            .setSubText(formatted.segmentSummary)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(formatted.bigText))
+            .setProgress(formatted.progressMax, formatted.progressCurrent, false)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -1074,10 +1235,9 @@ class AudioRecordingService : Service() {
 
         // 仅在启用「系统实况」时附加 Android 16 实况提升标记；使用「悬浮胶囊」时彻底关闭以防双窗叠影
         if (promoteSystemLive) {
-            val shortCriticalText = if (isPaused) "暂停 $shortClock" else "录 $shortClock"
             val liveExtras = Bundle().apply {
                 putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true)
-                putCharSequence(EXTRA_SHORT_CRITICAL_TEXT, shortCriticalText)
+                putCharSequence(EXTRA_SHORT_CRITICAL_TEXT, formatted.shortCriticalText)
             }
             builder.addExtras(liveExtras)
         }
@@ -1086,7 +1246,7 @@ class AudioRecordingService : Service() {
             builder
                 .setShowWhen(true)
                 .setUsesChronometer(true)
-                .setWhen(System.currentTimeMillis() - elapsedMs)
+                .setWhen(System.currentTimeMillis() - state.elapsedMs)
         } else {
             builder.setShowWhen(false).setUsesChronometer(false)
         }
@@ -1114,12 +1274,20 @@ class AudioRecordingService : Service() {
         const val ACTION_PAUSE = "dev.yorozuya.app.audio.PAUSE"
         const val ACTION_RESUME = "dev.yorozuya.app.audio.RESUME"
         const val ACTION_MARK = "dev.yorozuya.app.audio.MARK"
+        const val ACTION_UPDATE_MARK_LABEL = "dev.yorozuya.app.audio.UPDATE_MARK_LABEL"
+        const val ACTION_UPDATE_TITLE = "dev.yorozuya.app.audio.UPDATE_TITLE"
+        const val ACTION_UPDATE_PRESET = "dev.yorozuya.app.audio.UPDATE_PRESET"
+        const val ACTION_UPDATE_LIVE_CONFIG = "dev.yorozuya.app.audio.UPDATE_LIVE_CONFIG"
         const val ACTION_STOP = "dev.yorozuya.app.audio.STOP"
         const val ACTION_REFRESH_NOTIFICATION = "dev.yorozuya.app.audio.REFRESH_NOTIFICATION"
 
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_PRESET_ID = "extra_preset_id"
+        const val EXTRA_MARK_ID = "extra_mark_id"
         const val EXTRA_MARK_LABEL = "extra_mark_label"
+        const val EXTRA_LIVE_TRANSLATE_ENABLED = "extra_live_translate_enabled"
+        const val EXTRA_LIVE_TRANSLATE_MODE = "extra_live_translate_mode"
+        const val EXTRA_LIVE_ASR_PAUSED = "extra_live_asr_paused"
         const val EXTRA_OPEN_AUDIO_TOOL = "extra_open_audio_tool"
 
         private val _state = MutableStateFlow(RecordingUiState())
@@ -1127,6 +1295,10 @@ class AudioRecordingService : Service() {
 
         fun resetToIdle() {
             _state.value = RecordingUiState()
+        }
+
+        fun dismissLastSavedRecording() {
+            _state.update { it.copy(lastSavedRecording = null) }
         }
 
         fun start(context: Context, title: String, presetId: String) {
@@ -1146,6 +1318,46 @@ class AudioRecordingService : Service() {
             val intent = Intent(context, AudioRecordingService::class.java).apply {
                 this.action = action
                 if (markLabel != null) putExtra(EXTRA_MARK_LABEL, markLabel)
+            }
+            context.startService(intent)
+        }
+
+        fun updateTitle(context: Context, title: String) {
+            val intent = Intent(context, AudioRecordingService::class.java).apply {
+                action = ACTION_UPDATE_TITLE
+                putExtra(EXTRA_TITLE, title)
+            }
+            context.startService(intent)
+        }
+
+        fun updatePreset(context: Context, presetId: String) {
+            val intent = Intent(context, AudioRecordingService::class.java).apply {
+                action = ACTION_UPDATE_PRESET
+                putExtra(EXTRA_PRESET_ID, presetId)
+            }
+            context.startService(intent)
+        }
+
+        fun updateLiveConfig(
+            context: Context,
+            translateEnabled: Boolean? = null,
+            translateMode: LiveTranslateMode? = null,
+            asrPaused: Boolean? = null,
+        ) {
+            val intent = Intent(context, AudioRecordingService::class.java).apply {
+                action = ACTION_UPDATE_LIVE_CONFIG
+                if (translateEnabled != null) putExtra(EXTRA_LIVE_TRANSLATE_ENABLED, translateEnabled)
+                if (translateMode != null) putExtra(EXTRA_LIVE_TRANSLATE_MODE, translateMode.name)
+                if (asrPaused != null) putExtra(EXTRA_LIVE_ASR_PAUSED, asrPaused)
+            }
+            context.startService(intent)
+        }
+
+        fun updateMarkLabel(context: Context, markId: String, label: String) {
+            val intent = Intent(context, AudioRecordingService::class.java).apply {
+                action = ACTION_UPDATE_MARK_LABEL
+                putExtra(EXTRA_MARK_ID, markId)
+                putExtra(EXTRA_MARK_LABEL, label)
             }
             context.startService(intent)
         }
