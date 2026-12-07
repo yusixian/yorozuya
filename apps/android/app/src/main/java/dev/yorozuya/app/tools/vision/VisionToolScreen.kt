@@ -2,6 +2,7 @@ package dev.yorozuya.app.tools.vision
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -20,6 +21,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -92,6 +95,8 @@ import dev.yorozuya.app.core.model.ToolKind
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.core.util.TimeUtil
 import dev.yorozuya.app.core.util.UuidV7
+import dev.yorozuya.app.tools.pocket.isPdfUri
+import dev.yorozuya.app.tools.pocket.renderPdfPagesToBitmaps
 import dev.yorozuya.app.ui.components.LightboxDetailField
 import dev.yorozuya.app.ui.components.LightboxMediaItem
 import dev.yorozuya.app.ui.components.YorozuyaDropdownMenu
@@ -103,8 +108,11 @@ import dev.yorozuya.app.ui.components.YorozuyaSectionLabel
 import dev.yorozuya.app.ui.components.YorozuyaTextField
 import dev.yorozuya.app.ui.components.yorozuyaClickable
 import dev.yorozuya.app.ui.components.yorozuyaPressScale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 
 internal const val DEFAULT_VISION_PRESET_ID = "freeform-ask"
 
@@ -165,6 +173,7 @@ private fun notePlaceholderFor(presetId: String?): String = when (presetId) {
     else -> "例如：帮我翻译重点，或指定你想问的具体问题"
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VisionToolScreen(
     presets: List<PromptPreset> = emptyList(),
@@ -274,6 +283,58 @@ fun VisionToolScreen(
         galleryPickerLauncher.launch(
             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
         )
+    }
+
+    val pdfPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            isBusy = true
+            statusMessage = "正在解析所选文件…"
+            val remainingSlots = (ImagePreprocessor.MAX_IMAGES_PER_RECORD - selectedUris.size).coerceAtLeast(0)
+            val expandedUris = withContext(Dispatchers.IO) {
+                val out = mutableListOf<Uri>()
+                val cacheDir = File(context.cacheDir, "pdf_preview").apply { mkdirs() }
+                for (uri in uris) {
+                    if (out.size >= remainingSlots) break
+                    if (isPdfUri(context, uri)) {
+                        val pages = renderPdfPagesToBitmaps(
+                            context = context,
+                            uri = uri,
+                            maxPages = remainingSlots - out.size,
+                            maxEdge = 2048,
+                        )
+                        try {
+                            pages.forEachIndexed { idx, bmp ->
+                                val f = File(cacheDir, "pdf_${System.currentTimeMillis()}_${idx}.jpg")
+                                FileOutputStream(f).use { fos ->
+                                    bmp.compress(Bitmap.CompressFormat.JPEG, 90, fos)
+                                }
+                                out += Uri.fromFile(f)
+                            }
+                        } finally {
+                            pages.forEach { if (!it.isRecycled) it.recycle() }
+                        }
+                    } else {
+                        out += uri
+                    }
+                }
+                out
+            }
+            if (expandedUris.isNotEmpty()) {
+                selectedUris = (selectedUris + expandedUris).distinct().take(ImagePreprocessor.MAX_IMAGES_PER_RECORD)
+                activePreviewIdx = selectedUris.lastIndex.coerceAtLeast(0)
+                statusMessage = null
+            } else {
+                statusMessage = "未能读取所选文件，请确认文件未加密或换一个 PDF"
+            }
+            isBusy = false
+        }
+    }
+
+    fun requestPdf() {
+        pdfPickerLauncher.launch(arrayOf("application/pdf", "image/*"))
     }
 
     fun submit(analyzeNow: Boolean) {
@@ -415,6 +476,28 @@ fun VisionToolScreen(
                     Spacer(Modifier.height(3.dp))
                     Text(
                         text = "相册",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .border(1.dp, extColors.hairline.copy(alpha = if (extColors.isDark) 0.16f else 1f), RoundedCornerShape(11.dp))
+                        .yorozuyaClickable(pressedScale = 0.94f, haptic = true) { requestPdf() },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        Icons.Outlined.Description,
+                        contentDescription = "文件/PDF",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "文件/PDF",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -644,7 +727,7 @@ fun VisionToolScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = if (selectedUris.isEmpty()) "拍照或导入图片（最多 8 页）" else "已选 ${selectedUris.size} 页",
+                            text = if (selectedUris.isEmpty()) "拍照、选图或导入 PDF（最多 8 页）" else "已选 ${selectedUris.size} 页",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -696,17 +779,20 @@ fun VisionToolScreen(
                                             )
                                         }
                                         Text(
-                                            text = "拍邮件、公文、商品、家电或菜单",
+                                            text = "拍邮件、公文、菜单或传 PDF 文件",
                                             style = MaterialTheme.typography.titleMedium,
                                             color = MaterialTheme.colorScheme.onSurface,
                                         )
                                         Text(
-                                            text = "支持多页合并解读",
+                                            text = "支持多页合并解读与连续追问",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                         Spacer(Modifier.height(4.dp))
-                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
                                             YorozuyaIvoryButton(
                                                 text = "拍照",
                                                 icon = Icons.Outlined.PhotoCamera,
@@ -719,6 +805,13 @@ fun VisionToolScreen(
                                                 height = 38.dp,
                                                 cornerRadius = 999.dp,
                                                 onClick = { requestGallery() },
+                                            )
+                                            YorozuyaGhostButton(
+                                                text = "文件/PDF",
+                                                icon = Icons.Outlined.Description,
+                                                height = 38.dp,
+                                                cornerRadius = 999.dp,
+                                                onClick = { requestPdf() },
                                             )
                                         }
                                     }

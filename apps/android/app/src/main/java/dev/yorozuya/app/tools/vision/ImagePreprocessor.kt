@@ -11,6 +11,8 @@ import dev.yorozuya.app.core.model.MediaKind
 import dev.yorozuya.app.core.util.HashUtil
 import dev.yorozuya.app.core.util.TimeUtil
 import dev.yorozuya.app.core.util.UuidV7
+import dev.yorozuya.app.tools.pocket.isPdfUri
+import dev.yorozuya.app.tools.pocket.renderPdfPagesToBitmaps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -36,44 +38,63 @@ class ImagePreprocessor(
     ): List<MediaItem> = withContext(Dispatchers.IO) {
         val maxEdge = if (highResSmallText) 2560 else 2048
         val recordDir = File(mediaRootDir, "records/$recordId").apply { mkdirs() }
+        val result = mutableListOf<MediaItem>()
 
-        sourceUris.take(MAX_IMAGES_PER_RECORD).mapIndexedNotNull { index, uri ->
-            runCatching {
-                val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: return@runCatching null
-
-                val rotationDegrees = readExifRotation(rawBytes)
-                val decoded = decodeSampledBitmap(rawBytes, maxEdge) ?: return@runCatching null
-                val oriented = rotateIfNeeded(decoded, rotationDegrees)
-                val scaled = scaleDownIfNeeded(oriented, maxEdge)
-
-                val outFile = File(recordDir, "img_${"%03d".format(index + 1)}.jpg")
-                val jpegBytes = ByteArrayOutputStream().use { bos ->
-                    scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, bos)
-                    bos.toByteArray()
-                }
-                FileOutputStream(outFile).use { it.write(jpegBytes) }
-
-                val width = scaled.width
-                val height = scaled.height
-                if (scaled !== oriented) scaled.recycle()
-                if (oriented !== decoded) oriented.recycle()
-                decoded.recycle()
-
-                MediaItem(
-                    id = UuidV7.generate(),
-                    kind = MediaKind.IMAGE,
-                    mimeType = "image/jpeg",
-                    relativePath = "records/$recordId/${outFile.name}",
-                    sizeBytes = jpegBytes.size.toLong(),
-                    sha256 = HashUtil.sha256Hex(jpegBytes),
-                    chunkIndex = index,
-                    width = width,
-                    height = height,
-                    capturedAt = TimeUtil.nowIsoUtc(),
-                )
-            }.getOrNull()
+        fun saveBitmapAsMediaItem(bitmap: Bitmap): MediaItem? {
+            val idx = result.size
+            if (idx >= MAX_IMAGES_PER_RECORD) return null
+            val outFile = File(recordDir, "img_${"%03d".format(idx + 1)}.jpg")
+            val jpegBytes = ByteArrayOutputStream().use { bos ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, bos)
+                bos.toByteArray()
+            }
+            FileOutputStream(outFile).use { it.write(jpegBytes) }
+            return MediaItem(
+                id = UuidV7.generate(),
+                kind = MediaKind.IMAGE,
+                mimeType = "image/jpeg",
+                relativePath = "records/$recordId/${outFile.name}",
+                sizeBytes = jpegBytes.size.toLong(),
+                sha256 = HashUtil.sha256Hex(jpegBytes),
+                chunkIndex = idx,
+                width = bitmap.width,
+                height = bitmap.height,
+                capturedAt = TimeUtil.nowIsoUtc(),
+            )
         }
+
+        for (uri in sourceUris) {
+            if (result.size >= MAX_IMAGES_PER_RECORD) break
+            runCatching {
+                val remaining = MAX_IMAGES_PER_RECORD - result.size
+                if (isPdfUri(context, uri)) {
+                    val pages = renderPdfPagesToBitmaps(context, uri, maxPages = remaining, maxEdge = maxEdge)
+                    try {
+                        for (pageBmp in pages) {
+                            if (result.size >= MAX_IMAGES_PER_RECORD) break
+                            saveBitmapAsMediaItem(pageBmp)?.let { result += it }
+                        }
+                    } finally {
+                        pages.forEach { if (!it.isRecycled) it.recycle() }
+                    }
+                } else {
+                    val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: return@runCatching
+                    val rotationDegrees = readExifRotation(rawBytes)
+                    val decoded = decodeSampledBitmap(rawBytes, maxEdge) ?: return@runCatching
+                    val oriented = rotateIfNeeded(decoded, rotationDegrees)
+                    val scaled = scaleDownIfNeeded(oriented, maxEdge)
+                    try {
+                        saveBitmapAsMediaItem(scaled)?.let { result += it }
+                    } finally {
+                        if (scaled !== oriented) scaled.recycle()
+                        if (oriented !== decoded) oriented.recycle()
+                        decoded.recycle()
+                    }
+                }
+            }
+        }
+        result
     }
 
     private fun readExifRotation(bytes: ByteArray): Int = runCatching {
