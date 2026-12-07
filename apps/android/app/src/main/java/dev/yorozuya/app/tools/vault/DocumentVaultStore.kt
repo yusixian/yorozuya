@@ -108,6 +108,75 @@ class DocumentVaultStore(private val context: Context) {
         }
     }
 
+    suspend fun setSkinModelConfig(providerId: String, modelOverride: String) {
+        updateState {
+            it.copy(
+                skinModelProviderId = providerId.trim(),
+                skinModelOverride = modelOverride.trim(),
+            )
+        }
+    }
+
+    suspend fun updateItemSkin(
+        itemId: String,
+        cardTheme: VaultCardTheme,
+        customSkin: VaultCustomSkin?,
+        eyebrowOverride: String? = null,
+    ) {
+        val now = TimeUtil.nowIsoUtc()
+        updateState { st ->
+            st.copy(
+                items = st.items.map { item ->
+                    if (item.id == itemId) {
+                        item.copy(
+                            cardTheme = cardTheme,
+                            customSkin = customSkin,
+                            eyebrow = eyebrowOverride?.trim()?.takeIf { it.isNotEmpty() } ?: item.eyebrow,
+                            updatedAt = now,
+                        )
+                    } else {
+                        item
+                    }
+                },
+            )
+        }
+    }
+
+    suspend fun updateItemMeta(
+        itemId: String,
+        kind: VaultItemKind,
+        title: String,
+        eyebrow: String,
+        subtitle: String,
+        codeNumber: String,
+        expiryDate: String,
+        cardTheme: VaultCardTheme,
+        customSkin: VaultCustomSkin?,
+    ) {
+        val now = TimeUtil.nowIsoUtc()
+        updateState { st ->
+            st.copy(
+                items = st.items.map { item ->
+                    if (item.id == itemId) {
+                        item.copy(
+                            kind = kind,
+                            title = title.trim().ifBlank { item.title },
+                            eyebrow = eyebrow.trim(),
+                            subtitle = subtitle.trim(),
+                            codeNumber = codeNumber.trim(),
+                            expiryDate = expiryDate.trim(),
+                            cardTheme = cardTheme,
+                            customSkin = customSkin,
+                            updatedAt = now,
+                        )
+                    } else {
+                        item
+                    }
+                },
+            )
+        }
+    }
+
     suspend fun clearSampleItems() {
         val now = TimeUtil.nowIsoUtc()
         updateState { st ->

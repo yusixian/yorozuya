@@ -18,11 +18,36 @@ enum class VaultItemKind(val label: String) {
 }
 
 @Serializable
-enum class VaultCardTheme {
-    ZAIRYU,
-    HOKEN,
-    DARK_FOLIO,
+enum class VaultCardTheme(val label: String) {
+    PASSPORT("护照红"),
+    ZAIRYU("在留白"),
+    HOKEN("保险青"),
+    MYNUMBER("樱花粉"),
+    DARK_FOLIO("深炭金"),
+    PHOTO_COVER("原图面"),
 }
+
+@Serializable
+data class VaultSvgPathLayer(
+    val pathData: String,
+    val style: String = "stroke", // "stroke" | "fill"
+    val strokeWidth: Float = 2.0f,
+    val alpha: Float = 0.18f,
+    val colorHex: String = "",
+)
+
+@Serializable
+data class VaultCustomSkin(
+    val skinName: String = "AI 定制皮肤",
+    val eyebrow: String = "",
+    val bgStartHex: String = "#27231F",
+    val bgEndHex: String = "#1B1815",
+    val stripeHex: String = "#D9A773",
+    val fgHex: String = "#F4EFE6",
+    val badgeHex: String = "#E2B47E",
+    val svgViewBoxSize: Float = 100f,
+    val svgLayers: List<VaultSvgPathLayer> = emptyList(),
+)
 
 @Serializable
 data class VaultPageItem(
@@ -53,6 +78,7 @@ data class VaultDocumentItem(
     val subtitle: String = "",
     val codeNumber: String = "",
     val cardTheme: VaultCardTheme = VaultCardTheme.DARK_FOLIO,
+    val customSkin: VaultCustomSkin? = null,
     val expiryDate: String = "",
     val pages: List<VaultPageItem> = emptyList(),
     val extractedFields: List<VaultExtractedField> = emptyList(),
@@ -70,6 +96,8 @@ data class DocumentVaultState(
     val samplesDismissed: Boolean = false,
     val biometricLockEnabled: Boolean = false,
     val flagSecureEnabled: Boolean = false,
+    val skinModelProviderId: String = "",
+    val skinModelOverride: String = "",
 )
 
 data class VaultExpiryInfo(
@@ -319,5 +347,156 @@ object DocumentVaultEngine {
             append("用户追问：${question.trim()}")
         }
         return systemPrompt to userPrompt
+    }
+
+    /**
+     * 按证件名称零延迟自动推荐最贴合的内置卡面皮肤与双语眉标。
+     */
+    fun suggestThemeAndEyebrow(title: String, hasPages: Boolean = false): Pair<VaultCardTheme, String> {
+        val t = title.trim().lowercase()
+        return when {
+            t.contains("护照") || t.contains("passport") || t.contains("旅券") || t.contains("签证") || t.contains("visa") ->
+                VaultCardTheme.PASSPORT to "PASSPORT · 旅券"
+            t.contains("在留") || t.contains("zairyu") || t.contains("驾照") || t.contains("免許") || t.contains("住民") ->
+                VaultCardTheme.ZAIRYU to "RESIDENCE CARD · 在留カード"
+            t.contains("保险") || t.contains("保険") || t.contains("医疗") || t.contains("診察") || t.contains("医保") ->
+                VaultCardTheme.HOKEN to "HEALTH INSURANCE · 保険証"
+            t.contains("mynumber") || t.contains("my number") || t.contains("マイナンバー") || t.contains("个人番号") || t.contains("社保") ->
+                VaultCardTheme.MYNUMBER to "MY NUMBER · マイナンバー"
+            t.contains("证件照") || t.contains("証明写真") || t.contains("照片") || t.contains("头像") || t.contains("票") ->
+                VaultCardTheme.PHOTO_COVER to "ID PHOTO · 証明写真"
+            hasPages && (t.contains("图") || t.contains("照")) ->
+                VaultCardTheme.PHOTO_COVER to "PHOTO · 原件"
+            else ->
+                VaultCardTheme.DARK_FOLIO to ""
+        }
+    }
+
+    /**
+     * 构造「AI 定制卡面皮肤（配色 + 矢量小 SVG 水印）」的 System / User Prompt。
+     */
+    fun buildCustomSkinPrompts(
+        item: VaultDocumentItem,
+        styleHint: String = "",
+    ): Pair<String, String> {
+        val systemPrompt = """
+            你是「万事屋」的平面设计师，专门为实体证件卡设计高级、克制、有辨识度的卡面配色与右下角极简矢量小 SVG 水印。
+            只输出一个合法 JSON 对象，严禁输出 Markdown 围栏或任何解释文字，结构如下：
+            {
+              "skinName": "简短中文皮肤名（如：旅券 · 绛红鎏金）",
+              "eyebrow": "精致双语眉标（如：PASSPORT · 旅券）",
+              "bgStartHex": "#64242E",
+              "bgEndHex": "#3A131A",
+              "stripeHex": "#E2B47E",
+              "fgHex": "#FAF3E8",
+              "badgeHex": "#F3D9AA",
+              "svgViewBoxSize": 100,
+              "svgLayers": [
+                {
+                  "pathData": "M...（仅用标准 SVG Path 命令 M/L/H/V/C/S/Q/T/A/Z，坐标落在 0..100 内）",
+                  "style": "stroke",
+                  "strokeWidth": 2.2,
+                  "alpha": 0.18,
+                  "colorHex": "#F3D9AA"
+                }
+              ]
+            }
+            设计准则：
+            1. 配色克制高级，bgStartHex 与 bgEndHex 形成柔和双色渐变，fgHex 必须与背景具备高对比度清晰可读。
+            2. svgLayers 输出 1~4 条简洁优雅的线条/剪影，呼应证件主题（如护照画地球经纬线/飞机，在留卡画富士山/樱花，宠物证画猫爪，电车定期券画轨道/列车，银行卡画芯片纹路，保险证画十字徽章）。
+            3. alpha 保持在 0.12~0.24 之间，作为精致水印绝不喧宾夺主。
+        """.trimIndent()
+
+        val userPrompt = buildString {
+            appendLine("证件名称：${item.title}")
+            if (item.eyebrow.isNotBlank()) appendLine("现有眉标：${item.eyebrow}")
+            if (item.subtitle.isNotBlank()) appendLine("副标题：${item.subtitle}")
+            if (item.codeNumber.isNotBlank()) appendLine("编号特征：${item.codeNumber.take(24)}")
+            if (item.aiSummary.isNotBlank()) appendLine("证件摘要：${item.aiSummary.take(120)}")
+            if (styleHint.isNotBlank()) {
+                appendLine("用户期望风格：${styleHint.trim().take(80)}")
+            }
+            append("请输出专属卡面皮肤 JSON。")
+        }
+        return systemPrompt to userPrompt
+    }
+
+    private val HEX_COLOR_REGEX = Regex("^#[0-9A-Fa-f]{6}$")
+    private val SAFE_SVG_PATH_REGEX = Regex("^[0-9A-Za-z.,\\s+\\-]+$")
+
+    private fun sanitizeHex(raw: String?, fallback: String): String {
+        val cleaned = raw?.trim().orEmpty()
+        return if (HEX_COLOR_REGEX.matches(cleaned)) cleaned.uppercase() else fallback
+    }
+
+    private fun hexLuminance(hex: String): Double {
+        val r = hex.substring(1, 3).toInt(16) / 255.0
+        val g = hex.substring(3, 5).toInt(16) / 255.0
+        val b = hex.substring(5, 7).toInt(16) / 255.0
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    /**
+     * 解析并校验 AI 返回的定制皮肤 JSON，自动校核前后景对比度与 SVG Path 安全性。
+     */
+    fun parseCustomSkinResponse(raw: String): VaultCustomSkin? {
+        val cleaned = raw.trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val start = cleaned.indexOf('{')
+        val end = cleaned.lastIndexOf('}')
+        if (start < 0 || end <= start) return null
+        val jsonStr = cleaned.substring(start, end + 1)
+
+        val obj = runCatching { Json.parseToJsonElement(jsonStr).jsonObject }.getOrNull() ?: return null
+        val bgStart = sanitizeHex(obj["bgStartHex"]?.jsonPrimitive?.contentOrNull, "#27231F")
+        val bgEnd = sanitizeHex(obj["bgEndHex"]?.jsonPrimitive?.contentOrNull, bgStart)
+        val stripe = sanitizeHex(obj["stripeHex"]?.jsonPrimitive?.contentOrNull, "#D9A773")
+        val bgLum = (hexLuminance(bgStart) + hexLuminance(bgEnd)) / 2.0
+
+        val rawFg = sanitizeHex(obj["fgHex"]?.jsonPrimitive?.contentOrNull, if (bgLum < 0.45) "#F4EFE6" else "#191714")
+        val fgLum = hexLuminance(rawFg)
+        val safeFg = if (kotlin.math.abs(bgLum - fgLum) < 0.35) {
+            if (bgLum < 0.45) "#F4EFE6" else "#191714"
+        } else {
+            rawFg
+        }
+
+        val rawBadge = sanitizeHex(obj["badgeHex"]?.jsonPrimitive?.contentOrNull, stripe)
+        val safeBadge = if (kotlin.math.abs(bgLum - hexLuminance(rawBadge)) < 0.25) safeFg else rawBadge
+
+        val viewBox = obj["svgViewBoxSize"]?.jsonPrimitive?.contentOrNull?.toFloatOrNull()
+            ?.coerceIn(24f, 512f) ?: 100f
+
+        val layers = (obj["svgLayers"] as? JsonArray)?.mapNotNull { el ->
+            val lo = el as? JsonObject ?: return@mapNotNull null
+            val path = lo["pathData"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            if (path.length !in 4..600 || !SAFE_SVG_PATH_REGEX.matches(path)) return@mapNotNull null
+            val style = if (lo["style"]?.jsonPrimitive?.contentOrNull?.lowercase() == "fill") "fill" else "stroke"
+            val strokeW = lo["strokeWidth"]?.jsonPrimitive?.contentOrNull?.toFloatOrNull()?.coerceIn(0.8f, 6f) ?: 2.0f
+            val alpha = lo["alpha"]?.jsonPrimitive?.contentOrNull?.toFloatOrNull()?.coerceIn(0.08f, 0.30f) ?: 0.18f
+            val colorHex = sanitizeHex(lo["colorHex"]?.jsonPrimitive?.contentOrNull, safeBadge)
+            VaultSvgPathLayer(
+                pathData = path,
+                style = style,
+                strokeWidth = strokeW,
+                alpha = alpha,
+                colorHex = colorHex,
+            )
+        }?.take(5).orEmpty()
+
+        return VaultCustomSkin(
+            skinName = obj["skinName"]?.jsonPrimitive?.contentOrNull?.trim()?.take(24)?.ifBlank { "AI 定制皮肤" } ?: "AI 定制皮肤",
+            eyebrow = obj["eyebrow"]?.jsonPrimitive?.contentOrNull?.trim()?.take(36).orEmpty(),
+            bgStartHex = bgStart,
+            bgEndHex = bgEnd,
+            stripeHex = stripe,
+            fgHex = safeFg,
+            badgeHex = safeBadge,
+            svgViewBoxSize = viewBox,
+            svgLayers = layers,
+        )
     }
 }

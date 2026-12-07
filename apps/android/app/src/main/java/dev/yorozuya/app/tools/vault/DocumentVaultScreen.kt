@@ -313,6 +313,7 @@ internal fun DocumentVaultPane(
                 } else {
                     StackedFannedCardDeck(
                         cards = cards,
+                        vaultStore = vaultStore,
                         activeIndex = cardIndex,
                         onIndexChange = { cardIndex = it },
                         onOpenCard = { item -> selectedItemId = item.id },
@@ -421,6 +422,7 @@ internal fun DocumentVaultPane(
 @Composable
 private fun StackedFannedCardDeck(
     cards: List<VaultDocumentItem>,
+    vaultStore: DocumentVaultStore,
     activeIndex: Int,
     onIndexChange: (Int) -> Unit,
     onOpenCard: (VaultDocumentItem) -> Unit,
@@ -527,8 +529,9 @@ private fun StackedFannedCardDeck(
                 val extraBaseX = with(density) { -12.dp.toPx() }
                 val extraBaseY = with(density) { 19.dp.toPx() }
                 val extraProgress = (abs(tuckOffsetX.value) / peekOutPx).coerceIn(0f, 1f)
-                VaultPhysicalCardFace(
+                VaultCardFace(
                     item = extraTuckCard,
+                    vaultStore = vaultStore,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(180.dp)
@@ -623,8 +626,9 @@ private fun StackedFannedCardDeck(
                     else -> baseAlpha + (1f - baseAlpha) * dragProgress * 0.5f
                 }
 
-                VaultPhysicalCardFace(
+                VaultCardFace(
                     item = card,
+                    vaultStore = vaultStore,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(180.dp)
@@ -667,105 +671,6 @@ private fun StackedFannedCardDeck(
                                 if (!isSettling) onIndexChange(idx)
                             },
                     )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun VaultPhysicalCardFace(
-    item: VaultDocumentItem,
-    modifier: Modifier = Modifier,
-) {
-    val extColors = LocalYorozuyaColors.current
-    val (bg, fg, stripe) = when (item.cardTheme) {
-        VaultCardTheme.ZAIRYU -> Triple(Color(0xFFF4EFE6), Color(0xFF191714), Color(0xFF476A7C))
-        VaultCardTheme.HOKEN -> Triple(Color(0xFFE8EFEA), Color(0xFF17201A), Color(0xFF4F7A65))
-        VaultCardTheme.DARK_FOLIO -> Triple(Color(0xFF23201D), Color(0xFFF2EDE4), extColors.brandWarm)
-    }
-    val expiry = remember(item.expiryDate) { DocumentVaultEngine.computeExpiryInfo(item.expiryDate) }
-
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(17.dp),
-        color = bg,
-        border = BorderStroke(1.dp, if (item.cardTheme == VaultCardTheme.DARK_FOLIO) Color(0x1AFFFFFF) else Color(0x18000000)),
-        shadowElevation = 6.dp,
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .background(stripe),
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = item.eyebrow.ifBlank { item.title },
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp),
-                        color = fg.copy(alpha = 0.65f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = expiry?.badgeText ?: if (item.isSample) "示例" else "${item.pages.size} 页",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold),
-                        color = fg.copy(alpha = 0.78f),
-                    )
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold),
-                        color = fg,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (item.codeNumber.isNotBlank()) {
-                        Text(
-                            text = item.codeNumber,
-                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
-                            color = fg.copy(alpha = 0.60f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = item.subtitle.ifBlank { "本机原件" },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = fg.copy(alpha = 0.62f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (item.expiryDate.isNotBlank()) {
-                        Text(
-                            text = item.expiryDate,
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                            color = fg.copy(alpha = 0.72f),
-                        )
-                    }
                 }
             }
         }
@@ -874,12 +779,15 @@ private fun VaultItemDetailView(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
+    val vaultState by vaultStore.stateFlow.collectAsState()
     var pageIndex by remember(item.id) { mutableIntStateOf(0) }
     var flipped by remember(item.id) { mutableStateOf(false) }
     var busyText by remember(item.id) { mutableStateOf<String?>(null) }
     var copiedKey by remember(item.id) { mutableStateOf<String?>(null) }
     var showSyncConfirm by remember(item.id) { mutableStateOf(false) }
     var confirmDelete by remember(item.id) { mutableStateOf(false) }
+    var showEditDialog by remember(item.id) { mutableStateOf(false) }
+    var showAiSkinDialog by remember(item.id) { mutableStateOf(false) }
     var qaQuestion by remember(item.id) { mutableStateOf("") }
     var qaAnswer by remember(item.id) { mutableStateOf<String?>(null) }
 
@@ -986,10 +894,44 @@ private fun VaultItemDetailView(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            YorozuyaGhostIconButton(
-                icon = Icons.Outlined.DeleteOutline,
-                contentDescription = "删除",
-                onClick = { confirmDelete = true },
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                YorozuyaGhostButton(
+                    text = "编辑",
+                    height = 30.dp,
+                    onClick = { showEditDialog = true },
+                )
+                YorozuyaGhostIconButton(
+                    icon = Icons.Outlined.DeleteOutline,
+                    contentDescription = "删除",
+                    onClick = { confirmDelete = true },
+                )
+            }
+        }
+
+        // 证件卡样式：实时卡面预览 + 一行快捷换肤色点 & AI 定制入口
+        if (item.kind == VaultItemKind.CARD) {
+            VaultCardFace(
+                item = item,
+                vaultStore = vaultStore,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(172.dp),
+            )
+            VaultInlineStyleBar(
+                item = item,
+                onSelectTheme = { nextTheme ->
+                    scope.launch {
+                        vaultStore.updateItemSkin(
+                            itemId = item.id,
+                            cardTheme = nextTheme,
+                            customSkin = null,
+                        )
+                    }
+                },
+                onOpenAiStudio = { showAiSkinDialog = true },
             )
         }
 
@@ -1034,7 +976,7 @@ private fun VaultItemDetailView(
                         )
                     }
                 } else {
-                    VaultPhysicalCardFace(
+                    VaultCardFace(
                         item = if (showingBack) {
                             item.copy(
                                 eyebrow = "${item.eyebrow} · 背面",
@@ -1044,6 +986,7 @@ private fun VaultItemDetailView(
                         } else {
                             item
                         },
+                        vaultStore = vaultStore,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -1351,6 +1294,71 @@ private fun VaultItemDetailView(
             )
         }
     }
+
+    if (showEditDialog) {
+        VaultEditItemDialog(
+            item = item,
+            vaultStore = vaultStore,
+            onDismiss = { showEditDialog = false },
+            onOpenAiStudio = { showAiSkinDialog = true },
+            onSave = { kind, title, eyebrow, subtitle, codeNumber, expiryDate, cardTheme, customSkin ->
+                scope.launch {
+                    vaultStore.updateItemMeta(
+                        itemId = item.id,
+                        kind = kind,
+                        title = title,
+                        eyebrow = eyebrow,
+                        subtitle = subtitle,
+                        codeNumber = codeNumber,
+                        expiryDate = expiryDate,
+                        cardTheme = cardTheme,
+                        customSkin = customSkin,
+                    )
+                    showEditDialog = false
+                    Toast.makeText(context, "已保存", Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+    }
+
+    if (showAiSkinDialog) {
+        VaultAiSkinStudioDialog(
+            item = item,
+            vaultStore = vaultStore,
+            assistRuntime = assistRuntime,
+            skinProviderId = vaultState.skinModelProviderId,
+            skinModelOverride = vaultState.skinModelOverride,
+            onSaveModelConfig = { pid, override ->
+                scope.launch {
+                    vaultStore.setSkinModelConfig(pid, override)
+                }
+            },
+            onApplySkin = { custom ->
+                scope.launch {
+                    vaultStore.updateItemSkin(
+                        itemId = item.id,
+                        cardTheme = item.cardTheme,
+                        customSkin = custom,
+                        eyebrowOverride = custom.eyebrow,
+                    )
+                }
+            },
+            onResetBuiltin = {
+                scope.launch {
+                    val (suggestedTheme, _) = DocumentVaultEngine.suggestThemeAndEyebrow(
+                        item.title,
+                        item.pages.isNotEmpty(),
+                    )
+                    vaultStore.updateItemSkin(
+                        itemId = item.id,
+                        cardTheme = suggestedTheme,
+                        customSkin = null,
+                    )
+                }
+            },
+            onDismiss = { showAiSkinDialog = false },
+        )
+    }
 }
 
 @Composable
@@ -1370,8 +1378,15 @@ private fun AddVaultItemDialog(
     var title by remember { mutableStateOf("") }
     var eyebrow by remember { mutableStateOf("") }
     var expiryDate by remember { mutableStateOf("") }
-    var cardTheme by remember { mutableStateOf(VaultCardTheme.ZAIRYU) }
+    var manualTheme by remember { mutableStateOf<VaultCardTheme?>(null) }
+    var showThemePicker by remember { mutableStateOf(false) }
     var selectedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+
+    val (autoTheme, autoEyebrow) = remember(title, selectedUris.size) {
+        DocumentVaultEngine.suggestThemeAndEyebrow(title, selectedUris.isNotEmpty())
+    }
+    val effectiveTheme = manualTheme ?: autoTheme
+    val effectiveEyebrow = eyebrow.ifBlank { autoEyebrow }
 
     val multiPhotoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 20),
@@ -1393,7 +1408,7 @@ private fun AddVaultItemDialog(
                 text = "存入本机",
                 height = 36.dp,
                 enabled = title.isNotBlank() || selectedUris.isNotEmpty(),
-                onClick = { onCreate(kind, title, eyebrow, cardTheme, expiryDate, selectedUris) },
+                onClick = { onCreate(kind, title, effectiveEyebrow, effectiveTheme, expiryDate, selectedUris) },
             )
         },
     ) {
@@ -1413,7 +1428,7 @@ private fun AddVaultItemDialog(
                 label = "名称",
                 value = title,
                 onValueChange = { title = it },
-                placeholder = if (kind == VaultItemKind.CARD) "例如：在留卡 / 健康保险证 / 证件照" else "例如：租房契约书 / 在留资格 COE",
+                placeholder = if (kind == VaultItemKind.CARD) "例如：护照 / 在留卡 / 电子证件照" else "例如：租房契约书 / 在留资格 COE",
                 singleLine = true,
             )
             YorozuyaLabeledField(
@@ -1424,12 +1439,76 @@ private fun AddVaultItemDialog(
                 singleLine = true,
             )
             if (kind == VaultItemKind.CARD) {
-                YorozuyaSegmentedBar(
-                    options = listOf("象牙卡", "雾青卡", "墨石卡"),
-                    selectedIndex = VaultCardTheme.entries.indexOf(cardTheme),
-                    onSelect = { idx -> cardTheme = VaultCardTheme.entries[idx] },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .yorozuyaClickable { showThemePicker = !showThemePicker },
+                    shape = RoundedCornerShape(12.dp),
+                    color = extColors.brandWarm.copy(alpha = 0.11f),
+                    border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.36f)),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(vaultThemeSwatchColor(effectiveTheme))
+                                    .border(1.dp, Color(0x55FFFFFF), CircleShape),
+                            )
+                            Text(
+                                text = if (manualTheme == null) "自动适配 · ${effectiveTheme.label}" else effectiveTheme.label,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = extColors.brandWarm,
+                            )
+                        }
+                        Text(
+                            text = if (showThemePicker) "收起" else "换一个",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+                if (showThemePicker) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VaultCardTheme.entries.forEach { t ->
+                            val selected = effectiveTheme == t
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(vaultThemeSwatchColor(t))
+                                    .border(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else Color(0x33FFFFFF),
+                                        shape = CircleShape,
+                                    )
+                                    .yorozuyaClickable { manualTheme = t },
+                            )
+                        }
+                        if (manualTheme != null) {
+                            YorozuyaGhostButton(
+                                text = "自动",
+                                height = 26.dp,
+                                onClick = { manualTheme = null },
+                            )
+                        }
+                    }
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),

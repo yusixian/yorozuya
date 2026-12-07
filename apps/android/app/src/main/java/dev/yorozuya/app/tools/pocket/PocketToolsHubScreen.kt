@@ -155,6 +155,14 @@ fun PocketToolsHubScreen(
     onTestLocalAssistEndpoint: suspend (baseUrl: String) -> Result<List<String>> = {
         Result.failure(IllegalStateException("本地端点探测未初始化"))
     },
+    onAskAiWithOverride: (suspend (
+        providerIdOverride: String,
+        modelOverride: String,
+        scene: String,
+        systemPrompt: String,
+        userPrompt: String,
+        attachments: List<AiMediaAttachment>,
+    ) -> Result<String>)? = null,
     onSaveToRecords: suspend (title: String, markdown: String) -> Result<String>,
     modifier: Modifier = Modifier,
 ) {
@@ -169,6 +177,9 @@ fun PocketToolsHubScreen(
             providers = providers,
             imagePreprocessor = imagePreprocessor,
             onAskAssistAi = onAskToolAssistAi,
+            onAskAiWithOverride = onAskAiWithOverride ?: { _, _, _, sys, usr, att ->
+                onAskToolAssistAi(sys, usr, att)
+            },
             onExtractLocalOcr = onExtractLocalOcr,
             onTestLocalEndpoint = onTestLocalAssistEndpoint,
             onSaveAssistModelConfig = { mode, localUrl, localModel, localVision, pid, override ->

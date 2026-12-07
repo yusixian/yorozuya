@@ -888,6 +888,47 @@ fun YorozuyaApp(
                         onStreamFxAdvisor = streamFxAdvisorAi,
                         onAskAiSimple = askPocketAiSimple,
                         onAskToolAssistAi = askToolAssistAi,
+                        onAskAiWithOverride = { providerIdOverride, modelOverride, scene, sysPrompt, userPrompt, attachments ->
+                            val profile = providers.firstOrNull { it.id == providerIdOverride && providerIdOverride.isNotBlank() }
+                                ?: providers.firstOrNull { it.isDefault }
+                                ?: providers.firstOrNull()
+                            if (profile == null) {
+                                Result.failure(IllegalStateException("请先在「设置 → 接口与重命名」配置一个 AI 接口"))
+                            } else {
+                                val apiKey = container.repository.getProviderApiKey(profile).orEmpty()
+                                if (apiKey.isBlank()) {
+                                    Result.failure(IllegalStateException("接口「${profile.name}」未配置 API Key"))
+                                } else {
+                                    val sb = StringBuilder()
+                                    var errText: String? = null
+                                    runCatching {
+                                        container.aiClient.streamAnalyze(
+                                            request = AiRequest(
+                                                profile = profile,
+                                                systemPrompt = sysPrompt,
+                                                userPrompt = userPrompt,
+                                                attachments = attachments,
+                                                modelOverride = modelOverride.trim().takeIf { it.isNotEmpty() },
+                                                scene = scene,
+                                            ),
+                                            apiKey = apiKey,
+                                        ).collect { ev ->
+                                            when (ev) {
+                                                is AiStreamEvent.Delta -> sb.append(ev.text)
+                                                is AiStreamEvent.Error -> errText = ev.message
+                                                is AiStreamEvent.Completed -> Unit
+                                            }
+                                        }
+                                    }.onFailure { errText = it.message ?: "AI 请求异常" }
+                                    val text = sb.toString().trim()
+                                    if (text.isBlank()) {
+                                        Result.failure(IllegalStateException(errText ?: "AI 未返回内容"))
+                                    } else {
+                                        Result.success(text)
+                                    }
+                                }
+                            }
+                        },
                         onExtractLocalOcr = extractLocalOcrForUri,
                         onTestLocalAssistEndpoint = probeLocalAssistModels,
                         onSaveToRecords = savePocketRecord,

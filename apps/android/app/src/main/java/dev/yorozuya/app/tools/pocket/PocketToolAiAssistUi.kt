@@ -92,6 +92,14 @@ data class ToolAssistRuntime(
         userPrompt: String,
         attachments: List<AiMediaAttachment>,
     ) -> Result<String>,
+    val onAskAiWithOverride: suspend (
+        providerIdOverride: String,
+        modelOverride: String,
+        scene: String,
+        systemPrompt: String,
+        userPrompt: String,
+        attachments: List<AiMediaAttachment>,
+    ) -> Result<String> = { _, _, _, sys, usr, att -> onAskAssistAi(sys, usr, att) },
     val onExtractLocalOcr: suspend (Uri) -> Result<String>,
     val onTestLocalEndpoint: suspend (baseUrl: String) -> Result<List<String>>,
     val onSaveAssistModelConfig: (

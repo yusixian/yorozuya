@@ -105,6 +105,7 @@ object AiPricing {
         "follow_up" -> "追问对话"
         "rename" -> "自动命名"
         "subtitle" -> "实时字幕"
+        "vault_skin" -> "证件皮肤"
         else -> when (operation) {
             "follow_up" -> "追问对话"
             "audio_stt" -> "语音转写"

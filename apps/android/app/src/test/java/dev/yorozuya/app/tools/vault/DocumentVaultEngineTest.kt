@@ -70,4 +70,45 @@ class DocumentVaultEngineTest {
         assertEquals("東京都世田谷区北沢2-14-8", result.addressCardPatches["addressJa"])
         assertFalse(result.addressCardPatches.containsKey("status"))
     }
+
+    @Test
+    fun suggestThemeAndEyebrow_matchesJapanLifeDocuments() {
+        assertEquals(VaultCardTheme.PASSPORT, DocumentVaultEngine.suggestThemeAndEyebrow("中国护照").first)
+        assertEquals(VaultCardTheme.ZAIRYU, DocumentVaultEngine.suggestThemeAndEyebrow("在留卡").first)
+        assertEquals(VaultCardTheme.HOKEN, DocumentVaultEngine.suggestThemeAndEyebrow("国民健康保险证").first)
+        assertEquals(VaultCardTheme.MYNUMBER, DocumentVaultEngine.suggestThemeAndEyebrow("MyNumber卡").first)
+        assertEquals(VaultCardTheme.PHOTO_COVER, DocumentVaultEngine.suggestThemeAndEyebrow("电子证件照").first)
+        assertEquals(VaultCardTheme.DARK_FOLIO, DocumentVaultEngine.suggestThemeAndEyebrow("三井住友银行卡").first)
+    }
+
+    @Test
+    fun parseCustomSkinResponse_parsesValidSvgAndGuardsContrastAndInvalidPaths() {
+        val raw = """
+            ```json
+            {
+              "skinName": "旅券 · 绛红鎏金",
+              "eyebrow": "PASSPORT · 旅券",
+              "bgStartHex": "#64242E",
+              "bgEndHex": "#3A131A",
+              "stripeHex": "#E2B47E",
+              "fgHex": "#42151C",
+              "badgeHex": "#F3D9AA",
+              "svgViewBoxSize": 100,
+              "svgLayers": [
+                {"pathData": "M18 54 L90 54", "style": "stroke", "strokeWidth": 2.2, "alpha": 0.18, "colorHex": "#F3D9AA"},
+                {"pathData": "<script>alert(1)</script>", "style": "fill", "alpha": 0.2}
+              ]
+            }
+            ```
+        """.trimIndent()
+
+        val skin = DocumentVaultEngine.parseCustomSkinResponse(raw)
+        assertTrue(skin != null)
+        assertEquals("旅券 · 绛红鎏金", skin!!.skinName)
+        // 低对比度 fgHex (#42151C on dark crimson) 自动兜底为高对比亮色 #F4EFE6
+        assertEquals("#F4EFE6", skin.fgHex)
+        // 非法 script 路径被拦截，仅保留安全矢量路径
+        assertEquals(1, skin.svgLayers.size)
+        assertEquals("M18 54 L90 54", skin.svgLayers.first().pathData)
+    }
 }
