@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.yorozuya.app.tools.audio.AudioRecordingService
+import dev.yorozuya.app.tools.lens.FloatingLensController
 import dev.yorozuya.app.tools.lens.ScreenLensTileService
 import dev.yorozuya.app.ui.YorozuyaApp
 
@@ -39,6 +40,12 @@ class MainActivity : ComponentActivity() {
                 onConsumeOpenAudioTool = { openAudioToolRequested = false },
             )
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 前台兜底：若覆盖更新后系统拦截了升级广播，打开应用时自动恢复悬浮球
+        FloatingLensController.restoreIfNeeded(applicationContext, allowForegroundService = true)
     }
 
     override fun onNewIntent(intent: Intent) {

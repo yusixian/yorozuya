@@ -37,6 +37,8 @@ class ScreenLensAccessibilityService : AccessibilityService(), AccessibilityCapt
         ScreenLensRuntime.accessibilityBridge = this
         ScreenLensRuntime.setAccessibilityConnected(true)
         ScreenLensRuntime.refreshPermissions(this)
+        // 版本升级或系统重连无障碍服务时，自动恢复此前已开启的悬浮球，无需用户手动重开
+        FloatingLensController.restoreIfNeeded(this, allowForegroundService = false)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

@@ -161,15 +161,58 @@ object FloatingLensController {
 
         val a11yHost = ScreenLensRuntime.accessibilityBridge?.getOverlayHostContext()
         if (a11yHost != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
+            ScreenLensFloatingStateStore.saveDesiredState(appCtx, PersistedFloatingState.VISIBLE)
             // 若此前处于暂隐通知栏状态，恢复到无障碍宿主后自动收起暂隐通知服务
             if (ScreenLensOverlayService.isRunning) {
                 ScreenLensOverlayService.stop(appCtx)
             }
             attachInternal(a11yHost, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
         } else if (Settings.canDrawOverlays(appCtx)) {
+            ScreenLensFloatingStateStore.saveDesiredState(appCtx, PersistedFloatingState.VISIBLE)
             ScreenLensOverlayService.startShow(appCtx)
         } else {
             Toast.makeText(appCtx, "请先授予「悬浮窗」权限", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * 版本覆盖升级、无障碍服务重连或 App 回到前台时，按用户上次持久化的开启状态自动无感恢复悬浮球。
+     */
+    fun restoreIfNeeded(context: Context, allowForegroundService: Boolean) {
+        val appCtx = context.applicationContext
+        val desired = ScreenLensFloatingStateStore.readDesiredState(appCtx)
+        if (desired == PersistedFloatingState.OFF) return
+
+        ScreenLensRuntime.refreshPermissions(appCtx)
+        val runtime = ScreenLensRuntime.state.value
+        val a11yHost = ScreenLensRuntime.accessibilityBridge?.getOverlayHostContext()
+        val hasA11yHost = a11yHost != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1
+        val canDraw = runCatching { Settings.canDrawOverlays(appCtx) }.getOrDefault(false)
+
+        val action = ScreenLensFloatingStateStore.decideRestoreAction(
+            desired = desired,
+            alreadyVisible = runtime.floatingVisible && dockView != null,
+            alreadyStashed = runtime.temporarilyStashed && ScreenLensOverlayService.isRunning,
+            hasAccessibilityHost = hasA11yHost,
+            canDrawOverlays = canDraw,
+            allowForegroundService = allowForegroundService,
+        )
+        when (action) {
+            FloatingRestoreAction.NONE -> Unit
+            FloatingRestoreAction.ATTACH_ACCESSIBILITY -> {
+                if (a11yHost != null) {
+                    if (ScreenLensOverlayService.isRunning) {
+                        ScreenLensOverlayService.stop(appCtx)
+                    }
+                    attachInternal(a11yHost, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
+                }
+            }
+            FloatingRestoreAction.START_OVERLAY_SHOW -> {
+                runCatching { ScreenLensOverlayService.startShow(appCtx) }
+            }
+            FloatingRestoreAction.START_OVERLAY_STASH -> {
+                runCatching { ScreenLensOverlayService.startStash(appCtx) }
+            }
         }
     }
 
@@ -188,6 +231,7 @@ object FloatingLensController {
     }
 
     internal fun hideFromNotification(context: Context) {
+        ScreenLensFloatingStateStore.saveDesiredState(context.applicationContext, PersistedFloatingState.OFF)
         runOnMainSyncOrPost {
             detachAllWindows()
             ScreenLensRuntime.setFloatingVisibility(visible = false, stashed = false)
@@ -195,6 +239,7 @@ object FloatingLensController {
     }
 
     fun stashToNotification(context: Context) {
+        ScreenLensFloatingStateStore.saveDesiredState(context.applicationContext, PersistedFloatingState.STASHED)
         runOnMainSyncOrPost {
             dismissStage()
             removeDockWindow()
@@ -203,6 +248,8 @@ object FloatingLensController {
     }
 
     fun hide(context: Context, keepNotification: Boolean = false) {
+        val nextState = if (keepNotification) PersistedFloatingState.STASHED else PersistedFloatingState.OFF
+        ScreenLensFloatingStateStore.saveDesiredState(context.applicationContext, nextState)
         runOnMainSyncOrPost {
             detachAllWindows()
             ScreenLensRuntime.setFloatingVisibility(visible = false, stashed = keepNotification)
