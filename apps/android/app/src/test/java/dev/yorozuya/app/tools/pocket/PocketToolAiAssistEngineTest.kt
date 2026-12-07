@@ -127,4 +127,80 @@ class PocketToolAiAssistEngineTest {
         assertEquals("partner_1", resolved[1].id)
         assertEquals(2, resolved[1].extraFields.size)
     }
+
+    @Test
+    fun parseFillResponse_supportsDynamicNewFieldsWhenEnabled() {
+        val raw = """
+            {
+              "patches": [
+                {"key": "postalCode", "value": "150-0002", "tag": "反查邮编"},
+                {"key": "new_1", "label": "公司名称", "kind": "custom", "value": "桜テック株式会社", "tag": "新增字段"},
+                {"key": "new_2", "label": "门禁密码", "kind": "custom", "value": "8801#", "tag": "新增字段"},
+                {"key": "unknownKey", "value": "ignored"}
+              ]
+            }
+        """.trimIndent()
+
+        val disabled = PocketToolAiAssistEngine.parseFillResponse(raw, sampleFields, allowNewFields = false).getOrThrow()
+        assertEquals(1, disabled.size)
+
+        val enabled = PocketToolAiAssistEngine.parseFillResponse(raw, sampleFields, allowNewFields = true).getOrThrow()
+        assertEquals(3, enabled.size)
+        assertFalse(enabled[0].isNewField)
+        assertTrue(enabled[1].isNewField)
+        assertEquals("公司名称", enabled[1].label)
+        assertEquals("桜テック株式会社", enabled[1].newValue)
+        assertTrue(enabled[2].isNewField)
+        assertEquals("门禁密码", enabled[2].label)
+    }
+
+    @Test
+    fun buildNewAddressProfileFromPatches_infersCompanyRoleAndPreservesExtras() {
+        val patches = listOf(
+            FieldPatchProposal("postalCode", "邮编", "155-0031", "150-0002", "反查邮编"),
+            FieldPatchProposal("addressJa", "日文住址", "", "東京都渋谷区渋谷2-1-1", "格式化"),
+            FieldPatchProposal("buildingJa", "建筑", "", "渋谷ヒルズ 8階", "地址补充"),
+            FieldPatchProposal("new_1", "公司名称", "", "桜テック株式会社", "新增字段", isNewField = true, newFieldKind = "custom"),
+            FieldPatchProposal("new_2", "门禁密码", "", "8801#", "新增字段", isNewField = true, newFieldKind = "custom"),
+        )
+
+        val created = PocketToolAiAssistEngine.buildNewAddressProfileFromPatches(
+            patches = patches,
+            id = "prof_test_1",
+            baseTimestamp = 1000L,
+        )
+        assertEquals("prof_test_1", created.id)
+        assertEquals("司", created.avatarLabel)
+        assertEquals("公司", created.relation)
+        assertEquals("桜テック株式会社", created.name)
+        assertEquals("150-0002", created.card.postalCode)
+        assertEquals("東京都渋谷区渋谷2-1-1", created.card.addressJa)
+        assertEquals("渋谷ヒルズ 8階", created.card.buildingJa)
+        // 公司名称已提升为主名称，不重复放进 extraFields；门禁密码保留在 extraFields
+        assertEquals(1, created.extraFields.size)
+        assertEquals("门禁密码", created.extraFields[0].tag)
+        assertEquals("8801#", created.extraFields[0].value)
+    }
+
+    @Test
+    fun buildAppendedExtraFieldsFromPatches_combinesAddressWithoutOverwritingPrimary() {
+        val patches = listOf(
+            FieldPatchProposal("postalCode", "邮编", "155-0031", "150-0002"),
+            FieldPatchProposal("addressJa", "日文住址", "", "東京都渋谷区渋谷2-1-1"),
+            FieldPatchProposal("buildingJa", "建筑", "", "渋谷ヒルズ 8階"),
+            FieldPatchProposal("phone", "电话", "", "03-0000-1234"),
+            FieldPatchProposal("new_1", "公司名称", "", "桜テック株式会社", isNewField = true, newFieldKind = "custom"),
+        )
+
+        val appended = PocketToolAiAssistEngine.buildAppendedExtraFieldsFromPatches(patches, baseTimestamp = 2000L)
+        assertEquals(3, appended.size)
+        assertEquals(AddressFieldKind.ADDRESS, appended[0].kind)
+        assertEquals("公司", appended[0].tag)
+        assertEquals("〒150-0002 東京都渋谷区渋谷2-1-1 渋谷ヒルズ 8階", appended[0].value)
+        assertEquals(AddressFieldKind.PHONE, appended[1].kind)
+        assertEquals("03-0000-1234", appended[1].value)
+        assertEquals(AddressFieldKind.CUSTOM, appended[2].kind)
+        assertEquals("公司名称", appended[2].tag)
+        assertEquals("桜テック株式会社", appended[2].value)
+    }
 }

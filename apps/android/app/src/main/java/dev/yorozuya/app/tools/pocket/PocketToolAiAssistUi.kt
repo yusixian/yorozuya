@@ -151,6 +151,14 @@ private fun resolveAssistBadge(config: PocketToolsConfig, providers: List<Provid
 }
 
 /**
+ * AI 帮填确认区的额外去向按钮（例如在地址卡主页一键「建为新角色」或「追加为扩展字段」）。
+ */
+data class AssistApplyAction(
+    val label: String,
+    val onApply: (selectedProposals: List<FieldPatchProposal>) -> Unit,
+)
+
+/**
  * 方案 A 统一行内「AI 帮填与审查条」：
  * - 默认克制折叠为单行入口，不侵占高频亮屏空间；
  * - 展开后支持口述/粘贴文本 + 选图（端侧模式下自动先走本机 ML Kit 离线 OCR 提字）；
@@ -160,7 +168,7 @@ private fun resolveAssistBadge(config: PocketToolsConfig, providers: List<Provid
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun PocketToolAiAssistCard(
+fun PocketToolAiAssistCard(
     toolTitle: String,
     fields: List<AssistFieldSchema>,
     runtime: ToolAssistRuntime,
@@ -169,6 +177,11 @@ internal fun PocketToolAiAssistCard(
     modifier: Modifier = Modifier,
     initialExpanded: Boolean = false,
     sensitiveLocalHint: Boolean = false,
+    allowNewFields: Boolean = false,
+    onApplyAllProposals: ((existingPatches: Map<String, String>, newFields: List<FieldPatchProposal>) -> Unit)? = null,
+    secondaryApplyActions: List<AssistApplyAction> = emptyList(),
+    showReviewButton: Boolean = true,
+    headerTitle: String = if (showReviewButton) "AI 帮填与审查" else "AI 帮填",
 ) {
     val context = LocalContext.current
     val extColors = LocalYorozuyaColors.current
@@ -264,11 +277,12 @@ internal fun PocketToolAiAssistCard(
                 fields = fields,
                 userInput = text,
                 ocrText = ocrForPrompt,
+                allowNewFields = allowNewFields,
             )
             val aiRes = runtime.onAskAssistAi(sys, user, attachments)
             busyLabel = null
             aiRes.onSuccess { raw ->
-                PocketToolAiAssistEngine.parseFillResponse(raw, fields)
+                PocketToolAiAssistEngine.parseFillResponse(raw, fields, allowNewFields = allowNewFields)
                     .onSuccess { list ->
                         proposals = list
                         checkedPatchKeys.clear()
@@ -347,7 +361,7 @@ internal fun PocketToolAiAssistCard(
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = "AI 帮填与审查",
+                        text = headerTitle,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -358,21 +372,23 @@ internal fun PocketToolAiAssistCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    // 一键审查小按钮（折叠态也可直接点）
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(extColors.recessedSurface)
-                            .border(1.dp, extColors.hairline, RoundedCornerShape(999.dp))
-                            .yorozuyaClickable(pressedScale = 0.94f, haptic = true) {
-                                if (busyLabel == null) triggerReview()
-                            }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Icon(Icons.Outlined.CheckCircle, null, tint = extColors.brandWarm, modifier = Modifier.size(13.dp))
-                        Text("审查", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+                    if (showReviewButton) {
+                        // 一键审查小按钮（折叠态也可直接点）
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(extColors.recessedSurface)
+                                .border(1.dp, extColors.hairline, RoundedCornerShape(999.dp))
+                                .yorozuyaClickable(pressedScale = 0.94f, haptic = true) {
+                                    if (busyLabel == null) triggerReview()
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(Icons.Outlined.CheckCircle, null, tint = extColors.brandWarm, modifier = Modifier.size(13.dp))
+                            Text("审查", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+                        }
                     }
 
                     // 展开/收起
@@ -502,13 +518,15 @@ internal fun PocketToolAiAssistCard(
                                 photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             },
                         )
-                        YorozuyaGhostButton(
-                            text = "审查校验",
-                            icon = Icons.Outlined.CheckCircle,
-                            height = 34.dp,
-                            enabled = busyLabel == null,
-                            onClick = { triggerReview() },
-                        )
+                        if (showReviewButton) {
+                            YorozuyaGhostButton(
+                                text = "审查校验",
+                                icon = Icons.Outlined.CheckCircle,
+                                height = 34.dp,
+                                enabled = busyLabel == null,
+                                onClick = { triggerReview() },
+                            )
+                        }
                         YorozuyaIvoryButton(
                             text = "解析预填",
                             icon = Icons.Outlined.AutoAwesome,
@@ -560,7 +578,8 @@ internal fun PocketToolAiAssistCard(
 
             // 字段级 Diff 确认区
             if (proposals.isNotEmpty()) {
-                val selectedCount = proposals.count { checkedPatchKeys[it.key] == true }
+                val selectedProposals = proposals.filter { checkedPatchKeys[it.key] == true }
+                val selectedCount = selectedProposals.size
                 HorizontalDivider(color = extColors.hairline)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -586,15 +605,40 @@ internal fun PocketToolAiAssistCard(
                             height = 30.dp,
                             enabled = selectedCount > 0,
                             onClick = {
-                                val chosen = proposals
-                                    .filter { checkedPatchKeys[it.key] == true }
+                                val existingPatches = selectedProposals
+                                    .filterNot { it.isNewField }
                                     .associate { it.key to it.newValue }
-                                onApplyPatches(chosen)
+                                val newFieldPatches = selectedProposals.filter { it.isNewField }
+                                if (onApplyAllProposals != null) {
+                                    onApplyAllProposals(existingPatches, newFieldPatches)
+                                } else if (existingPatches.isNotEmpty()) {
+                                    onApplyPatches(existingPatches)
+                                }
                                 proposals = emptyList()
                                 checkedPatchKeys.clear()
-                                Toast.makeText(context, "已填入 ${chosen.size} 项", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "已填入 ${selectedProposals.size} 项", Toast.LENGTH_SHORT).show()
                             },
                         )
+                    }
+                }
+
+                if (secondaryApplyActions.isNotEmpty() && selectedCount > 0) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        secondaryApplyActions.forEach { action ->
+                            YorozuyaGhostButton(
+                                text = action.label,
+                                height = 30.dp,
+                                onClick = {
+                                    action.onApply(selectedProposals)
+                                    proposals = emptyList()
+                                    checkedPatchKeys.clear()
+                                },
+                            )
+                        }
                     }
                 }
 
@@ -609,6 +653,7 @@ internal fun PocketToolAiAssistCard(
                     proposals.forEachIndexed { idx, p ->
                         if (idx > 0) HorizontalDivider(color = extColors.hairline)
                         val checked = checkedPatchKeys[p.key] == true
+                        val badgeTint = if (p.isNewField) Color(0xFF88B397) else extColors.brandWarm
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -626,20 +671,20 @@ internal fun PocketToolAiAssistCard(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
-                                        text = p.label,
+                                        text = if (p.isNewField) "+ ${p.label}" else p.label,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(4.dp))
-                                            .background(extColors.brandWarm.copy(alpha = 0.14f))
+                                            .background(badgeTint.copy(alpha = 0.14f))
                                             .padding(horizontal = 5.dp, vertical = 1.dp),
                                     ) {
                                         Text(
                                             text = p.tag,
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                            color = extColors.brandWarm,
+                                            color = badgeTint,
                                         )
                                     }
                                 }

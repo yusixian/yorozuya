@@ -662,9 +662,11 @@ internal fun PersonalAddressCardPane(
                 toolTitle = "地址 & 片假名卡 · ${activeProfile.name}",
                 fields = addressFields,
                 runtime = assistRuntime,
-                placeholder = "粘贴一段中文/日文住址、姓名、电话或过敏史，或选一张在留卡/租房合同照片…",
+                placeholder = "粘贴一段中文/日文住址、公司信息、姓名或电话，或选一张名片/证件照…",
                 sensitiveLocalHint = true,
-                onApplyPatches = { patches ->
+                allowNewFields = true,
+                onApplyPatches = {},
+                onApplyAllProposals = { patches, newFields ->
                     val nextCard = card.copy(
                         nameKanji = patches["nameKanji"] ?: card.nameKanji,
                         nameKatakana = patches["nameKatakana"] ?: card.nameKatakana,
@@ -675,12 +677,42 @@ internal fun PersonalAddressCardPane(
                         emergencyContact = patches["emergencyContact"] ?: card.emergencyContact,
                         bloodAndAllergy = patches["bloodAndAllergy"] ?: card.bloodAndAllergy,
                     )
-                    val nextExtras = activeProfile.extraFields.map { ef ->
+                    val updatedExtras = activeProfile.extraFields.map { ef ->
                         val updated = patches["extra_${ef.id}"]
                         if (updated != null) ef.copy(value = updated) else ef
                     }
-                    onUpsertProfile(activeProfile.copy(card = nextCard, extraFields = nextExtras))
+                    val addedExtras = PocketToolAiAssistEngine.toAddressExtraFields(newFields)
+                    onUpsertProfile(
+                        activeProfile.copy(
+                            card = nextCard,
+                            extraFields = updatedExtras + addedExtras,
+                        ),
+                    )
+                    if (addedExtras.isNotEmpty()) {
+                        visibleFields = visibleFields + addedExtras.map { "extra_${it.id}" }
+                    }
                 },
+                secondaryApplyActions = listOf(
+                    AssistApplyAction("建为新角色") { selected ->
+                        val newId = "prof_${System.currentTimeMillis()}"
+                        val created = PocketToolAiAssistEngine.buildNewAddressProfileFromPatches(selected, newId)
+                        onUpsertProfile(created)
+                        activeProfileId = newId
+                        Toast.makeText(context, "已新建「${created.name}」档案", Toast.LENGTH_SHORT).show()
+                    },
+                    AssistApplyAction("追加为扩展字段") { selected ->
+                        val appended = PocketToolAiAssistEngine.buildAppendedExtraFieldsFromPatches(selected)
+                        if (appended.isNotEmpty()) {
+                            onUpsertProfile(
+                                activeProfile.copy(extraFields = activeProfile.extraFields + appended),
+                            )
+                            visibleFields = visibleFields + appended.map { "extra_${it.id}" }
+                            Toast.makeText(context, "已追加 ${appended.size} 项扩展字段", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, "没有可追加的新字段", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                ),
             )
         }
 
@@ -900,6 +932,55 @@ internal fun PersonalAddressCardPane(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (assistRuntime != null) {
+                    val editFields = remember(
+                        activeProfile.isSelf,
+                        profileName,
+                        relation,
+                        nameKanji,
+                        nameKatakana,
+                        postal,
+                        address,
+                        building,
+                        phone,
+                        emergency,
+                        medical,
+                    ) {
+                        buildList {
+                            if (!activeProfile.isSelf) {
+                                add(AssistFieldSchema("profileName", "档案简称", profileName, "例：公司 / 伴侣 / 房东"))
+                                add(AssistFieldSchema("relation", "关系说明", relation, "例：家人 / 朋友 / 公司 / 房东"))
+                            }
+                            add(AssistFieldSchema("nameKanji", "姓名（汉字/拼音）", nameKanji, "例：林 悠真"))
+                            add(AssistFieldSchema("nameKatakana", "片假名姓名（フリガナ）", nameKatakana, "标准全角片假名"))
+                            add(AssistFieldSchema("postalCode", "邮编（7位，不带〒）", postal, "例：155-0031"))
+                            add(AssistFieldSchema("addressJa", "日文住址", address, "都道府县市区町村番地"))
+                            add(AssistFieldSchema("buildingJa", "建筑名与房间号", building, "例：下北沢メゾン 302号室"))
+                            add(AssistFieldSchema("phone", "日本电话", phone, "例：080-0000-0123"))
+                            add(AssistFieldSchema("emergencyContact", "紧急联系人", emergency))
+                            add(AssistFieldSchema("bloodAndAllergy", "过敏史 / 血型备注", medical))
+                        }
+                    }
+                    PocketToolAiAssistCard(
+                        toolTitle = "编辑档案 · ${activeProfile.name}",
+                        fields = editFields,
+                        runtime = assistRuntime,
+                        placeholder = "粘贴一段中文/日文资料，或选一张证件/名片照片自动补全…",
+                        sensitiveLocalHint = true,
+                        onApplyPatches = { patches ->
+                            patches["profileName"]?.let { profileName = it }
+                            patches["relation"]?.let { relation = it }
+                            patches["nameKanji"]?.let { nameKanji = it }
+                            patches["nameKatakana"]?.let { nameKatakana = it }
+                            patches["postalCode"]?.let { postal = it.removePrefix("〒").trim() }
+                            patches["addressJa"]?.let { address = it }
+                            patches["buildingJa"]?.let { building = it }
+                            patches["phone"]?.let { phone = it }
+                            patches["emergencyContact"]?.let { emergency = it }
+                            patches["bloodAndAllergy"]?.let { medical = it }
+                        },
+                    )
+                }
                 if (!activeProfile.isSelf) {
                     YorozuyaLabeledField("档案简称（顶部标签显示）", profileName, { profileName = it }, placeholder = "例：伴侣 / 佐藤 / 公司")
                     YorozuyaLabeledField("关系说明（可选）", relation, { relation = it }, placeholder = "例：家人 / 紧急联系人 / 房东")
@@ -924,7 +1005,9 @@ internal fun PersonalAddressCardPane(
         var kana by remember { mutableStateOf("") }
         var postal by remember { mutableStateOf("") }
         var addr by remember { mutableStateOf("") }
+        var building by remember { mutableStateOf("") }
         var phone by remember { mutableStateOf("") }
+        var draftExtraFields by remember { mutableStateOf<List<AddressProfileField>>(emptyList()) }
 
         YorozuyaDialog(
             title = "新建他人 / 地点档案",
@@ -934,7 +1017,7 @@ internal fun PersonalAddressCardPane(
                 YorozuyaIvoryButton(
                     text = "创建",
                     height = 36.dp,
-                    enabled = name.isNotBlank() || addr.isNotBlank() || phone.isNotBlank(),
+                    enabled = name.isNotBlank() || addr.isNotBlank() || phone.isNotBlank() || draftExtraFields.isNotEmpty(),
                     onClick = {
                         val (av, relLabel) = relationPresets[relIdx]
                         val cleanName = name.trim().ifBlank { relLabel }
@@ -950,11 +1033,12 @@ internal fun PersonalAddressCardPane(
                                 nameKatakana = kana.trim(),
                                 postalCode = postal.trim().removePrefix("〒"),
                                 addressJa = addr.trim(),
-                                buildingJa = "",
+                                buildingJa = building.trim(),
                                 phone = phone.trim(),
                                 emergencyContact = "",
                                 bloodAndAllergy = "",
                             ),
+                            extraFields = draftExtraFields,
                         )
                         onUpsertProfile(created)
                         activeProfileId = newId
@@ -970,6 +1054,44 @@ internal fun PersonalAddressCardPane(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (assistRuntime != null) {
+                    val createFields = remember(relIdx, name, kana, postal, addr, building, phone) {
+                        listOf(
+                            AssistFieldSchema("relation", "分类", relationPresets[relIdx].second, "根据内容判断属于家人/朋友/公司/房东/其他", relationPresets.map { it.second }),
+                            AssistFieldSchema("name", "姓名或地点名", name, "例：佐藤 健太 / 公司名 / 伴侣"),
+                            AssistFieldSchema("kana", "片假名（可选）", kana, "标准全角片假名"),
+                            AssistFieldSchema("postal", "邮编（7位，不带〒）", postal, "例：107-0062"),
+                            AssistFieldSchema("addr", "日文住址", addr, "都道府县市区町村番地"),
+                            AssistFieldSchema("building", "建筑 / 房间号", building, "例：PMO 渋谷II 7階"),
+                            AssistFieldSchema("phone", "电话", phone, "例：090-0000-0456"),
+                        )
+                    }
+                    PocketToolAiAssistCard(
+                        toolTitle = "新建他人 / 地点档案",
+                        fields = createFields,
+                        runtime = assistRuntime,
+                        placeholder = "粘贴一段公司/房东/朋友资料，或选一张名片照片自动填好…",
+                        sensitiveLocalHint = true,
+                        allowNewFields = true,
+                        showReviewButton = false,
+                        onApplyPatches = {},
+                        onApplyAllProposals = { patches, newFields ->
+                            patches["relation"]?.let { relVal ->
+                                val idx = relationPresets.indexOfFirst { it.second == relVal }
+                                if (idx >= 0) relIdx = idx
+                            }
+                            patches["name"]?.let { name = it }
+                            patches["kana"]?.let { kana = it }
+                            patches["postal"]?.let { postal = it.removePrefix("〒").trim() }
+                            patches["addr"]?.let { addr = it }
+                            patches["building"]?.let { building = it }
+                            patches["phone"]?.let { phone = it }
+                            if (newFields.isNotEmpty()) {
+                                draftExtraFields = draftExtraFields + PocketToolAiAssistEngine.toAddressExtraFields(newFields)
+                            }
+                        },
+                    )
+                }
                 YorozuyaSegmentedBar(
                     options = relationPresets.map { it.second },
                     selectedIndex = relIdx,
@@ -980,7 +1102,15 @@ internal fun PersonalAddressCardPane(
                 YorozuyaLabeledField("片假名（可选）", kana, { kana = it }, placeholder = "例：サトウ ケンタ")
                 YorozuyaLabeledField("邮编（可选）", postal, { postal = it }, placeholder = "例：107-0062")
                 YorozuyaLabeledField("日文住址（可选）", addr, { addr = it }, placeholder = "例：東京都港区南青山3-1-2")
+                YorozuyaLabeledField("建筑 / 房间号（可选）", building, { building = it }, placeholder = "例：青山ビル 5階")
                 YorozuyaLabeledField("电话（可选）", phone, { phone = it }, placeholder = "例：090-0000-0456")
+                if (draftExtraFields.isNotEmpty()) {
+                    Text(
+                        text = "已附带 ${draftExtraFields.size} 项补充字段：${draftExtraFields.joinToString("、") { it.tag.ifBlank { it.kind.label } }}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = extColors.brandWarm,
+                    )
+                }
             }
         }
     }
@@ -1046,6 +1176,36 @@ internal fun PersonalAddressCardPane(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (assistRuntime != null) {
+                    val extraAssistFields = remember(kind, tag, value) {
+                        listOf(
+                            AssistFieldSchema(
+                                key = "kind",
+                                label = "字段类别",
+                                currentValue = kind.label,
+                                hint = "自动判断归类",
+                                options = AddressFieldKind.entries.map { it.label },
+                            ),
+                            AssistFieldSchema("tag", "小标签", tag, "2-6字简短标签，如公司/总机/门禁/邮箱"),
+                            AssistFieldSchema("value", "内容", value, "整理规范后的字段正文"),
+                        )
+                    }
+                    PocketToolAiAssistCard(
+                        toolTitle = "地址卡扩展字段",
+                        fields = extraAssistFields,
+                        runtime = assistRuntime,
+                        placeholder = "粘贴一段地址、电话、门禁或备注，AI 自动归类并填好…",
+                        sensitiveLocalHint = true,
+                        showReviewButton = false,
+                        onApplyPatches = { patches ->
+                            patches["kind"]?.let { label ->
+                                AddressFieldKind.entries.firstOrNull { it.label == label }?.let { kind = it }
+                            }
+                            patches["tag"]?.let { tag = it }
+                            patches["value"]?.let { value = it }
+                        },
+                    )
+                }
                 YorozuyaSegmentedBar(
                     options = AddressFieldKind.entries.map { it.label },
                     selectedIndex = AddressFieldKind.entries.indexOf(kind),

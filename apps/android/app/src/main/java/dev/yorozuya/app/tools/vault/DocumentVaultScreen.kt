@@ -85,7 +85,9 @@ import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import dev.yorozuya.app.core.ai.AiMediaAttachment
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
+import dev.yorozuya.app.tools.pocket.AssistFieldSchema
 import dev.yorozuya.app.tools.pocket.PersonalAddressCard
+import dev.yorozuya.app.tools.pocket.PocketToolAiAssistCard
 import dev.yorozuya.app.tools.pocket.PocketToolAiAssistEngine
 import dev.yorozuya.app.tools.pocket.ToolAssistModelMode
 import dev.yorozuya.app.tools.pocket.ToolAssistRuntime
@@ -381,6 +383,7 @@ internal fun DocumentVaultPane(
 
     if (showAddDialog) {
         AddVaultItemDialog(
+            assistRuntime = assistRuntime,
             onDismiss = { showAddDialog = false },
             onCreate = { kind, title, eyebrow, theme, expiry, uris ->
                 scope.launch {
@@ -1299,6 +1302,7 @@ private fun VaultItemDetailView(
         VaultEditItemDialog(
             item = item,
             vaultStore = vaultStore,
+            assistRuntime = assistRuntime,
             onDismiss = { showEditDialog = false },
             onOpenAiStudio = { showAiSkinDialog = true },
             onSave = { kind, title, eyebrow, subtitle, codeNumber, expiryDate, cardTheme, customSkin ->
@@ -1363,6 +1367,7 @@ private fun VaultItemDetailView(
 
 @Composable
 private fun AddVaultItemDialog(
+    assistRuntime: ToolAssistRuntime? = null,
     onDismiss: () -> Unit,
     onCreate: (
         kind: VaultItemKind,
@@ -1418,6 +1423,38 @@ private fun AddVaultItemDialog(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (assistRuntime != null) {
+                val vaultAddFields = remember(kind, title, eyebrow, expiryDate) {
+                    listOf(
+                        AssistFieldSchema(
+                            key = "kind",
+                            label = "类别",
+                            currentValue = kind.label,
+                            hint = "证件卡或重要文件",
+                            options = VaultItemKind.entries.map { it.label },
+                        ),
+                        AssistFieldSchema("title", "名称", title, "如：护照 / 在留卡 / 租房契约书"),
+                        AssistFieldSchema("eyebrow", "眉标", eyebrow, "简短英文或日文眉标，如 PASSPORT · 旅券"),
+                        AssistFieldSchema("expiryDate", "到期日", expiryDate, "统一格式 YYYY-MM-DD"),
+                    )
+                }
+                PocketToolAiAssistCard(
+                    toolTitle = "添加到证件夹",
+                    fields = vaultAddFields,
+                    runtime = assistRuntime,
+                    placeholder = "粘贴证件/合同文字，或选一张证件照自动识别名称与到期日…",
+                    sensitiveLocalHint = true,
+                    showReviewButton = false,
+                    onApplyPatches = { patches ->
+                        patches["kind"]?.let { label ->
+                            VaultItemKind.entries.firstOrNull { it.label == label }?.let { kind = it }
+                        }
+                        patches["title"]?.let { title = it }
+                        patches["eyebrow"]?.let { eyebrow = it }
+                        patches["expiryDate"]?.let { expiryDate = it }
+                    },
+                )
+            }
             YorozuyaSegmentedBar(
                 options = VaultItemKind.entries.map { it.label },
                 selectedIndex = VaultItemKind.entries.indexOf(kind),

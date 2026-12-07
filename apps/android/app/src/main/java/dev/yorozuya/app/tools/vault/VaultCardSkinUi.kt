@@ -60,6 +60,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
+import dev.yorozuya.app.tools.pocket.AssistFieldSchema
+import dev.yorozuya.app.tools.pocket.PocketToolAiAssistCard
 import dev.yorozuya.app.tools.pocket.ToolAssistRuntime
 import dev.yorozuya.app.ui.components.YorozuyaChoiceChip
 import dev.yorozuya.app.ui.components.YorozuyaDialog
@@ -472,6 +474,7 @@ fun VaultInlineStyleBar(
 fun VaultEditItemDialog(
     item: VaultDocumentItem,
     vaultStore: DocumentVaultStore,
+    assistRuntime: ToolAssistRuntime? = null,
     onDismiss: () -> Unit,
     onOpenAiStudio: () -> Unit,
     onSave: (
@@ -535,6 +538,41 @@ fun VaultEditItemDialog(
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (assistRuntime != null) {
+                val editVaultFields = remember(kind, title, eyebrow, codeNumber, expiryDate, subtitle) {
+                    listOf(
+                        AssistFieldSchema(
+                            key = "kind",
+                            label = "类别",
+                            currentValue = kind.label,
+                            options = VaultItemKind.entries.map { it.label },
+                        ),
+                        AssistFieldSchema("title", "名称", title, "如：护照 / 在留卡"),
+                        AssistFieldSchema("eyebrow", "眉标", eyebrow, "如：PASSPORT · 旅券"),
+                        AssistFieldSchema("codeNumber", "编号", codeNumber, "证件号或关键编号"),
+                        AssistFieldSchema("expiryDate", "有效期", expiryDate, "统一格式 YYYY-MM-DD"),
+                        AssistFieldSchema("subtitle", "副标题", subtitle, "补充说明，如发证机构或备注"),
+                    )
+                }
+                PocketToolAiAssistCard(
+                    toolTitle = "编辑证件 · ${item.title}",
+                    fields = editVaultFields,
+                    runtime = assistRuntime,
+                    placeholder = "粘贴证件信息或选照片自动更新名称、编号与有效期…",
+                    sensitiveLocalHint = true,
+                    showReviewButton = false,
+                    onApplyPatches = { patches ->
+                        patches["kind"]?.let { label ->
+                            VaultItemKind.entries.firstOrNull { it.label == label }?.let { kind = it }
+                        }
+                        patches["title"]?.let { title = it }
+                        patches["eyebrow"]?.let { eyebrow = it }
+                        patches["codeNumber"]?.let { codeNumber = it }
+                        patches["expiryDate"]?.let { expiryDate = it }
+                        patches["subtitle"]?.let { subtitle = it }
+                    },
+                )
+            }
             if (kind == VaultItemKind.CARD) {
                 VaultCardFace(
                     item = previewItem,
