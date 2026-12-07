@@ -788,7 +788,10 @@ class AppUpdater(
             val cleanVer = currentVersionName.trim().removePrefix("v").removePrefix("V").lowercase()
             if (cleanVer.isEmpty()) return null
             val versionMatched = deltaAssets.filter { (_, name) ->
-                name.contains("from-v$cleanVer") || name.contains("from-$cleanVer")
+                name.contains("from-v$cleanVer-") ||
+                    name.contains("from-$cleanVer-") ||
+                    name.endsWith("from-v$cleanVer.ydp") ||
+                    name.endsWith("from-$cleanVer.ydp")
             }
             if (versionMatched.isEmpty()) return null
 

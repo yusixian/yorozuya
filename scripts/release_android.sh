@@ -5,6 +5,7 @@ set -euo pipefail
 # 用法：
 #   ./scripts/release_android.sh --title "v0.1.59 标题" --notes-file release_notes.md
 #   ./scripts/release_android.sh --dry-run --title "v0.1.59 预演" --notes "测试说明"
+#   ./scripts/release_android.sh --delta-history 5 --title "v0.1.66 标题" --notes "..."
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ANDROID_DIR="$REPO_ROOT/apps/android"
@@ -14,6 +15,7 @@ DRY_RUN=false
 ALLOW_DIRTY=false
 SKIP_DELTA=false
 PREV_VERSION=""
+DELTA_HISTORY=5
 RELEASE_TITLE=""
 RELEASE_NOTES=""
 NOTES_FILE=""
@@ -24,16 +26,22 @@ while [[ $# -gt 0 ]]; do
     --allow-dirty) ALLOW_DIRTY=true; shift ;;
     --skip-delta) SKIP_DELTA=true; shift ;;
     --from-version) PREV_VERSION="$2"; shift 2 ;;
+    --delta-history) DELTA_HISTORY="$2"; shift 2 ;;
     --title) RELEASE_TITLE="$2"; shift 2 ;;
     --notes) RELEASE_NOTES="$2"; shift 2 ;;
     --notes-file) NOTES_FILE="$2"; shift 2 ;;
     -h|--help)
-      sed -n '4,10p' "$0"
+      sed -n '4,11p' "$0"
       exit 0
       ;;
     *) echo "❌ 未知参数: $1" >&2; exit 1 ;;
   esac
 done
+
+if ! [[ "$DELTA_HISTORY" =~ ^[0-9]+$ ]]; then
+  echo "❌ --delta-history 必须为非负整数（当前: $DELTA_HISTORY）" >&2
+  exit 1
+fi
 
 # 1. 自动补齐 Java 17 环境（macOS Homebrew）
 if [[ -z "${JAVA_HOME:-}" && -d "/opt/homebrew/Cellar/openjdk@17" ]]; then
@@ -95,28 +103,42 @@ for abi in arm64-v8a x86_64; do
   cp "$SRC_APK" "$STAGE_DIR/yorozuya-${TAG}-${abi}-release.apk"
 done
 
-# 6. 自动基于上一正式版生成并校验 .ydp 增量补丁
+# 6. 自动基于最近正式版批量生成并校验 .ydp 增量补丁（默认覆盖最近 5 个正式版）
 if [[ "$SKIP_DELTA" != "true" ]]; then
-  if [[ -z "$PREV_VERSION" ]]; then
-    PREV_VERSION="$(gh release list --limit 10 --json tagName,isDraft,isPrerelease -q '[.[] | select(.isDraft==false and .isPrerelease==false) | .tagName][0] // ""')"
+  BASE_VERSIONS=()
+  if [[ -n "$PREV_VERSION" ]]; then
+    if [[ "$PREV_VERSION" != "$TAG" ]]; then
+      BASE_VERSIONS=("$PREV_VERSION")
+    fi
+  elif [[ "$DELTA_HISTORY" -gt 0 ]]; then
+    while IFS= read -r ver; do
+      [[ -n "$ver" ]] && BASE_VERSIONS+=("$ver")
+    done < <(gh release list --limit 30 --json tagName,isDraft,isPrerelease -q "[.[] | select(.isDraft==false and .isPrerelease==false and .tagName != \"$TAG\") | .tagName][:${DELTA_HISTORY}] | .[]")
   fi
-  if [[ -n "$PREV_VERSION" && "$PREV_VERSION" != "$TAG" ]]; then
-    echo "📦 正在拉取上一正式版 $PREV_VERSION 的 APK 以生成增量补丁..."
-    mkdir -p "$STAGE_DIR/prev"
-    gh release download "$PREV_VERSION" --dir "$STAGE_DIR/prev" -p "*.apk"
-    for abi in arm64-v8a x86_64; do
-      PREV_APK="$STAGE_DIR/prev/yorozuya-${PREV_VERSION}-${abi}-release.apk"
-      NEW_APK="$STAGE_DIR/yorozuya-${TAG}-${abi}-release.apk"
-      if [[ -f "$PREV_APK" ]]; then
-        python3 "$REPO_ROOT/scripts/generate_apk_delta.py" \
-          "$PREV_APK" "$NEW_APK" \
-          --from-version "$PREV_VERSION" --to-version "$TAG" --abi "$abi" --verify
-      else
-        echo "⚠️ 上一版缺少 $PREV_APK，跳过 $abi 增量补丁" >&2
+
+  if [[ ${#BASE_VERSIONS[@]} -gt 0 ]]; then
+    echo "📦 正在拉取最近 ${#BASE_VERSIONS[@]} 个正式版 (${BASE_VERSIONS[*]}) 的 APK 以生成直达 $TAG 的增量补丁..."
+    for base_ver in "${BASE_VERSIONS[@]}"; do
+      BASE_DIR="$STAGE_DIR/prev/$base_ver"
+      mkdir -p "$BASE_DIR"
+      if ! gh release download "$base_ver" --dir "$BASE_DIR" -p "*.apk"; then
+        echo "⚠️ 拉取历史版本 $base_ver 的 APK 失败，跳过该版本增量补丁" >&2
+        continue
       fi
+      for abi in arm64-v8a x86_64; do
+        PREV_APK="$BASE_DIR/yorozuya-${base_ver}-${abi}-release.apk"
+        NEW_APK="$STAGE_DIR/yorozuya-${TAG}-${abi}-release.apk"
+        if [[ -f "$PREV_APK" ]]; then
+          python3 "$REPO_ROOT/scripts/generate_apk_delta.py" \
+            "$PREV_APK" "$NEW_APK" \
+            --from-version "$base_ver" --to-version "$TAG" --abi "$abi" --verify
+        else
+          echo "⚠️ 历史版本 $base_ver 缺少 $PREV_APK，跳过 $abi 增量补丁" >&2
+        fi
+      done
     done
   else
-    echo "⚠️ 未找到可用的上一正式版，跳过增量补丁生成" >&2
+    echo "⚠️ 未找到可用的历史正式版，跳过增量补丁生成" >&2
   fi
 fi
 
