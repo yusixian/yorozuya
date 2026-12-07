@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -64,6 +65,9 @@ import androidx.compose.ui.unit.sp
 import dev.yorozuya.app.core.ai.AiMediaAttachment
 import dev.yorozuya.app.core.model.ProviderProfile
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
+import dev.yorozuya.app.tools.lens.LensOcrEngineType
+import dev.yorozuya.app.tools.lens.OcrModelInstallState
+import dev.yorozuya.app.tools.lens.OcrModelManager
 import dev.yorozuya.app.tools.vision.ImagePreprocessor
 import dev.yorozuya.app.ui.components.YorozuyaCheckbox
 import dev.yorozuya.app.ui.components.YorozuyaChoiceChip
@@ -101,6 +105,11 @@ data class ToolAssistRuntime(
         attachments: List<AiMediaAttachment>,
     ) -> Result<String> = { _, _, _, sys, usr, att -> onAskAssistAi(sys, usr, att) },
     val onExtractLocalOcr: suspend (Uri) -> Result<String>,
+    val ocrEngineType: LensOcrEngineType = LensOcrEngineType.PADDLE_PP_OCR_V5,
+    val ocrModelState: OcrModelInstallState = OcrModelInstallState.NotInstalled,
+    val onSelectOcrEngine: (LensOcrEngineType) -> Unit = {},
+    val onDownloadPaddleOcr: () -> Unit = {},
+    val onCancelPaddleOcrDownload: () -> Unit = {},
     val onTestLocalEndpoint: suspend (baseUrl: String) -> Result<List<String>>,
     val onSaveAssistModelConfig: (
         mode: ToolAssistModelMode,
@@ -161,7 +170,7 @@ data class AssistApplyAction(
 /**
  * 方案 A 统一行内「AI 帮填与审查条」：
  * - 默认克制折叠为单行入口，不侵占高频亮屏空间；
- * - 展开后支持口述/粘贴文本 + 选图（端侧模式下自动先走本机 ML Kit 离线 OCR 提字）；
+ * - 展开后支持口述/粘贴文本 + 选图（端侧模式下自动走全局端侧离线 OCR 引擎提字，默认优先 PP-OCRv5）；
  * - 解析结果以字段级 Diff 勾选确认，绝不静默覆盖；
  * - 支持一键「AI 审查校验」并逐条采纳修正建议；
  * - 随时可点击模型徽章单独配置端侧/本地模型。
@@ -827,6 +836,11 @@ fun PocketToolAiAssistCard(
         ToolAssistModelConfigDialog(
             config = runtime.config,
             providers = runtime.providers,
+            ocrEngineType = runtime.ocrEngineType,
+            ocrModelState = runtime.ocrModelState,
+            onSelectOcrEngine = runtime.onSelectOcrEngine,
+            onDownloadPaddleOcr = runtime.onDownloadPaddleOcr,
+            onCancelPaddleOcrDownload = runtime.onCancelPaddleOcrDownload,
             onTestLocalEndpoint = runtime.onTestLocalEndpoint,
             onDismiss = { showModelDialog = false },
             onSave = { mode, localUrl, localModel, localVision, pid, override ->
@@ -848,6 +862,11 @@ fun PocketToolAiAssistCard(
 internal fun ToolAssistModelConfigDialog(
     config: PocketToolsConfig,
     providers: List<ProviderProfile>,
+    ocrEngineType: LensOcrEngineType = LensOcrEngineType.PADDLE_PP_OCR_V5,
+    ocrModelState: OcrModelInstallState = OcrModelInstallState.NotInstalled,
+    onSelectOcrEngine: (LensOcrEngineType) -> Unit = {},
+    onDownloadPaddleOcr: () -> Unit = {},
+    onCancelPaddleOcrDownload: () -> Unit = {},
     onTestLocalEndpoint: suspend (baseUrl: String) -> Result<List<String>>,
     onDismiss: () -> Unit,
     onSave: (
@@ -1005,6 +1024,18 @@ internal fun ToolAssistModelConfigDialog(
                 }
 
                 HorizontalDivider(color = extColors.hairline)
+                val isPaddleSelected = ocrEngineType == LensOcrEngineType.PADDLE_PP_OCR_V5
+                val isPaddleInstalled = ocrModelState is OcrModelInstallState.Installed
+                val ocrSubtitle = when {
+                    isPaddleSelected && isPaddleInstalled ->
+                        "关闭时，选图将优先使用本机 PP-OCRv5 高精度离线提字，再交由纯文本小模型拆解。"
+                    isPaddleSelected && ocrModelState is OcrModelInstallState.Downloading ->
+                        "关闭时，正在后台下载 PP-OCRv5 高精度包（${(ocrModelState.progress * 100).toInt()}%），期间暂用内置轻量 OCR 离线提字。"
+                    isPaddleSelected ->
+                        "关闭时，默认优先走 PP-OCRv5 高精度离线提字（未下载前自动暂用内置轻量 OCR 兜底）。"
+                    else ->
+                        "关闭时，选图将使用当前全局配置的 ML Kit 内置轻量离线提字，再交由纯文本小模型拆解。"
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1013,12 +1044,80 @@ internal fun ToolAssistModelConfigDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("端侧模型支持直接识图", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
                         Text(
-                            text = "关闭时，选图会自动走本机 ML Kit 离线 OCR 提字，再交由纯文本小模型拆解。",
+                            text = ocrSubtitle,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     YorozuyaSwitch(checked = localVision, onCheckedChange = { localVision = it })
+                }
+
+                if (!localVision) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(extColors.detailCanvas)
+                            .border(1.dp, extColors.hairline, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            val statusColor = if (isPaddleSelected && isPaddleInstalled) {
+                                extColors.success
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                            Text(
+                                text = when {
+                                    isPaddleSelected && isPaddleInstalled -> "端侧 OCR：PP-OCRv5 高精度 · 已就绪"
+                                    isPaddleSelected && ocrModelState is OcrModelInstallState.Downloading ->
+                                        "正在下载 PP-OCRv5 · ${(ocrModelState.progress * 100).toInt()}%"
+                                    isPaddleSelected -> "端侧 OCR：PP-OCRv5 未下载（暂用轻量）"
+                                    else -> "端侧 OCR：ML Kit 内置轻量"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = statusColor,
+                            )
+                            Text(
+                                text = "与「设置 → 离线与端侧引擎」及屏幕翻译全局同步",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        when {
+                            !isPaddleSelected -> {
+                                YorozuyaGhostButton(
+                                    text = "改用 PP-OCRv5",
+                                    height = 28.dp,
+                                    textColor = extColors.brandWarm,
+                                    borderColor = extColors.brandWarm.copy(alpha = 0.4f),
+                                    onClick = { onSelectOcrEngine(LensOcrEngineType.PADDLE_PP_OCR_V5) },
+                                )
+                            }
+                            ocrModelState is OcrModelInstallState.Downloading -> {
+                                YorozuyaGhostButton(
+                                    text = "取消",
+                                    height = 28.dp,
+                                    onClick = onCancelPaddleOcrDownload,
+                                )
+                            }
+                            !isPaddleInstalled -> {
+                                YorozuyaGhostButton(
+                                    text = "下载 (${OcrModelManager.APPROX_TOTAL_MB_TEXT})",
+                                    icon = Icons.Outlined.Download,
+                                    height = 28.dp,
+                                    textColor = extColors.brandWarm,
+                                    borderColor = extColors.brandWarm.copy(alpha = 0.4f),
+                                    onClick = onDownloadPaddleOcr,
+                                )
+                            }
+                        }
+                    }
                 }
             } else {
                 Text(

@@ -136,6 +136,9 @@ import dev.yorozuya.app.tools.audio.EffectiveRecordingDisplay
 import dev.yorozuya.app.tools.audio.RecordingBackgroundDisplayMode
 import dev.yorozuya.app.tools.audio.RecordingKeepAliveDialog
 import dev.yorozuya.app.tools.audio.RecordingKeepAliveHelper
+import dev.yorozuya.app.tools.lens.LensOcrEngineType
+import dev.yorozuya.app.tools.lens.OcrEngineSelectorSection
+import dev.yorozuya.app.tools.lens.OcrModelManager
 import dev.yorozuya.app.ui.components.ProviderModelPickerDialog
 import dev.yorozuya.app.ui.components.YorozuyaChoiceChip
 import dev.yorozuya.app.ui.components.YorozuyaDialog
@@ -162,7 +165,7 @@ private enum class SettingsCategory(val label: String, val icon: ImageVector) {
     APPEARANCE("外观与显示", Icons.Outlined.Tune),
     PROVIDERS("接口与重命名", Icons.Outlined.VpnKey),
     AI_USAGE("AI 用量", Icons.Outlined.CalendarMonth),
-    SPEECH("离线语音字幕", Icons.Outlined.GraphicEq),
+    SPEECH("离线与端侧引擎", Icons.Outlined.GraphicEq),
     PRESETS("场景预设", Icons.Outlined.AutoAwesome),
     TRASH("回收站", Icons.Outlined.DeleteOutline),
     ABOUT("关于与更新", Icons.Outlined.Info),
@@ -181,6 +184,9 @@ fun SettingsScreen(
     appUpdateManager: AppUpdateManager? = null,
     speechModelManager: SpeechModelManager? = null,
     localTranslateEngine: LocalTranslateEngine? = null,
+    ocrEngineType: LensOcrEngineType = LensOcrEngineType.PADDLE_PP_OCR_V5,
+    ocrModelManager: OcrModelManager? = null,
+    onSelectOcrEngine: (LensOcrEngineType) -> Unit = {},
     cloudSessionManager: CloudSessionManager? = null,
     onRestoreTrashRecord: (String) -> Unit = {},
     onPermanentlyDeleteTrashRecord: (String) -> Unit = {},
@@ -1236,6 +1242,40 @@ fun SettingsScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+        if (category == SettingsCategory.SPEECH && ocrModelManager != null) {
+            item {
+                val ocrModelState by ocrModelManager.state.collectAsState()
+                LaunchedEffect(ocrModelManager) {
+                    ocrModelManager.refreshState()
+                }
+                SettingsCard(title = "端侧识字引擎（OCR）") {
+                    Text(
+                        text = "统一作用于屏幕翻译、工具 AI 帮填与证件夹离线提字；默认优先使用 PP-OCRv5 高精度引擎，未下载时自动无感回退内置轻量引擎。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OcrEngineSelectorSection(
+                        selectedEngine = ocrEngineType,
+                        ocrModelState = ocrModelState,
+                        onSelectEngine = onSelectOcrEngine,
+                        onDownloadPaddleOcr = {
+                            ocrModelManager.download {
+                                Toast.makeText(context, "PP-OCRv5 高精度识字包已就绪", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onCancelPaddleOcrDownload = {
+                            ocrModelManager.cancelDownload()
+                        },
+                        onDeletePaddleOcr = {
+                            ocrModelManager.deleteModel {
+                                Toast.makeText(context, "已移除 PP-OCRv5 识字包", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        fallbackHintText = "当前模型包尚未下载：屏幕翻译、工具帮填与证件识别仍可立即使用，会自动临时回退到「内置轻量引擎」，下载完成后自动切换。",
+                    )
                 }
             }
         }

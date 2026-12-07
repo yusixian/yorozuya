@@ -1,6 +1,7 @@
 package dev.yorozuya.app.ui
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -135,6 +136,7 @@ import dev.yorozuya.app.tools.audio.AudioPlaybackBar
 import dev.yorozuya.app.tools.audio.AudioRecordingService
 import dev.yorozuya.app.tools.audio.AudioToolScreen
 import dev.yorozuya.app.tools.audio.RecordingPhase
+import dev.yorozuya.app.tools.lens.LensOcrEngineType
 import dev.yorozuya.app.tools.lens.ScreenLensHubScreen
 import dev.yorozuya.app.tools.lens.ScreenLensRuntime
 import dev.yorozuya.app.tools.pocket.PocketToolAiAssistEngine
@@ -208,6 +210,13 @@ fun YorozuyaApp(
     val lensFloatingVisible by remember {
         ScreenLensRuntime.state.map { it.floatingVisible }.distinctUntilChanged()
     }.collectAsState(initial = false)
+    val ocrEngineType by remember {
+        container.screenLensPreferences.configFlow.map { it.ocrEngineType }.distinctUntilChanged()
+    }.collectAsState(initial = LensOcrEngineType.PADDLE_PP_OCR_V5)
+    val ocrModelState by container.ocrModelManager.state.collectAsState()
+    LaunchedEffect(container.ocrModelManager) {
+        container.ocrModelManager.refreshState()
+    }
     val pocketConfig by container.pocketToolConfigStore.configFlow.collectAsState(initial = PocketToolsConfig())
     val posture = rememberFoldablePosture()
     val scope = rememberCoroutineScope()
@@ -434,6 +443,13 @@ fun YorozuyaApp(
                         appUpdateManager = container.appUpdateManager,
                         speechModelManager = container.speechModelManager,
                         localTranslateEngine = container.localTranslateEngine,
+                        ocrEngineType = ocrEngineType,
+                        ocrModelManager = container.ocrModelManager,
+                        onSelectOcrEngine = { engine ->
+                            scope.launch {
+                                container.screenLensPreferences.update { it.copy(ocrEngineType = engine) }
+                            }
+                        },
                         cloudSessionManager = container.cloudSessionManager,
                         onRestoreTrashRecord = { id ->
                             scope.launch { container.repository.restoreRecord(id) }
@@ -760,7 +776,10 @@ fun YorozuyaApp(
                                 android.graphics.BitmapFactory.decodeStream(stream)
                             } ?: error("无法读取所选图片")
                             try {
-                                container.localOcrEngine.recognize(bmp).getOrThrow().fullText
+                                container.localOcrEngine.recognize(
+                                    bitmap = bmp,
+                                    engineType = ocrEngineType,
+                                ).getOrThrow().fullText
                             } finally {
                                 if (!bmp.isRecycled) bmp.recycle()
                             }
@@ -930,6 +949,21 @@ fun YorozuyaApp(
                             }
                         },
                         onExtractLocalOcr = extractLocalOcrForUri,
+                        ocrEngineType = ocrEngineType,
+                        ocrModelState = ocrModelState,
+                        onSelectOcrEngine = { engine ->
+                            scope.launch {
+                                container.screenLensPreferences.update { it.copy(ocrEngineType = engine) }
+                            }
+                        },
+                        onDownloadPaddleOcr = {
+                            container.ocrModelManager.download {
+                                Toast.makeText(context, "PP-OCRv5 高精度识字包已就绪", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onCancelPaddleOcrDownload = {
+                            container.ocrModelManager.cancelDownload()
+                        },
                         onTestLocalAssistEndpoint = probeLocalAssistModels,
                         onSaveToRecords = savePocketRecord,
                         modifier = Modifier.fillMaxSize(),

@@ -89,6 +89,8 @@ import dev.yorozuya.app.core.model.FollowUpMessage
 import dev.yorozuya.app.core.model.ProviderProfile
 import dev.yorozuya.app.core.speech.JapaneseTtsPlayer
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
+import dev.yorozuya.app.tools.lens.LensOcrEngineType
+import dev.yorozuya.app.tools.lens.OcrModelInstallState
 import dev.yorozuya.app.tools.vault.DocumentVaultPane
 import dev.yorozuya.app.tools.vault.DocumentVaultStore
 import dev.yorozuya.app.tools.vision.ImagePreprocessor
@@ -152,6 +154,11 @@ fun PocketToolsHubScreen(
     onExtractLocalOcr: suspend (android.net.Uri) -> Result<String> = {
         Result.failure(IllegalStateException("端侧离线 OCR 未初始化"))
     },
+    ocrEngineType: LensOcrEngineType = LensOcrEngineType.PADDLE_PP_OCR_V5,
+    ocrModelState: OcrModelInstallState = OcrModelInstallState.NotInstalled,
+    onSelectOcrEngine: (LensOcrEngineType) -> Unit = {},
+    onDownloadPaddleOcr: () -> Unit = {},
+    onCancelPaddleOcrDownload: () -> Unit = {},
     onTestLocalAssistEndpoint: suspend (baseUrl: String) -> Result<List<String>> = {
         Result.failure(IllegalStateException("本地端点探测未初始化"))
     },
@@ -171,7 +178,7 @@ fun PocketToolsHubScreen(
     val scope = rememberCoroutineScope()
     val speakJa = rememberJapaneseTts()
 
-    val assistRuntime = remember(config, providers, imagePreprocessor) {
+    val assistRuntime = remember(config, providers, imagePreprocessor, ocrEngineType, ocrModelState) {
         ToolAssistRuntime(
             config = config,
             providers = providers,
@@ -181,6 +188,11 @@ fun PocketToolsHubScreen(
                 onAskToolAssistAi(sys, usr, att)
             },
             onExtractLocalOcr = onExtractLocalOcr,
+            ocrEngineType = ocrEngineType,
+            ocrModelState = ocrModelState,
+            onSelectOcrEngine = onSelectOcrEngine,
+            onDownloadPaddleOcr = onDownloadPaddleOcr,
+            onCancelPaddleOcrDownload = onCancelPaddleOcrDownload,
             onTestLocalEndpoint = onTestLocalAssistEndpoint,
             onSaveAssistModelConfig = { mode, localUrl, localModel, localVision, pid, override ->
                 scope.launch {
