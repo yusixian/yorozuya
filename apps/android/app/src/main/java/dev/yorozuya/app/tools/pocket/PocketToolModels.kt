@@ -6,6 +6,8 @@ import kotlinx.serialization.Serializable
  * 便携小工具统一 ID 常量（同时涵盖 7 个离线原生工具、4 个快拍/同传直达与内置示范自定义工具）。
  */
 object PocketToolIds {
+    const val ASK_YOROZUYA = "ask_yorozuya"
+    const val NEARBY_PLACES = "nearby_places"
     const val PHRASE_CARD = "phrase_card"
     const val ADDRESS_CARD = "address_card"
     const val DOCUMENT_VAULT = "document_vault"
@@ -29,6 +31,8 @@ object PocketToolIds {
         PHRASE_CARD,
         TAX_FX,
         QUICK_AUDIO,
+        ASK_YOROZUYA,
+        NEARBY_PLACES,
         ADDRESS_CARD,
         DOCUMENT_VAULT,
         ERA_CONVERTER,

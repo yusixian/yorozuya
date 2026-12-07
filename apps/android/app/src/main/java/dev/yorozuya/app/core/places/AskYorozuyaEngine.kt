@@ -1,0 +1,280 @@
+package dev.yorozuya.app.core.places
+
+import dev.yorozuya.app.core.ai.AiClient
+import dev.yorozuya.app.core.ai.AiRequest
+import dev.yorozuya.app.core.ai.AiStreamEvent
+import dev.yorozuya.app.core.data.repository.YorozuyaRepository
+import dev.yorozuya.app.core.model.AnalysisUsage
+import dev.yorozuya.app.core.model.FollowUpMessage
+import dev.yorozuya.app.core.model.FollowUpRole
+import dev.yorozuya.app.tools.pocket.AddressProfile
+import dev.yorozuya.app.tools.pocket.PocketToolConfigStore
+import dev.yorozuya.app.tools.vault.DocumentVaultStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.first
+import java.util.Locale
+
+enum class LocalContextKind(val tagLabel: String, val badgeTitle: String) {
+    ADDRESS_CARDS("@地址卡", "地址 & 片假名卡"),
+    VAULT_DOCS("@证件夹", "重要证件保险箱"),
+    RECENT_RECORDS("@历史记录", "识图 & 录音记录"),
+    NEARBY_OPEN("@附近营业", "附近实时营业店"),
+}
+
+sealed interface AskStreamEvent {
+    data class ToolProgress(val label: String) : AskStreamEvent
+    data class ToolEvidence(
+        val badges: List<String>,
+        val places: List<PlaceSummary> = emptyList(),
+    ) : AskStreamEvent
+    data class Delta(val text: String) : AskStreamEvent
+    data class Completed(val usage: AnalysisUsage? = null) : AskStreamEvent
+    data class Error(val message: String) : AskStreamEvent
+}
+
+/**
+ * 「问问万事屋」流式对话与端侧 Local Tool-Use 编排引擎：
+ * - 先在端侧按需检索本地数据（地址卡 / 证件夹 / 历史识图与录音）与 Google Places 实况；
+ * - 立即通过 ToolProgress / ToolEvidence 给 UI 透明展示已读取的本地来源与 Place 卡片；
+ * - 再将高信噪比 Grounding 上下文送入 AiClient，全程走原生 SSE 逐字流式输出。
+ */
+class AskYorozuyaEngine(
+    private val repository: YorozuyaRepository,
+    private val aiClient: AiClient,
+    private val placeRepository: PlaceRepository,
+    private val pocketConfigStore: PocketToolConfigStore,
+    private val vaultStore: DocumentVaultStore,
+) {
+    fun askStream(
+        question: String,
+        selectedContexts: Set<LocalContextKind>,
+        history: List<FollowUpMessage>,
+    ): Flow<AskStreamEvent> = flow {
+        val cleanQ = question.trim()
+        if (cleanQ.isEmpty()) {
+            emit(AskStreamEvent.Error("请输入想咨询的问题"))
+            return@flow
+        }
+
+        val profile = repository.getDefaultProvider()
+        if (profile == null) {
+            emit(AskStreamEvent.Error("尚未配置 AI 模型，请先在设置中配置或同步云端 AI"))
+            return@flow
+        }
+        val apiKey = repository.getProviderApiKey(profile).orEmpty()
+
+        val badges = mutableListOf<String>()
+        val contextBlocks = mutableListOf<String>()
+        val resolvedPlaces = mutableListOf<PlaceSummary>()
+
+        // 1. 地址 & 片假名卡检索
+        val pocketCfg = pocketConfigStore.currentConfig()
+        val profiles = pocketCfg.resolvedAddressProfiles()
+        val needsAddress = LocalContextKind.ADDRESS_CARDS in selectedContexts ||
+            ADDRESS_HINTS.any { cleanQ.contains(it, ignoreCase = true) }
+        var anchorProfile: AddressProfile? = null
+        if (needsAddress && profiles.isNotEmpty()) {
+            emit(AskStreamEvent.ToolProgress("正在查阅本地地址 & 片假名卡…"))
+            val matched = matchAddressProfiles(cleanQ, profiles)
+            anchorProfile = matched.firstOrNull() ?: profiles.firstOrNull()
+            if (matched.isNotEmpty()) {
+                badges += "地址卡 · ${matched.joinToString("/") { it.name }}"
+                contextBlocks += buildString {
+                    appendLine("【本地地址 & 片假名卡】")
+                    matched.forEach { p ->
+                        val addr = listOf(p.card.postalCode, p.card.addressJa, p.card.buildingJa)
+                            .filter { it.isNotBlank() }.joinToString(" ")
+                        appendLine("- ${p.name}（${p.relation.ifBlank { if (p.isSelf) "本人" else "常用" }}）：$addr | 电话：${p.card.phone}")
+                        p.extraFields.take(6).forEach { f ->
+                            val lbl = f.tag.ifBlank { f.kind.label }
+                            appendLine("  · $lbl: ${f.value}")
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. 证件夹（Vault）检索
+        val needsVault = LocalContextKind.VAULT_DOCS in selectedContexts ||
+            VAULT_HINTS.any { cleanQ.contains(it, ignoreCase = true) }
+        val vaultItems = vaultStore.stateFlow.value.items.filter { it.deletedAt == null }
+        var vaultPlaceHint: String? = null
+        if (needsVault && vaultItems.isNotEmpty()) {
+            emit(AskStreamEvent.ToolProgress("正在检索证件保险箱字段…"))
+            val matchedVault = matchVaultItems(cleanQ, vaultItems)
+            if (matchedVault.isNotEmpty()) {
+                badges += "证件夹 · ${matchedVault.joinToString("/") { it.title.take(12) }}"
+                contextBlocks += buildString {
+                    appendLine("【本地证件夹记录】")
+                    matchedVault.forEach { item ->
+                        val brief = item.aiSummary.ifBlank { item.subtitle }
+                        appendLine("- ${item.title}（${item.kind.name}）：$brief")
+                        item.extractedFields.take(10).forEach { f ->
+                            appendLine("  · ${f.label}: ${f.value}")
+                            if (vaultPlaceHint == null && (f.label.contains("地址") || f.label.contains("酒店") || f.label.contains("医院"))) {
+                                vaultPlaceHint = f.value
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. 历史识图 / 录音记录检索
+        val needsRecords = LocalContextKind.RECENT_RECORDS in selectedContexts ||
+            RECORD_HINTS.any { cleanQ.contains(it, ignoreCase = true) }
+        var recordPlaceHint: String? = null
+        if (needsRecords) {
+            emit(AskStreamEvent.ToolProgress("正在翻阅近期识图与录音纪要…"))
+            val recent = repository.observeRecords().first().take(15)
+            val matchedRecs = recent.filter { rec ->
+                val body = rec.analyses.lastOrNull()?.markdown.orEmpty()
+                cleanQ.split(' ', '，', '。', '？').any { tok ->
+                    tok.length >= 2 && (rec.title.contains(tok, true) || body.contains(tok, true))
+                }
+            }.ifEmpty {
+                if (LocalContextKind.RECENT_RECORDS in selectedContexts) recent.take(3) else emptyList()
+            }.take(3)
+            if (matchedRecs.isNotEmpty()) {
+                badges += "历史记录 · ${matchedRecs.size} 条"
+                contextBlocks += buildString {
+                    appendLine("【近期识图与录音记录】")
+                    matchedRecs.forEach { r ->
+                        val body = r.analyses.lastOrNull()?.markdown.orEmpty()
+                        appendLine("- [${r.toolType.name}] ${r.title}: ${body.take(240)}")
+                        if (recordPlaceHint == null && r.title.isNotBlank()) {
+                            recordPlaceHint = r.title
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Google Places 实况检索（按需触发）
+        val needsPlaces = LocalContextKind.NEARBY_OPEN in selectedContexts ||
+            PLACES_HINTS.any { cleanQ.contains(it, ignoreCase = true) } ||
+            vaultPlaceHint != null
+        if (needsPlaces) {
+            emit(AskStreamEvent.ToolProgress("正在查询 Google Places 实况与营业状态…"))
+            val anchorText = anchorProfile?.card?.addressJa?.takeIf { it.isNotBlank() }
+                ?: anchorProfile?.card?.buildingJa?.takeIf { it.isNotBlank() }
+            val placeQuery = buildPlaceQuery(cleanQ, anchorText, vaultPlaceHint ?: recordPlaceHint)
+            val openNowOnly = cleanQ.contains("开着") || cleanQ.contains("营业中") ||
+                cleanQ.contains("开门") || LocalContextKind.NEARBY_OPEN in selectedContexts
+            val outcome = placeRepository.searchText(
+                query = placeQuery,
+                openNow = if (openNowOnly) true else null,
+                scene = "ask_yorozuya",
+                forceTier = if (openNowOnly || cleanQ.contains("几点") || cleanQ.contains("电话")) {
+                    PlaceFieldTier.ENTERPRISE
+                } else {
+                    null
+                },
+            )
+            if (outcome.places.isNotEmpty()) {
+                resolvedPlaces += outcome.places.take(3)
+                val srcTag = if (outcome.usedSource == "google_places_new") "Google Places" else "OSM 免费兜底"
+                badges += if (outcome.fromCache) "$srcTag（缓存）" else srcTag
+                contextBlocks += buildString {
+                    appendLine("【实时地点与营业信息（来源：$srcTag）】")
+                    resolvedPlaces.forEachIndexed { idx, p ->
+                        val openStr = when (p.openNow) {
+                            true -> "营业中"
+                            false -> "当前未营业"
+                            null -> "营业状态未知"
+                        }
+                        appendLine("${idx + 1}. ${p.name} | 地址: ${p.address} | 状态: $openStr | 评分: ${p.rating ?: "无"} | 电话: ${p.phoneNumber ?: "无"}")
+                        if (p.weekdayDescriptions.isNotEmpty()) {
+                            appendLine("   营业时间: ${p.weekdayDescriptions.joinToString(" / ")}")
+                        }
+                    }
+                }
+            }
+        }
+
+        if (badges.isNotEmpty() || resolvedPlaces.isNotEmpty()) {
+            emit(AskStreamEvent.ToolEvidence(badges = badges.distinct(), places = resolvedPlaces))
+        }
+
+        // 5. 组装 Grounding Prompt 并走原生 SSE 流式输出
+        val systemPrompt = buildString {
+            appendLine("你是「万事屋（Yorozuya）」在日生活 AI 助手。请始终使用简体中文回答，风格干练、精准、实用。")
+            appendLine("如果下方提供了【本地数据】或【实时地点与营业信息】，请优先基于这些真实数据作答，不要编造地址、电话或营业时间；若某项字段缺失请如实说明。")
+            if (contextBlocks.isNotEmpty()) {
+                appendLine()
+                contextBlocks.forEach { appendLine(it) }
+            }
+        }
+
+        aiClient.streamAnalyze(
+            request = AiRequest(
+                profile = profile,
+                systemPrompt = systemPrompt,
+                userPrompt = cleanQ,
+                history = history,
+                scene = "ask_yorozuya",
+            ),
+            apiKey = apiKey,
+        ).collect { ev ->
+            when (ev) {
+                is AiStreamEvent.Delta -> emit(AskStreamEvent.Delta(ev.text))
+                is AiStreamEvent.Completed -> emit(AskStreamEvent.Completed(ev.usage))
+                is AiStreamEvent.Error -> emit(AskStreamEvent.Error(ev.message))
+            }
+        }
+    }
+
+    private fun matchAddressProfiles(query: String, profiles: List<AddressProfile>): List<AddressProfile> {
+        val hits = profiles.filter { p ->
+            query.contains(p.name, true) ||
+                (p.relation.isNotBlank() && query.contains(p.relation, true)) ||
+                (p.isSelf && (query.contains("我家") || query.contains("我住") || query.contains("我的地址")))
+        }
+        return hits.ifEmpty { listOf(profiles.first()) }.take(3)
+    }
+
+    private fun matchVaultItems(
+        query: String,
+        items: List<dev.yorozuya.app.tools.vault.VaultDocumentItem>,
+    ): List<dev.yorozuya.app.tools.vault.VaultDocumentItem> {
+        val hits = items.filter { item ->
+            query.contains(item.title, true) ||
+                item.extractedFields.any { f -> query.contains(f.label, true) || (f.value.length >= 2 && query.contains(f.value, true)) } ||
+                query.split(' ', '，', '？').any { tok ->
+                    tok.length >= 2 && (item.title.contains(tok, true) || item.aiSummary.contains(tok, true) || item.subtitle.contains(tok, true))
+                }
+        }
+        return hits.ifEmpty { items.take(2) }.take(3)
+    }
+
+    private fun buildPlaceQuery(question: String, anchorArea: String?, hint: String?): String {
+        val base = when {
+            hint != null && (question.contains("那家") || question.contains("这家") || question.contains("酒店") || question.contains("诊所")) -> hint
+            else -> question
+                .replace("离我家最近的", "")
+                .replace("现在还开着的", "")
+                .replace("附近", "")
+                .replace("是哪家", "")
+                .replace("几点关门", "")
+                .replace("营业时间", "")
+                .trim()
+                .ifBlank { question }
+        }
+        return if (!anchorArea.isNullOrBlank() && !base.contains(anchorArea)) {
+            "$anchorArea $base"
+        } else {
+            base
+        }
+    }
+
+    companion object {
+        private val ADDRESS_HINTS = listOf("我家", "地址", "住址", "公司", "片假名", "附近", "怎么走")
+        private val VAULT_HINTS = listOf("在留卡", "医保", "保险", "护照", "酒店", "预订", "合同", "证件", "入住", "退房")
+        private val RECORD_HINTS = listOf("上次", "昨天", "前天", "拍的", "录音", "纪要", "预约单", "菜单")
+        private val PLACES_HINTS = listOf(
+            "药局", "药店", "诊所", "医院", "居酒屋", "餐厅", "咖啡", "区役所", "邮局", "便利店",
+            "超市", "酒店", "开门", "关门", "营业", "几点", "电话", "地址", "哪家", "附近", "导航",
+        )
+    }
+}

@@ -451,6 +451,8 @@ fun YorozuyaApp(
                             }
                         },
                         cloudSessionManager = container.cloudSessionManager,
+                        mapProviderConfigStore = container.mapProviderConfigStore,
+                        placeRepository = container.placeRepository,
                         onRestoreTrashRecord = { id ->
                             scope.launch { container.repository.restoreRecord(id) }
                         },
@@ -909,6 +911,8 @@ fun YorozuyaApp(
                         fxRateRepository = container.fxRateRepository,
                         providers = providers,
                         modelCatalog = container.providerModelCatalog,
+                        askYorozuyaEngine = container.askYorozuyaEngine,
+                        placeRepository = container.placeRepository,
                         imagePreprocessor = container.imagePreprocessor,
                         hasAiProvider = providers.isNotEmpty(),
                         screenLensActive = lensFloatingVisible,

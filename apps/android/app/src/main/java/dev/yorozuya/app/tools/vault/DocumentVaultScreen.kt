@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Share
@@ -1358,6 +1360,9 @@ private fun VaultItemDetailView(
                 HorizontalDivider(color = extColors.hairline)
                 item.extractedFields.forEach { field ->
                     val isCopied = copiedKey == field.key
+                    val isPlaceField = listOf("address", "地址", "酒店", "医院", "诊所", "住址", "location", "hotel").any { kw ->
+                        field.key.contains(kw, ignoreCase = true) || field.label.contains(kw, ignoreCase = true)
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1366,23 +1371,53 @@ private fun VaultItemDetailView(
                                 copiedKey = field.key
                             }
                             .padding(vertical = 10.dp, horizontal = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.Top,
                     ) {
                         Text(
                             text = field.label,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .widthIn(min = 72.dp, max = 108.dp)
+                                .padding(top = 1.dp),
                         )
+                        Spacer(Modifier.width(16.dp))
                         Row(
+                            modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.End,
                         ) {
                             Text(
                                 text = field.value,
                                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
+                            if (isPlaceField && field.value.isNotBlank()) {
+                                Spacer(Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.Outlined.LocationOn,
+                                    contentDescription = "在 Google Maps 查看",
+                                    tint = extColors.brandWarm,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .yorozuyaClickable {
+                                            val url = dev.yorozuya.app.core.places.PlaceRepository.buildGoogleMapsQueryUrl(field.value)
+                                            runCatching {
+                                                context.startActivity(
+                                                    android.content.Intent(
+                                                        android.content.Intent.ACTION_VIEW,
+                                                        android.net.Uri.parse(url),
+                                                    ),
+                                                )
+                                            }.onFailure {
+                                                Toast.makeText(context, "未找到可用的地图应用", Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
                             Icon(
                                 imageVector = if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
                                 contentDescription = "复制",

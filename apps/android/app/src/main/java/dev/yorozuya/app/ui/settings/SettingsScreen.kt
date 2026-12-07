@@ -188,6 +188,8 @@ fun SettingsScreen(
     ocrModelManager: OcrModelManager? = null,
     onSelectOcrEngine: (LensOcrEngineType) -> Unit = {},
     cloudSessionManager: CloudSessionManager? = null,
+    mapProviderConfigStore: dev.yorozuya.app.core.places.MapProviderConfigStore? = null,
+    placeRepository: dev.yorozuya.app.core.places.PlaceRepository? = null,
     onRestoreTrashRecord: (String) -> Unit = {},
     onPermanentlyDeleteTrashRecord: (String) -> Unit = {},
     onEmptyTrash: () -> Unit = {},
@@ -1366,6 +1368,14 @@ fun SettingsScreen(
 
         // 2. 接口与重命名（模型接口置顶统一卡片，去除重复添加钮与大按钮）
         if (category == SettingsCategory.PROVIDERS) {
+            if (mapProviderConfigStore != null && placeRepository != null) {
+                item {
+                    MapProviderSettingsSection(
+                        configStore = mapProviderConfigStore,
+                        placeRepository = placeRepository,
+                    )
+                }
+            }
             item {
                 if (providers.isEmpty()) {
                     SettingsCard(title = "模型接口") {

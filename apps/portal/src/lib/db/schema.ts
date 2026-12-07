@@ -344,3 +344,69 @@ export const aiUsageEvents = pgTable(
     index("ai_usage_events_occurred_idx").on(table.occurredAt),
   ],
 );
+
+/**
+ * 云端下发的地图 / Google Places 配置（与 cloudAiProfiles 同源，API Key 经 AES-256-GCM 加密存储）。
+ */
+export const cloudMapProfiles = pgTable("cloud_map_profiles", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  providerType: text("provider_type").notNull().default("google_places_new"), // "google_places_new" | "photon_osm"
+  fieldTier: text("field_tier").notNull().default("pro"), // "pro" | "enterprise"
+  fallbackToOsm: boolean("fallback_to_osm").notNull().default(true),
+  encryptedApiKey: text("encrypted_api_key").notNull(),
+  apiKeyHint: text("api_key_hint").notNull().default("••••••••"),
+  note: text("note").notNull().default(""),
+  enabled: boolean("enabled").notNull().default(true),
+  configVersion: integer("config_version").notNull().default(1),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const userMapAssignments = pgTable(
+  "user_map_assignments",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    profileId: text("profile_id")
+      .notNull()
+      .references(() => cloudMapProfiles.id, { onDelete: "cascade" }),
+    isDefault: boolean("is_default").notNull().default(false),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("user_map_assignment_unique_idx").on(table.userId, table.profileId),
+    index("user_map_assignment_user_idx").on(table.userId),
+  ],
+);
+
+/**
+ * 云端 Places 脱敏用量流水表：仅记录 SKU 档位、场景、耗时与状态，严禁存储查询关键词或地址正文。
+ */
+export const mapUsageEvents = pgTable(
+  "map_usage_events",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    cloudProfileId: text("cloud_profile_id").references(() => cloudMapProfiles.id, {
+      onDelete: "set null",
+    }),
+    skuTier: text("sku_tier").notNull().default("pro"), // "pro" | "enterprise" | "autocomplete" | "osm_fallback"
+    scene: text("scene").notNull().default("other"),
+    success: boolean("success").notNull().default(true),
+    httpStatus: integer("http_status"),
+    latencyMs: integer("latency_ms").notNull().default(0),
+    occurredAt: timestamp("occurred_at").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("map_usage_events_user_occurred_idx").on(table.userId, table.occurredAt),
+    index("map_usage_events_profile_idx").on(table.cloudProfileId),
+  ],
+);

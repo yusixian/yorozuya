@@ -46,6 +46,7 @@ class CloudSessionManager(
     private val secretStore: SecretStore,
     private val repository: YorozuyaRepository,
     private val userPreferences: UserPreferencesRepository,
+    private val mapProviderConfigStore: dev.yorozuya.app.core.places.MapProviderConfigStore? = null,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val usageSyncInFlight = AtomicBoolean(false)
@@ -166,6 +167,7 @@ class CloudSessionManager(
         return res.fold(
             onSuccess = { bootstrap ->
                 val syncedCount = repository.syncCloudManagedProviders(bootstrap.aiProfiles)
+                val syncedMapCount = mapProviderConfigStore?.syncCloudManagedMapProviders(bootstrap.mapProfiles) ?: 0
                 val now = TimeUtil.nowIsoUtc()
                 userPreferences.setCloudUserProfile(
                     name = bootstrap.user.name,
@@ -389,6 +391,7 @@ class CloudSessionManager(
     private suspend fun clearLocalCloudSession() {
         secretStore.deleteSecret(SESSION_TOKEN_SECRET_REF)
         repository.clearCloudManagedProviders()
+        mapProviderConfigStore?.clearCloudManagedMapProviders()
         userPreferences.clearCloudUserProfile()
     }
 

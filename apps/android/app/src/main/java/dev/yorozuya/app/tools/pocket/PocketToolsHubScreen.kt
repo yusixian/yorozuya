@@ -118,6 +118,8 @@ fun PocketToolsHubScreen(
     fxRateRepository: FxRateRepository,
     providers: List<ProviderProfile>,
     modelCatalog: ProviderModelCatalog,
+    askYorozuyaEngine: dev.yorozuya.app.core.places.AskYorozuyaEngine? = null,
+    placeRepository: dev.yorozuya.app.core.places.PlaceRepository? = null,
     imagePreprocessor: ImagePreprocessor,
     hasAiProvider: Boolean,
     screenLensActive: Boolean,
@@ -327,6 +329,24 @@ fun PocketToolsHubScreen(
 
                 Box(modifier = Modifier.weight(1f)) {
                     when (desc.id) {
+                        PocketToolIds.ASK_YOROZUYA -> {
+                            if (askYorozuyaEngine != null && placeRepository != null) {
+                                dev.yorozuya.app.tools.ask.AskYorozuyaScreen(
+                                    engine = askYorozuyaEngine,
+                                    placeRepository = placeRepository,
+                                )
+                            }
+                        }
+
+                        PocketToolIds.NEARBY_PLACES -> {
+                            if (placeRepository != null) {
+                                dev.yorozuya.app.tools.ask.NearbyPlacesToolPane(
+                                    placeRepository = placeRepository,
+                                    addressProfiles = remember(config) { config.resolvedAddressProfiles() },
+                                )
+                            }
+                        }
+
                         PocketToolIds.PHRASE_CARD -> PhraseCardToolPane(
                             config = config,
                             onSpeak = speakJa,
@@ -345,6 +365,7 @@ fun PocketToolsHubScreen(
                             onDeleteExtraField = { pid, fid -> scope.launch { configStore.deleteAddressProfileField(pid, fid) } },
                             onShowFullScreen = { fullScreenPayload = it },
                             assistRuntime = assistRuntime,
+                            placeRepository = placeRepository,
                         )
 
                         PocketToolIds.DOCUMENT_VAULT -> {

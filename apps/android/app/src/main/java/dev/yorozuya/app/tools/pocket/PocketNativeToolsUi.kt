@@ -516,6 +516,7 @@ internal fun PersonalAddressCardPane(
     onDeleteExtraField: (profileId: String, fieldId: String) -> Unit,
     onShowFullScreen: (FullScreenCardPayload) -> Unit,
     assistRuntime: ToolAssistRuntime? = null,
+    placeRepository: dev.yorozuya.app.core.places.PlaceRepository? = null,
 ) {
     val context = LocalContext.current
     val extColors = LocalYorozuyaColors.current
@@ -978,6 +979,31 @@ internal fun PersonalAddressCardPane(
                             patches["phone"]?.let { phone = it }
                             patches["emergencyContact"]?.let { emergency = it }
                             patches["bloodAndAllergy"]?.let { medical = it }
+                        },
+                    )
+                }
+                if (placeRepository != null) {
+                    PlacesAddressAutocompleteBox(
+                        placeRepository = placeRepository,
+                        onPickPlace = { place ->
+                            val cleanAddr = place.address
+                                .removePrefix("日本、")
+                                .removePrefix("日本 ")
+                                .trim()
+                            val postMatch = Regex("〒?(\\d{3}-\\d{4})").find(cleanAddr)
+                            if (postMatch != null) {
+                                postal = postMatch.groupValues[1]
+                                address = cleanAddr.replace(postMatch.value, "").trim()
+                            } else if (cleanAddr.isNotBlank()) {
+                                address = cleanAddr
+                            }
+                            if (nameKanji.isBlank()) {
+                                nameKanji = place.name
+                            }
+                            if (!place.phoneNumber.isNullOrBlank() && phone.isBlank()) {
+                                phone = place.phoneNumber
+                            }
+                            Toast.makeText(context, "已从 Places 回填地址", Toast.LENGTH_SHORT).show()
                         },
                     )
                 }
@@ -2049,6 +2075,101 @@ internal fun EmergencyCardToolPane(
                         Text(item.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Icon(Icons.Outlined.Call, "打开拨号盘", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlacesAddressAutocompleteBox(
+    placeRepository: dev.yorozuya.app.core.places.PlaceRepository,
+    onPickPlace: (dev.yorozuya.app.core.places.PlaceSummary) -> Unit,
+) {
+    val extColors = LocalYorozuyaColors.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var query by remember { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
+    var suggestions by remember { mutableStateOf<List<dev.yorozuya.app.core.places.PlaceAutocompleteItem>>(emptyList()) }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = extColors.recessedSurface,
+        border = BorderStroke(1.dp, extColors.hairline),
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Google Places 地址快捷搜索补全",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = extColors.brandWarm,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                YorozuyaTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = "输入店名、诊所或邮编，如：世田谷区役所",
+                    modifier = Modifier.weight(1f),
+                )
+                YorozuyaGhostButton(
+                    text = if (searching) "搜索中" else "搜地址",
+                    height = 38.dp,
+                    enabled = !searching && query.trim().length >= 2,
+                    onClick = {
+                        scope.launch {
+                            searching = true
+                            suggestions = placeRepository.autocomplete(query)
+                            searching = false
+                        }
+                    },
+                )
+            }
+            suggestions.take(4).forEach { item ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(extColors.cardSurface)
+                        .yorozuyaClickable {
+                            scope.launch {
+                                val detail = if (!item.placeId.startsWith("osm:")) {
+                                    placeRepository.getPlaceDetails(item.placeId).getOrNull()
+                                } else {
+                                    null
+                                }
+                                val picked = detail ?: dev.yorozuya.app.core.places.PlaceSummary(
+                                    placeId = item.placeId,
+                                    name = item.primaryText,
+                                    address = item.secondaryText.ifBlank { item.fullText },
+                                    source = item.source,
+                                )
+                                onPickPlace(picked)
+                                suggestions = emptyList()
+                                query = ""
+                            }
+                        }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = item.primaryText,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (item.secondaryText.isNotBlank()) {
+                        Text(
+                            text = item.secondaryText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }

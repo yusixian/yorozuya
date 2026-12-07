@@ -61,9 +61,23 @@ data class CloudReleaseDto(
 )
 
 @Serializable
+data class CloudMapProfileDto(
+    val cloudProfileId: String,
+    val name: String,
+    val providerType: String = "google_places_new",
+    val fieldTier: String = "pro",
+    val fallbackToOsm: Boolean = true,
+    val apiKey: String,
+    val isDefault: Boolean = false,
+    val configVersion: Int = 1,
+    val updatedAt: String = "",
+)
+
+@Serializable
 data class CloudBootstrapResponse(
     val user: CloudUserInfo,
     val aiProfiles: List<CloudAiProfileDto> = emptyList(),
+    val mapProfiles: List<CloudMapProfileDto> = emptyList(),
     val latestRelease: CloudReleaseDto? = null,
     val storage: CloudStorageInfo = CloudStorageInfo(),
 )

@@ -271,6 +271,48 @@ ALTER TABLE "ai_usage_events" ALTER COLUMN "estimated_cost_micro_usd" TYPE bigin
 CREATE INDEX IF NOT EXISTS "ai_usage_events_user_occurred_idx" ON "ai_usage_events" ("user_id", "occurred_at");
 CREATE INDEX IF NOT EXISTS "ai_usage_events_profile_idx" ON "ai_usage_events" ("cloud_profile_id");
 CREATE INDEX IF NOT EXISTS "ai_usage_events_occurred_idx" ON "ai_usage_events" ("occurred_at");
+
+CREATE TABLE IF NOT EXISTS "cloud_map_profiles" (
+  "id" text PRIMARY KEY NOT NULL,
+  "name" text NOT NULL,
+  "provider_type" text NOT NULL DEFAULT 'google_places_new',
+  "field_tier" text NOT NULL DEFAULT 'pro',
+  "fallback_to_osm" boolean NOT NULL DEFAULT true,
+  "encrypted_api_key" text NOT NULL,
+  "api_key_hint" text NOT NULL DEFAULT '••••••••',
+  "note" text NOT NULL DEFAULT '',
+  "enabled" boolean NOT NULL DEFAULT true,
+  "config_version" integer NOT NULL DEFAULT 1,
+  "created_at" timestamp NOT NULL DEFAULT now(),
+  "updated_at" timestamp NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS "user_map_assignments" (
+  "id" text PRIMARY KEY NOT NULL,
+  "user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+  "profile_id" text NOT NULL REFERENCES "cloud_map_profiles"("id") ON DELETE CASCADE,
+  "is_default" boolean NOT NULL DEFAULT false,
+  "active" boolean NOT NULL DEFAULT true,
+  "created_at" timestamp NOT NULL DEFAULT now(),
+  "updated_at" timestamp NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "user_map_assignment_unique_idx" ON "user_map_assignments" ("user_id", "profile_id");
+CREATE INDEX IF NOT EXISTS "user_map_assignment_user_idx" ON "user_map_assignments" ("user_id");
+
+CREATE TABLE IF NOT EXISTS "map_usage_events" (
+  "id" text PRIMARY KEY NOT NULL,
+  "user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+  "cloud_profile_id" text REFERENCES "cloud_map_profiles"("id") ON DELETE SET NULL,
+  "sku_tier" text NOT NULL DEFAULT 'pro',
+  "scene" text NOT NULL DEFAULT 'other',
+  "success" boolean NOT NULL DEFAULT true,
+  "http_status" integer,
+  "latency_ms" integer NOT NULL DEFAULT 0,
+  "occurred_at" timestamp NOT NULL,
+  "created_at" timestamp NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS "map_usage_events_user_occurred_idx" ON "map_usage_events" ("user_id", "occurred_at");
+CREATE INDEX IF NOT EXISTS "map_usage_events_profile_idx" ON "map_usage_events" ("cloud_profile_id");
 `;
 
 /**

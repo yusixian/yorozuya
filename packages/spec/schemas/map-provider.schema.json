@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yorozuya.local/spec/schemas/map-provider.schema.json",
+  "title": "MapProviderProfile",
+  "description": "BYOK map & places provider profile configuration. Plaintext API keys MUST NEVER be stored in this schema; only an opaque secretRef pointing to OS-level secure storage (e.g. Android Keystore) is permitted.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "providerType",
+    "secretRef",
+    "fieldTier",
+    "fallbackToOsm",
+    "isDefault",
+    "createdAt",
+    "updatedAt"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "UUIDv7 unique identifier for this map provider profile."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "description": "User-facing display name (e.g. 'Tokyo Personal Places')."
+    },
+    "providerType": {
+      "type": "string",
+      "enum": [
+        "google_places_new",
+        "photon_osm"
+      ],
+      "description": "Places data source adapter."
+    },
+    "secretRef": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^ks:[a-z0-9._-]+$",
+      "description": "Opaque reference key into platform secure storage. Never store a raw API key here."
+    },
+    "fieldTier": {
+      "type": "string",
+      "enum": [
+        "pro",
+        "enterprise"
+      ],
+      "default": "pro",
+      "description": "Default X-Goog-FieldMask billing tier for Places API (New)."
+    },
+    "fallbackToOsm": {
+      "type": "boolean",
+      "default": true,
+      "description": "Whether to transparently fall back to Photon (OSM) when key is absent or quota is reached."
+    },
+    "isDefault": {
+      "type": "boolean",
+      "description": "Whether this profile is selected by default for place searches."
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "local",
+        "cloud"
+      ],
+      "default": "local",
+      "description": "Origin of this profile."
+    },
+    "cloudProfileId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Corresponding cloud profile ID when source is cloud."
+    },
+    "configVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1
+    },
+    "createdAt": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "updatedAt": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

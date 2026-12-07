@@ -167,6 +167,35 @@ class AppContainer(context: Context) {
 
     val cloudApiClient: CloudApiClient by lazy { CloudApiClient() }
 
+    val mapProviderConfigStore: dev.yorozuya.app.core.places.MapProviderConfigStore by lazy {
+        dev.yorozuya.app.core.places.MapProviderConfigStore(
+            storeFile = File(appContext.filesDir, "map_providers.json"),
+            secretStore = secretStore,
+        )
+    }
+
+    val googlePlacesClient: dev.yorozuya.app.core.places.GooglePlacesClient by lazy {
+        dev.yorozuya.app.core.places.GooglePlacesClient()
+    }
+
+    val placeRepository: dev.yorozuya.app.core.places.PlaceRepository by lazy {
+        dev.yorozuya.app.core.places.PlaceRepository(
+            configStore = mapProviderConfigStore,
+            client = googlePlacesClient,
+            cacheFile = File(appContext.filesDir, "places_cache.json"),
+        )
+    }
+
+    val askYorozuyaEngine: dev.yorozuya.app.core.places.AskYorozuyaEngine by lazy {
+        dev.yorozuya.app.core.places.AskYorozuyaEngine(
+            repository = repository,
+            aiClient = aiClient,
+            placeRepository = placeRepository,
+            pocketConfigStore = pocketToolConfigStore,
+            vaultStore = documentVaultStore,
+        )
+    }
+
     val cloudSessionManager: CloudSessionManager by lazy {
         CloudSessionManager(
             context = appContext,
@@ -174,6 +203,7 @@ class AppContainer(context: Context) {
             secretStore = secretStore,
             repository = repository,
             userPreferences = userPreferences,
+            mapProviderConfigStore = mapProviderConfigStore,
         )
     }
 }

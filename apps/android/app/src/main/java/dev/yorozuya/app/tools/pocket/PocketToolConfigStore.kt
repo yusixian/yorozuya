@@ -349,6 +349,24 @@ object PocketToolRegistry {
 
     val builtinDescriptors: List<PocketToolDescriptor> = listOf(
         PocketToolDescriptor(
+            id = PocketToolIds.ASK_YOROZUYA,
+            title = "问问万事屋",
+            shortTitle = "问问万事屋",
+            subtitle = "流式 AI 对话 · 自动翻阅地址卡/证件夹/历史记录与 Places 实况",
+            badge = "流式 · 本地联动",
+            iconKey = "auto_awesome",
+            group = BuiltinToolGroup.OFFLINE_NATIVE,
+        ),
+        PocketToolDescriptor(
+            id = PocketToolIds.NEARBY_PLACES,
+            title = "在日急用寻店",
+            shortTitle = "急用寻店",
+            subtitle = "Google Places 实时检索「现在还开着」的药局 / 诊所 / 邮局",
+            badge = "Google Places",
+            iconKey = "location",
+            group = BuiltinToolGroup.OFFLINE_NATIVE,
+        ),
+        PocketToolDescriptor(
             id = PocketToolIds.PHRASE_CARD,
             title = "日文出示卡片",
             shortTitle = "日文出示卡",

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.HomeWork
 import androidx.compose.material.icons.outlined.LocalHospital
 import androidx.compose.material.icons.outlined.MedicalServices
@@ -80,6 +81,7 @@ internal fun pocketToolIcon(iconKey: String): ImageVector = when (iconKey.lowerc
     "home", "rent" -> Icons.Outlined.HomeWork
     "delete", "trash" -> Icons.Outlined.DeleteOutline
     "shopping" -> Icons.Outlined.ShoppingBag
+    "location", "places", "map" -> Icons.Outlined.LocationOn
     else -> Icons.Outlined.AutoAwesome
 }
 
