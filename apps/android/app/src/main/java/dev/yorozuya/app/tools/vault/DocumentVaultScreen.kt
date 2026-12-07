@@ -14,6 +14,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -68,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -412,7 +414,9 @@ internal fun DocumentVaultPane(
 }
 
 /**
- * 三层压叠 + 左右扇形微露 + 跟手倾斜滑动洗到底层的物理叠卡组件（直板机 18dp 安全留白）。
+ * 三层压叠 + 左右扇形微露 + 实体抽塞洗牌回底的叠卡组件：
+ * - 外层严格 clipToBounds，杜绝双栏/折叠屏下卡片越界盖到左侧边栏；
+ * - 滑动切卡采用「抽出 → 中点换层 → 背面弹性塞回卡底」两段连续物理轨迹，无半透明脏影与硬切感。
  */
 @Composable
 private fun StackedFannedCardDeck(
@@ -425,113 +429,198 @@ private fun StackedFannedCardDeck(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val dragX = remember { Animatable(0f) }
-    val swipeThresholdPx = with(density) { 58.dp.toPx() }
-    val tossDistancePx = with(density) { 168.dp.toPx() }
+    val tuckOffsetX = remember { Animatable(0f) }
+    var tuckingCardId by remember { mutableStateOf<String?>(null) }
+    var isSettling by remember { mutableStateOf(false) }
+
+    val swipeThresholdPx = with(density) { 50.dp.toPx() }
+    val maxDragPx = with(density) { 104.dp.toPx() }
+    val peekOutPx = with(density) { 92.dp.toPx() }
 
     val n = cards.size
-    val p = min(1f, abs(dragX.value) / with(density) { 130.dp.toPx() })
-    val tossFade = (abs(dragX.value) / tossDistancePx).coerceIn(0f, 1f)
+    val dragProgress = min(1f, abs(dragX.value) / with(density) { 96.dp.toPx() })
 
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clipToBounds(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(220.dp)
-                .padding(horizontal = 30.dp, vertical = 6.dp)
-                .pointerInput(n, activeIndex) {
-                    if (n <= 1) return@pointerInput
+                .height(222.dp)
+                .clipToBounds()
+                .padding(horizontal = 24.dp, vertical = 8.dp)
+                .pointerInput(n, activeIndex, isSettling) {
+                    if (n <= 1 || isSettling) return@pointerInput
                     detectHorizontalDragGestures(
                         onHorizontalDrag = { _, dragAmount ->
                             scope.launch {
-                                val next = (dragX.value + dragAmount).coerceIn(-tossDistancePx, tossDistancePx)
+                                // 接近边界时增加阻尼，手感更像实体卡片
+                                val resistance = if (abs(dragX.value) > swipeThresholdPx) 0.45f else 0.92f
+                                val next = (dragX.value + dragAmount * resistance).coerceIn(-maxDragPx, maxDragPx)
                                 dragX.snapTo(next)
                             }
                         },
                         onDragCancel = {
-                            scope.launch { dragX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
+                            scope.launch {
+                                dragX.animateTo(
+                                    0f,
+                                    spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                                )
+                            }
                         },
                         onDragEnd = {
                             val current = dragX.value
                             if (abs(current) > swipeThresholdPx) {
                                 val dir = if (current < 0f) -1f else 1f
+                                val outgoingId = cards[activeIndex].id
+                                val nextIdx = if (dir < 0f) (activeIndex + 1) % n else (activeIndex - 1 + n) % n
+                                isSettling = true
                                 scope.launch {
-                                    dragX.animateTo(dir * tossDistancePx, tween(175))
-                                    val nextIdx = if (dir < 0f) (activeIndex + 1) % n else (activeIndex - 1 + n) % n
-                                    onIndexChange(nextIdx)
-                                    dragX.snapTo(0f)
+                                    try {
+                                        // 1. 顺势滑出到舒适峰值（不越出容器边界）
+                                        dragX.animateTo(
+                                            dir * peekOutPx,
+                                            tween(durationMillis = 110, easing = FastOutSlowInEasing),
+                                        )
+                                        // 2. 中点换层：旧卡切到底层，按新槽位基准补偿偏移确保 0px 跳变
+                                        val nextSlotOfOutgoing = (activeIndex - nextIdx + n) % n
+                                        val backBaseX = when (nextSlotOfOutgoing) {
+                                            1 -> with(density) { 12.dp.toPx() }
+                                            else -> with(density) { -12.dp.toPx() }
+                                        }
+                                        tuckingCardId = outgoingId
+                                        tuckOffsetX.snapTo(dir * peekOutPx - backBaseX)
+                                        onIndexChange(nextIdx)
+                                        dragX.snapTo(0f)
+                                        // 3. 旧卡在新顶卡背面弹性滑回卡叠底部槽位
+                                        tuckOffsetX.animateTo(
+                                            0f,
+                                            spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+                                        )
+                                    } finally {
+                                        tuckingCardId = null
+                                        isSettling = false
+                                    }
                                 }
                             } else {
-                                scope.launch { dragX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
+                                scope.launch {
+                                    dragX.animateTo(
+                                        0f,
+                                        spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                                    )
+                                }
                             }
                         },
                     )
                 },
         ) {
-            // 从底到顶绘制（最多 3 层）
+            // 从底到顶绘制（最多 3 层；若 4+ 张卡正在洗牌回底，则在最底层补绘正在塞回的旧卡）
             val visibleSlots = min(3, n)
+            val visibleIndices = (0 until visibleSlots).map { (activeIndex + it) % n }.toSet()
+            val extraTuckCard = tuckingCardId?.let { id ->
+                cards.firstOrNull { it.id == id }?.takeIf { c -> cards.indexOf(c) !in visibleIndices }
+            }
+            if (extraTuckCard != null) {
+                val extraBaseX = with(density) { -12.dp.toPx() }
+                val extraBaseY = with(density) { 19.dp.toPx() }
+                val extraProgress = (abs(tuckOffsetX.value) / peekOutPx).coerceIn(0f, 1f)
+                VaultPhysicalCardFace(
+                    item = extraTuckCard,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp)
+                        .graphicsLayer {
+                            translationX = extraBaseX + tuckOffsetX.value
+                            translationY = extraBaseY * (1f - extraProgress * 0.5f)
+                            rotationZ = -2.0f + (tuckOffsetX.value / with(density) { 26.dp.toPx() }).coerceIn(-4.5f, 4.5f) * extraProgress
+                            scaleX = 0.90f + 0.07f * extraProgress
+                            scaleY = 0.90f + 0.07f * extraProgress
+                            alpha = (0.88f + 0.12f * extraProgress) * extraProgress.coerceIn(0f, 1f)
+                        },
+                )
+            }
             for (slot in (visibleSlots - 1) downTo 0) {
                 val itemIdx = (activeIndex + slot) % n
                 val card = cards[itemIdx]
+                val isTucking = card.id == tuckingCardId
 
                 val baseX = when (slot) {
                     0 -> 0f
-                    1 -> with(density) { 13.dp.toPx() }
-                    else -> with(density) { -13.dp.toPx() }
+                    1 -> with(density) { 12.dp.toPx() }
+                    else -> with(density) { -12.dp.toPx() }
                 }
                 val baseY = when (slot) {
                     0 -> 0f
-                    1 -> with(density) { 11.dp.toPx() }
-                    else -> with(density) { 21.dp.toPx() }
+                    1 -> with(density) { 10.dp.toPx() }
+                    else -> with(density) { 19.dp.toPx() }
                 }
                 val baseRot = when (slot) {
                     0 -> 0f
-                    1 -> 2.2f
-                    else -> -2.4f
+                    1 -> 2.0f
+                    else -> -2.0f
                 }
                 val baseScale = when (slot) {
                     0 -> 1f
-                    1 -> 0.945f
-                    else -> 0.895f
+                    1 -> 0.95f
+                    else -> 0.90f
                 }
                 val baseAlpha = when (slot) {
                     0 -> 1f
-                    1 -> 0.94f
-                    else -> 0.84f
+                    1 -> 0.96f
+                    else -> 0.88f
                 }
 
                 val targetSlot = (slot - 1).coerceAtLeast(0)
                 val targetX = when (targetSlot) {
                     0 -> 0f
-                    1 -> with(density) { 13.dp.toPx() }
-                    else -> with(density) { -13.dp.toPx() }
+                    1 -> with(density) { 12.dp.toPx() }
+                    else -> with(density) { -12.dp.toPx() }
                 }
                 val targetY = when (targetSlot) {
                     0 -> 0f
-                    1 -> with(density) { 11.dp.toPx() }
-                    else -> with(density) { 21.dp.toPx() }
+                    1 -> with(density) { 10.dp.toPx() }
+                    else -> with(density) { 19.dp.toPx() }
                 }
                 val targetRot = when (targetSlot) {
                     0 -> 0f
-                    1 -> 2.2f
-                    else -> -2.4f
+                    1 -> 2.0f
+                    else -> -2.0f
                 }
                 val targetScale = when (targetSlot) {
                     0 -> 1f
-                    1 -> 0.945f
-                    else -> 0.895f
+                    1 -> 0.95f
+                    else -> 0.90f
                 }
 
-                val curX = if (slot == 0) dragX.value else baseX + (targetX - baseX) * p
-                val curY = if (slot == 0) abs(dragX.value) * 0.08f else baseY + (targetY - baseY) * p
-                val curRot = if (slot == 0) (dragX.value / with(density) { 20.dp.toPx() }) else baseRot + (targetRot - baseRot) * p
-                val curScale = if (slot == 0) (1f - tossFade * 0.08f) else baseScale + (targetScale - baseScale) * p
-                val curAlpha = if (slot == 0) {
-                    (1f - tossFade * 1.15f).coerceIn(0f, 1f)
-                } else {
-                    baseAlpha + (1f - baseAlpha) * p * 0.5f
+                val tuckProgress = if (isTucking) (abs(tuckOffsetX.value) / peekOutPx).coerceIn(0f, 1f) else 0f
+
+                val curX = when {
+                    slot == 0 -> dragX.value
+                    isTucking -> baseX + tuckOffsetX.value
+                    else -> baseX + (targetX - baseX) * dragProgress
+                }
+                val curY = when {
+                    slot == 0 -> abs(dragX.value) * 0.04f
+                    isTucking -> baseY * (1f - tuckProgress * 0.5f)
+                    else -> baseY + (targetY - baseY) * dragProgress
+                }
+                val curRot = when {
+                    slot == 0 -> (dragX.value / with(density) { 26.dp.toPx() }).coerceIn(-4.5f, 4.5f)
+                    isTucking -> baseRot + (tuckOffsetX.value / with(density) { 26.dp.toPx() }).coerceIn(-4.5f, 4.5f) * tuckProgress
+                    else -> baseRot + (targetRot - baseRot) * dragProgress
+                }
+                val curScale = when {
+                    slot == 0 -> 1f - dragProgress * 0.03f
+                    isTucking -> baseScale + (0.97f - baseScale) * tuckProgress
+                    else -> baseScale + (targetScale - baseScale) * dragProgress
+                }
+                val curAlpha = when {
+                    slot == 0 -> 1f
+                    isTucking -> baseAlpha + (1f - baseAlpha) * tuckProgress
+                    else -> baseAlpha + (1f - baseAlpha) * dragProgress * 0.5f
                 }
 
                 VaultPhysicalCardFace(
@@ -549,7 +638,7 @@ private fun StackedFannedCardDeck(
                         }
                         .then(
                             if (slot == 0) {
-                                Modifier.yorozuyaClickable(pressedScale = 0.98f, haptic = true) {
+                                Modifier.yorozuyaClickable(pressedScale = 0.985f, haptic = true) {
                                     onOpenCard(card)
                                 }
                             } else {
@@ -574,7 +663,9 @@ private fun StackedFannedCardDeck(
                             .width(if (on) 18.dp else 5.dp)
                             .clip(CircleShape)
                             .background(if (on) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
-                            .yorozuyaClickable { onIndexChange(idx) },
+                            .yorozuyaClickable {
+                                if (!isSettling) onIndexChange(idx)
+                            },
                     )
                 }
             }

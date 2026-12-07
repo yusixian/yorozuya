@@ -69,7 +69,7 @@ data class DocumentVaultState(
     val items: List<VaultDocumentItem> = emptyList(),
     val samplesDismissed: Boolean = false,
     val biometricLockEnabled: Boolean = false,
-    val flagSecureEnabled: Boolean = true,
+    val flagSecureEnabled: Boolean = false,
 )
 
 data class VaultExpiryInfo(
