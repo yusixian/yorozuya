@@ -210,6 +210,10 @@ data class PocketToolsConfig(
     val customTools: List<CustomPocketTool> = emptyList(),
     val dismissedBuiltinCustomIds: List<String> = emptyList(),
     val seededPlacesToolsV1: Boolean = false,
+    val showCardFieldLabels: Boolean = true,
+    val showCardLabelLang: String = "ja",
+    val addressShowCardPurposeJa: String = "配送・受取人情報です。",
+    val addressShowCardPurposeZh: String = "寄件 / 快递：这是收件人信息",
 ) {
     /**
      * 规范化后的多人地址档案列表：
@@ -238,6 +242,39 @@ data class PocketToolsConfig(
 }
 
 /**
+ * 全屏出示卡内的结构化条目（支持按日文/日中双语显隐字段名）。
+ */
+@Serializable
+data class FullScreenCardItem(
+    val labelJa: String,
+    val labelZh: String = "",
+    val value: String,
+)
+
+/**
+ * 全屏出示卡「一句话用途说明（ひとこと）」常用预设。
+ */
+data class ShowCardPurposePreset(
+    val id: String,
+    val ja: String,
+    val zh: String,
+)
+
+object ShowCardPurposeCatalog {
+    val presets: List<ShowCardPurposePreset> = listOf(
+        ShowCardPurposePreset("taxi", "この住所までお願いします。", "打车：请送我到这个地址"),
+        ShowCardPurposePreset("delivery", "配送・受取人情報です。", "寄件 / 快递：这是收件人信息"),
+        ShowCardPurposePreset("clinic", "受付・記入用の本人情報です。", "诊所 / 柜台：挂号或填表用本人信息"),
+        ShowCardPurposePreset("hotel", "チェックイン用の本人情報です。", "酒店 / 民宿：办理入住用本人信息"),
+        ShowCardPurposePreset("phrase", "食事・お願いの確認用です。", "用餐 / 沟通说明，请帮忙确认"),
+        ShowCardPurposePreset("emergency", "緊急のお願い・連絡先です。", "紧急求助与本人医疗联系信息"),
+        ShowCardPurposePreset("form", "問診・受付用の事前情報です。", "诊所预检 / 填表用信息"),
+    )
+
+    fun zhForJa(ja: String): String = presets.firstOrNull { it.ja == ja.trim() }?.zh.orEmpty()
+}
+
+/**
  * 统一的高对比和纸全屏亮屏卡片模型：
  * 供「日文出示卡」「个人地址卡」「应急求助卡」「声明式表单出示卡」与沙箱 JS Bridge 共同复用。
  */
@@ -247,6 +284,13 @@ data class FullScreenCardPayload(
     val primaryJa: String,
     val furigana: String = "",
     val secondaryZh: String = "",
+    val items: List<FullScreenCardItem> = emptyList(),
+    val extraItems: List<FullScreenCardItem> = emptyList(),
     val extraCheckedLines: List<String> = emptyList(),
     val speakText: String = primaryJa,
+    val purposeJa: String = "",
+    val purposeZh: String = "",
+    val showFieldLabels: Boolean = true,
+    val allowToggleFieldLabels: Boolean = true,
+    val allowEditPurpose: Boolean = true,
 )

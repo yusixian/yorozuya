@@ -109,6 +109,21 @@ class PocketToolConfigStore(private val context: Context) {
         it.copy(savedBirthYear = year.coerceIn(1920, 2026))
     }
 
+    suspend fun setShowCardFieldLabels(show: Boolean) = update {
+        it.copy(showCardFieldLabels = show)
+    }
+
+    suspend fun setShowCardLabelLang(lang: String) = update {
+        it.copy(showCardLabelLang = if (lang == "both") "both" else "ja")
+    }
+
+    suspend fun setAddressShowCardPurpose(purposeJa: String, purposeZh: String) = update {
+        it.copy(
+            addressShowCardPurposeJa = purposeJa.trim(),
+            addressShowCardPurposeZh = purposeZh.trim(),
+        )
+    }
+
     suspend fun savePersonalCard(card: PersonalAddressCard) = update { cfg ->
         val resolved = cfg.resolvedAddressProfiles()
         val updatedProfiles = resolved.map { p ->

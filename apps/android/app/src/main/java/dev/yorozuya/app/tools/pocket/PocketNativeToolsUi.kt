@@ -71,6 +71,7 @@ import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
 import dev.yorozuya.app.ui.components.YorozuyaLabeledField
 import dev.yorozuya.app.ui.components.YorozuyaSectionLabel
 import dev.yorozuya.app.ui.components.YorozuyaSegmentedBar
+import dev.yorozuya.app.ui.components.YorozuyaSwitch
 import dev.yorozuya.app.ui.components.YorozuyaTextField
 import dev.yorozuya.app.ui.components.yorozuyaClickable
 import kotlinx.coroutines.launch
@@ -313,8 +314,18 @@ internal fun PhraseCardToolPane(
                                     primaryJa = activeCard.jaText,
                                     furigana = activeCard.furigana,
                                     secondaryZh = activeCard.zhExplain,
-                                    extraCheckedLines = checkedExtras.toList(),
+                                    extraItems = checkedExtras.map { line ->
+                                        FullScreenCardItem(
+                                            labelJa = "補足・お願い",
+                                            labelZh = "补充说明",
+                                            value = line,
+                                        )
+                                    },
                                     speakText = activeCard.jaText,
+                                    purposeJa = "食事・お願いの確認用です。",
+                                    purposeZh = "用餐 / 沟通说明，请帮忙确认",
+                                    showFieldLabels = config.showCardFieldLabels,
+                                    allowToggleFieldLabels = checkedExtras.isNotEmpty(),
                                 ),
                             )
                         },
@@ -501,11 +512,19 @@ internal fun PhraseCardToolPane(
 private data class AddressDisplayRow(
     val key: String,
     val label: String,
+    val labelJa: String,
     val tag: String,
     val value: String,
     val kind: AddressFieldKind? = null,
     val extraField: AddressProfileField? = null,
 )
+
+private fun AddressFieldKind.defaultJaLabel(): String = when (this) {
+    AddressFieldKind.ADDRESS -> "ご住所"
+    AddressFieldKind.PHONE -> "電話番号"
+    AddressFieldKind.MEDICAL -> "医療・アレルギー"
+    AddressFieldKind.CUSTOM -> "補足情報"
+}
 
 @Composable
 internal fun PersonalAddressCardPane(
@@ -517,6 +536,11 @@ internal fun PersonalAddressCardPane(
     onShowFullScreen: (FullScreenCardPayload) -> Unit,
     assistRuntime: ToolAssistRuntime? = null,
     placeRepository: dev.yorozuya.app.core.places.PlaceRepository? = null,
+    showFieldLabels: Boolean = true,
+    onShowFieldLabelsChange: (Boolean) -> Unit = {},
+    purposeJa: String = "配送・受取人情報です。",
+    purposeZh: String = "寄件 / 快递：这是收件人信息",
+    onPurposeChange: (String, String) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val extColors = LocalYorozuyaColors.current
@@ -532,29 +556,31 @@ internal fun PersonalAddressCardPane(
     var editingExtraField by remember { mutableStateOf<AddressProfileField?>(null) }
     var addingExtraField by remember { mutableStateOf(false) }
     var confirmDeleteProfile by remember { mutableStateOf(false) }
+    var editingPurpose by remember { mutableStateOf(false) }
 
     val rows = remember(activeProfile) {
         buildList {
-            add(AddressDisplayRow("name", "姓名（汉字 / 片假名）", "", "${card.nameKanji}\n${card.nameKatakana}".trim()))
+            add(AddressDisplayRow("name", "姓名（汉字 / 片假名）", "お名前（フリガナ）", "", "${card.nameKanji}\n${card.nameKatakana}".trim()))
             if (card.postalCode.isNotBlank() || activeProfile.isSelf) {
-                add(AddressDisplayRow("postal", "邮编（〒）", "", if (card.postalCode.isNotBlank()) "〒${card.postalCode}" else "", AddressFieldKind.ADDRESS))
+                add(AddressDisplayRow("postal", "邮编（〒）", "郵便番号", "", if (card.postalCode.isNotBlank()) "〒${card.postalCode}" else "", AddressFieldKind.ADDRESS))
             }
-            add(AddressDisplayRow("address", "日文住址", if (activeProfile.extraFields.any { it.kind == AddressFieldKind.ADDRESS }) "默认" else "", card.addressJa, AddressFieldKind.ADDRESS))
+            add(AddressDisplayRow("address", "日文住址", "ご住所", if (activeProfile.extraFields.any { it.kind == AddressFieldKind.ADDRESS }) "默认" else "", card.addressJa, AddressFieldKind.ADDRESS))
             if (card.buildingJa.isNotBlank() || activeProfile.isSelf) {
-                add(AddressDisplayRow("building", "建筑 / 房间号", "", card.buildingJa, AddressFieldKind.ADDRESS))
+                add(AddressDisplayRow("building", "建筑 / 房间号", "建物・部屋番号", "", card.buildingJa, AddressFieldKind.ADDRESS))
             }
-            add(AddressDisplayRow("phone", "电话", if (activeProfile.extraFields.any { it.kind == AddressFieldKind.PHONE }) "默认" else "", card.phone, AddressFieldKind.PHONE))
+            add(AddressDisplayRow("phone", "电话", "電話番号", if (activeProfile.extraFields.any { it.kind == AddressFieldKind.PHONE }) "默认" else "", card.phone, AddressFieldKind.PHONE))
             if (card.emergencyContact.isNotBlank() || activeProfile.isSelf) {
-                add(AddressDisplayRow("emergency", "紧急联系人", "", card.emergencyContact, AddressFieldKind.PHONE))
+                add(AddressDisplayRow("emergency", "紧急联系人", "緊急連絡先", "", card.emergencyContact, AddressFieldKind.PHONE))
             }
             if (card.bloodAndAllergy.isNotBlank() || activeProfile.isSelf) {
-                add(AddressDisplayRow("medical", "过敏史 / 血型", "", card.bloodAndAllergy, AddressFieldKind.MEDICAL))
+                add(AddressDisplayRow("medical", "过敏史 / 血型", "アレルギー・血液型", "", card.bloodAndAllergy, AddressFieldKind.MEDICAL))
             }
             activeProfile.extraFields.forEach { ef ->
                 add(
                     AddressDisplayRow(
                         key = "extra_${ef.id}",
                         label = ef.kind.label,
+                        labelJa = ef.tag.trim().ifBlank { ef.kind.defaultJaLabel() },
                         tag = ef.tag,
                         value = ef.value,
                         kind = ef.kind,
@@ -729,9 +755,87 @@ internal fun PersonalAddressCardPane(
                 (it.key == "name" || it.kind == AddressFieldKind.ADDRESS || it.kind == AddressFieldKind.PHONE) && it.value.isNotBlank()
             }.map { it.key }.toSet()
             val clinicSet = rows.filter { it.value.isNotBlank() }.map { it.key }.toSet()
-            YorozuyaChoiceChip(label = "打车只亮住址", selected = visibleFields == taxiSet && taxiSet.isNotEmpty(), onClick = { visibleFields = taxiSet })
-            YorozuyaChoiceChip(label = "寄件/网购填表", selected = visibleFields == deliverySet && deliverySet.isNotEmpty(), onClick = { visibleFields = deliverySet })
-            YorozuyaChoiceChip(label = "全部字段", selected = visibleFields == clinicSet && clinicSet.isNotEmpty(), onClick = { visibleFields = clinicSet })
+            YorozuyaChoiceChip(
+                label = "打车只亮住址",
+                selected = visibleFields == taxiSet && taxiSet.isNotEmpty(),
+                onClick = {
+                    visibleFields = taxiSet
+                    onShowFieldLabelsChange(false)
+                    onPurposeChange("この住所までお願いします。", "打车：请送我到这个地址")
+                },
+            )
+            YorozuyaChoiceChip(
+                label = "寄件/网购填表",
+                selected = visibleFields == deliverySet && deliverySet.isNotEmpty(),
+                onClick = {
+                    visibleFields = deliverySet
+                    onShowFieldLabelsChange(true)
+                    onPurposeChange("配送・受取人情報です。", "寄件 / 快递：这是收件人信息")
+                },
+            )
+            YorozuyaChoiceChip(
+                label = "全部字段",
+                selected = visibleFields == clinicSet && clinicSet.isNotEmpty(),
+                onClick = {
+                    visibleFields = clinicSet
+                    onShowFieldLabelsChange(true)
+                    onPurposeChange("受付・記入用の本人情報です。", "诊所 / 柜台：挂号或填表用本人信息")
+                },
+            )
+        }
+
+        // 出示卡用途说明预览 + 显示字段名开关
+        YorozuyaCard(padding = 10.dp) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .yorozuyaClickable(pressedScale = 0.99f, haptic = true) { editingPurpose = true }
+                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "卡片用途一句话说明",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = extColors.brandWarm,
+                    )
+                    Text(
+                        text = purposeJa.ifBlank { "已隐藏用途说明（点此设置预设或自定义）" },
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (purposeJa.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    text = if (purposeJa.isNotBlank()) "预设 / 改" else "启用",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = extColors.brandWarm,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            HorizontalDivider(color = extColors.hairline, modifier = Modifier.padding(vertical = 8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "出示时显示字段名（項目名）",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "开启后每项上方打印日文标签，亮屏后也可随时切换",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                YorozuyaSwitch(
+                    checked = showFieldLabels,
+                    onCheckedChange = onShowFieldLabelsChange,
+                )
+            }
         }
 
         // 操作栏
@@ -773,7 +877,19 @@ internal fun PersonalAddressCardPane(
                             primaryJa = mainText,
                             furigana = "",
                             secondaryZh = "如需核对，请对照上方片假名与邮编",
+                            items = chosen.map { row ->
+                                FullScreenCardItem(
+                                    labelJa = row.labelJa,
+                                    labelZh = row.label,
+                                    value = row.value,
+                                )
+                            },
                             speakText = card.addressJa.ifBlank { chosen.firstOrNull()?.value.orEmpty() },
+                            purposeJa = purposeJa,
+                            purposeZh = purposeZh,
+                            showFieldLabels = showFieldLabels,
+                            allowToggleFieldLabels = true,
+                            allowEditPurpose = true,
                         ),
                     )
                 },
@@ -869,6 +985,18 @@ internal fun PersonalAddressCardPane(
     }
 
     // 编辑当前档案弹窗
+    if (editingPurpose) {
+        ShowCardPurposeEditorDialog(
+            initialJa = purposeJa,
+            initialZh = purposeZh,
+            onDismiss = { editingPurpose = false },
+            onSave = { nextJa, nextZh ->
+                onPurposeChange(nextJa, nextZh)
+                editingPurpose = false
+            },
+        )
+    }
+
     if (editingProfile) {
         var profileName by remember(activeProfile) { mutableStateOf(activeProfile.name) }
         var relation by remember(activeProfile) { mutableStateOf(activeProfile.relation) }
@@ -2026,11 +2154,26 @@ internal fun EmergencyCardToolPane(
                                 primaryJa = card.jaText,
                                 furigana = card.furigana,
                                 secondaryZh = card.zhExplain,
-                                extraCheckedLines = listOfNotNull(
-                                    personalCard.bloodAndAllergy.takeIf { it.isNotBlank() },
-                                    personalCard.emergencyContact.takeIf { it.isNotBlank() },
+                                extraItems = listOfNotNull(
+                                    personalCard.bloodAndAllergy.takeIf { it.isNotBlank() }?.let {
+                                        FullScreenCardItem(
+                                            labelJa = "血液型・アレルギー",
+                                            labelZh = "血型与过敏",
+                                            value = it,
+                                        )
+                                    },
+                                    personalCard.emergencyContact.takeIf { it.isNotBlank() }?.let {
+                                        FullScreenCardItem(
+                                            labelJa = "緊急連絡先",
+                                            labelZh = "紧急联系人",
+                                            value = it,
+                                        )
+                                    },
                                 ),
                                 speakText = card.jaText,
+                                purposeJa = "緊急のお願い・連絡先です。",
+                                purposeZh = "紧急求助与本人医疗联系信息",
+                                showFieldLabels = true,
                             ),
                         )
                     },

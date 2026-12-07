@@ -381,12 +381,21 @@ internal fun DeclarativeFormToolPane(
                                 icon = Icons.Outlined.Fullscreen,
                                 height = 34.dp,
                                 onClick = {
+                                    val filledItems = spec.fields.mapNotNull { f ->
+                                        val v = values[f.key]?.trim().orEmpty()
+                                        if (v.isBlank()) null
+                                        else FullScreenCardItem(labelJa = f.label, value = v)
+                                    }
                                     onShowFullScreen(
                                         FullScreenCardPayload(
                                             eyebrow = tool.title,
                                             badge = "AI 生成出示卡",
                                             primaryJa = outputText,
+                                            extraItems = filledItems,
                                             speakText = outputText,
+                                            purposeJa = "確認・受付用の内容です。",
+                                            purposeZh = "表单信息确认",
+                                            showFieldLabels = true,
                                         ),
                                     )
                                 },
@@ -555,8 +564,29 @@ internal fun SandboxedMicroAppPane(
             }
 
             @JavascriptInterface
-            fun showFullScreenCard(ja: String, zh: String, furigana: String) {
+            fun showFullScreenCard(ja: String, zh: String, furigana: String, optionsJson: String = "") {
                 scope.launch(Dispatchers.Main) {
+                    val opts = runCatching {
+                        if (optionsJson.isBlank()) null else org.json.JSONObject(optionsJson)
+                    }.getOrNull()
+                    val parsedItems = buildList {
+                        val arr = opts?.optJSONArray("items")
+                        if (arr != null) {
+                            for (i in 0 until arr.length()) {
+                                val obj = arr.optJSONObject(i) ?: continue
+                                val valStr = obj.optString("value").trim()
+                                if (valStr.isNotEmpty()) {
+                                    add(
+                                        FullScreenCardItem(
+                                            labelJa = obj.optString("labelJa").trim(),
+                                            labelZh = obj.optString("labelZh").trim(),
+                                            value = valStr,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
                     onShowFullScreen(
                         FullScreenCardPayload(
                             eyebrow = tool.title,
@@ -564,7 +594,11 @@ internal fun SandboxedMicroAppPane(
                             primaryJa = ja,
                             furigana = furigana,
                             secondaryZh = zh,
-                            speakText = ja,
+                            items = parsedItems,
+                            speakText = ja.ifBlank { parsedItems.joinToString("\n") { it.value } },
+                            purposeJa = opts?.optString("purposeJa").orEmpty().trim(),
+                            purposeZh = opts?.optString("purposeZh").orEmpty().trim(),
+                            showFieldLabels = opts?.optBoolean("showFieldLabels", true) ?: true,
                         ),
                     )
                 }
@@ -857,7 +891,20 @@ private fun injectBridgeAndTheme(rawHtml: String, cssThemeBlock: String, isDarkT
             saveRecord: (title, markdown) => makeCall(id => window.__YorozuyaNative.saveRecordAsync(id, String(title || ''), String(markdown || ''))),
             speakJa: (text, slow = false) => { try { window.__YorozuyaNative.speakJa(String(text || ''), !!slow); } catch(e){} },
             copyText: (text) => { try { window.__YorozuyaNative.copyText(String(text || '')); } catch(e){} },
-            showFullScreenCard: (ja, zh = '', furigana = '') => { try { window.__YorozuyaNative.showFullScreenCard(String(ja || ''), String(zh || ''), String(furigana || '')); } catch(e){} },
+            showFullScreenCard: (jaOrOpts, zh = '', furigana = '') => {
+              try {
+                if (jaOrOpts && typeof jaOrOpts === 'object') {
+                  window.__YorozuyaNative.showFullScreenCard(
+                    String(jaOrOpts.ja || ''),
+                    String(jaOrOpts.zh || ''),
+                    String(jaOrOpts.furigana || ''),
+                    JSON.stringify(jaOrOpts)
+                  );
+                } else {
+                  window.__YorozuyaNative.showFullScreenCard(String(jaOrOpts || ''), String(zh || ''), String(furigana || ''), '');
+                }
+              } catch(e){}
+            },
             haptic: () => { try { window.__YorozuyaNative.haptic(); } catch(e){} },
             showToast: (msg) => { try { window.__YorozuyaNative.showToast(String(msg || '')); } catch(e){} },
           };

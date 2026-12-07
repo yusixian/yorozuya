@@ -366,6 +366,11 @@ fun PocketToolsHubScreen(
                             onShowFullScreen = { fullScreenPayload = it },
                             assistRuntime = assistRuntime,
                             placeRepository = placeRepository,
+                            showFieldLabels = config.showCardFieldLabels,
+                            onShowFieldLabelsChange = { show -> scope.launch { configStore.setShowCardFieldLabels(show) } },
+                            purposeJa = config.addressShowCardPurposeJa,
+                            purposeZh = config.addressShowCardPurposeZh,
+                            onPurposeChange = { ja, zh -> scope.launch { configStore.setAddressShowCardPurpose(ja, zh) } },
                         )
 
                         PocketToolIds.DOCUMENT_VAULT -> {
@@ -543,6 +548,10 @@ fun PocketToolsHubScreen(
             payload = payload,
             onSpeak = speakJa,
             onDismiss = { fullScreenPayload = null },
+            onShowFieldLabelsChange = { show -> scope.launch { configStore.setShowCardFieldLabels(show) } },
+            onPurposeChange = { ja, zh -> scope.launch { configStore.setAddressShowCardPurpose(ja, zh) } },
+            initialLabelLang = config.showCardLabelLang,
+            onLabelLangChange = { lang -> scope.launch { configStore.setShowCardLabelLang(lang) } },
         )
     }
 

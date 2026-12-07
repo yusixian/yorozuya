@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.HomeWork
 import androidx.compose.material.icons.outlined.LocalHospital
@@ -52,7 +53,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +68,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.yorozuya.app.core.speech.JapaneseTtsPlayer
+import dev.yorozuya.app.core.theme.LocalYorozuyaColors
+import dev.yorozuya.app.ui.components.YorozuyaDialog
+import dev.yorozuya.app.ui.components.YorozuyaGhostButton
+import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
+import dev.yorozuya.app.ui.components.YorozuyaTextField
 import dev.yorozuya.app.ui.components.yorozuyaClickable
 
 internal fun pocketToolIcon(iconKey: String): ImageVector = when (iconKey.lowercase()) {
@@ -196,6 +204,7 @@ private tailrec fun Context.findHostActivity(): Activity? = when (this) {
 /**
  * 全屏高对比「和纸大字出示卡」弹窗：
  * - 打开时自动把屏幕亮度提至 95%，关闭后精准恢复原亮度，方便在餐厅/诊所/出租车里直接亮给对方看。
+ * - 支持显示「一句话用途说明（可预设快选或自定义）」与「項目名 ON/OFF」实时切换。
  * - 支持系统返回手势关闭。
  */
 @Composable
@@ -203,6 +212,10 @@ fun FullScreenShowCardOverlay(
     payload: FullScreenCardPayload,
     onSpeak: (String, Boolean) -> Unit,
     onDismiss: () -> Unit,
+    onShowFieldLabelsChange: ((Boolean) -> Unit)? = null,
+    onPurposeChange: ((String, String) -> Unit)? = null,
+    initialLabelLang: String = "ja",
+    onLabelLangChange: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     DisposableEffect(context) {
@@ -227,6 +240,16 @@ fun FullScreenShowCardOverlay(
             }
         }
     }
+
+    var showLabels by remember(payload) { mutableStateOf(payload.showFieldLabels) }
+    var labelLang by remember(payload, initialLabelLang) {
+        mutableStateOf(if (initialLabelLang == "both") "both" else "ja")
+    }
+    var purposeJa by remember(payload) { mutableStateOf(payload.purposeJa) }
+    var purposeZh by remember(payload) { mutableStateOf(payload.purposeZh) }
+    var editingPurpose by remember { mutableStateOf(false) }
+
+    val hasStructuredFields = payload.items.isNotEmpty() || payload.extraItems.isNotEmpty()
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -264,43 +287,135 @@ fun FullScreenShowCardOverlay(
                         .padding(horizontal = 24.dp, vertical = 22.dp),
                     verticalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    // 顶栏
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column {
-                            Text(
-                                text = payload.eyebrow.uppercase(),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.sp,
-                                ),
-                                color = inkMuted,
-                            )
-                            if (payload.badge.isNotBlank()) {
+                    // 顶栏 + 用途一句话说明条
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = payload.badge,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = inkWarm,
+                                    text = payload.eyebrow.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.sp,
+                                    ),
+                                    color = inkMuted,
+                                )
+                                if (payload.badge.isNotBlank()) {
+                                    Text(
+                                        text = payload.badge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = inkWarm,
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(washiSub)
+                                    .yorozuyaClickable(pressedScale = 0.92f, haptic = true, onClick = onDismiss),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "关闭全屏出示",
+                                    tint = inkDark,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(washiSub)
-                                .yorozuyaClickable(pressedScale = 0.92f, haptic = true, onClick = onDismiss),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = "关闭全屏出示",
-                                tint = inkDark,
-                                modifier = Modifier.size(20.dp),
-                            )
+
+                        if (purposeJa.isNotBlank()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(washiSub)
+                                    .border(1.dp, inkWarm.copy(alpha = 0.24f), RoundedCornerShape(12.dp))
+                                    .then(
+                                        if (payload.allowEditPurpose) {
+                                            Modifier.yorozuyaClickable(pressedScale = 0.98f, haptic = true) {
+                                                editingPurpose = true
+                                            }
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = purposeJa,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        ),
+                                        color = inkWarm,
+                                    )
+                                    if (purposeZh.isNotBlank()) {
+                                        Text(
+                                            text = purposeZh,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = inkMuted,
+                                        )
+                                    }
+                                }
+                                if (payload.allowEditPurpose) {
+                                    Row(
+                                        modifier = Modifier
+                                            .padding(start = 8.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(Color(0x14191512))
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Edit,
+                                            contentDescription = "更改用途说明",
+                                            tint = inkDark,
+                                            modifier = Modifier.size(12.dp),
+                                        )
+                                        Text(
+                                            text = "更改",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = inkDark,
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (payload.allowEditPurpose) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .border(1.dp, Color(0x33191512), RoundedCornerShape(999.dp))
+                                    .yorozuyaClickable(pressedScale = 0.96f, haptic = true) {
+                                        editingPurpose = true
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Edit,
+                                    contentDescription = "添加用途说明",
+                                    tint = inkMuted,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    text = "添加用途说明",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = inkMuted,
+                                )
+                            }
                         }
                     }
 
@@ -309,53 +424,113 @@ fun FullScreenShowCardOverlay(
                         modifier = Modifier
                             .weight(1f)
                             .verticalScroll(rememberScrollState())
-                            .padding(vertical = 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                            .padding(vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        if (payload.furigana.isNotBlank()) {
+                        if (payload.items.isNotEmpty()) {
+                            payload.items.forEachIndexed { index, item ->
+                                if (index > 0) {
+                                    HorizontalDivider(color = Color(0x16191512))
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    if (showLabels && item.labelJa.isNotBlank()) {
+                                        val labelText = if (labelLang == "both" && item.labelZh.isNotBlank()) {
+                                            "${item.labelJa} · ${item.labelZh}"
+                                        } else {
+                                            item.labelJa
+                                        }
+                                        Text(
+                                            text = labelText,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            ),
+                                            color = inkWarm,
+                                        )
+                                    }
+                                    Text(
+                                        text = item.value,
+                                        style = MaterialTheme.typography.headlineMedium.copy(
+                                            fontSize = if (showLabels) 23.sp else 27.sp,
+                                            lineHeight = if (showLabels) 31.sp else 36.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        ),
+                                        color = inkDark,
+                                    )
+                                }
+                            }
+                        } else {
+                            if (payload.furigana.isNotBlank()) {
+                                Text(
+                                    text = payload.furigana,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = inkMuted,
+                                )
+                            }
                             Text(
-                                text = payload.furigana,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium,
+                                text = payload.primaryJa,
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontSize = 31.sp,
+                                    lineHeight = 44.sp,
+                                    fontWeight = FontWeight.ExtraBold,
                                 ),
-                                color = inkMuted,
+                                color = inkDark,
                             )
                         }
-                        Text(
-                            text = payload.primaryJa,
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontSize = 31.sp,
-                                lineHeight = 44.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                            ),
-                            color = inkDark,
-                        )
+
                         if (payload.secondaryZh.isNotBlank()) {
                             HorizontalDivider(color = Color(0x1F191512))
                             Text(
                                 text = payload.secondaryZh,
                                 style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontSize = 16.sp,
-                                    lineHeight = 25.sp,
+                                    fontSize = 15.sp,
+                                    lineHeight = 23.sp,
                                 ),
                                 color = Color(0xFF4A4036),
                             )
                         }
-                        if (payload.extraCheckedLines.isNotEmpty()) {
+
+                        if (payload.extraItems.isNotEmpty() || payload.extraCheckedLines.isNotEmpty()) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(washiSub)
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    text = "补充说明 / お願い",
+                                    text = "補足説明 / お願い",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = inkWarm,
                                 )
+                                payload.extraItems.forEach { item ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        if (showLabels && item.labelJa.isNotBlank()) {
+                                            val labelText = if (labelLang == "both" && item.labelZh.isNotBlank()) {
+                                                "${item.labelJa} · ${item.labelZh}"
+                                            } else {
+                                                item.labelJa
+                                            }
+                                            Text(
+                                                text = labelText,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = inkWarm,
+                                            )
+                                        }
+                                        Text(
+                                            text = if (showLabels) item.value else "✓ ${item.value}",
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            color = inkDark,
+                                        )
+                                    }
+                                }
                                 payload.extraCheckedLines.forEach { line ->
                                     Text(
                                         text = "✓ $line",
@@ -389,9 +564,9 @@ fun FullScreenShowCardOverlay(
                                         onSpeak(payload.speakText, true)
                                     }
                                 }
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(
                                 imageVector = if (isSpeakingCard) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp,
@@ -400,19 +575,170 @@ fun FullScreenShowCardOverlay(
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = if (isSpeakingCard) "停止朗读" else "日语朗读（慢速）",
+                                text = if (isSpeakingCard) "停止朗读" else "日语朗读",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 color = washiPaper,
                             )
                         }
-                        Text(
-                            text = "万事屋 · 随身出示卡",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = inkMuted,
-                        )
+
+                        if (payload.allowToggleFieldLabels && hasStructuredFields) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (showLabels) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(washiSub)
+                                            .border(1.dp, Color(0x28191512), RoundedCornerShape(999.dp))
+                                            .yorozuyaClickable(pressedScale = 0.95f, haptic = true) {
+                                                val nextLang = if (labelLang == "ja") "both" else "ja"
+                                                labelLang = nextLang
+                                                onLabelLangChange?.invoke(nextLang)
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    ) {
+                                        Text(
+                                            text = if (labelLang == "both") "日中" else "日文",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = inkDark,
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (showLabels) washiSub else Color.Transparent)
+                                        .border(
+                                            1.dp,
+                                            if (showLabels) Color(0x33191512) else Color(0x22191512),
+                                            RoundedCornerShape(999.dp),
+                                        )
+                                        .yorozuyaClickable(pressedScale = 0.95f, haptic = true) {
+                                            val next = !showLabels
+                                            showLabels = next
+                                            onShowFieldLabelsChange?.invoke(next)
+                                        }
+                                        .padding(horizontal = 11.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(if (showLabels) Color(0xFF2B8A57) else inkMuted),
+                                    )
+                                    Text(
+                                        text = if (showLabels) "項目名 ON" else "項目名 OFF",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (showLabels) inkDark else inkMuted,
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = "万事屋 · 随身出示卡",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = inkMuted,
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+
+    if (editingPurpose) {
+        ShowCardPurposeEditorDialog(
+            initialJa = purposeJa,
+            initialZh = purposeZh,
+            onDismiss = { editingPurpose = false },
+            onSave = { nextJa, nextZh ->
+                purposeJa = nextJa
+                purposeZh = nextZh
+                onPurposeChange?.invoke(nextJa, nextZh)
+                editingPurpose = false
+            },
+        )
+    }
+}
+
+/**
+ * 卡片「一句话用途说明（ひとこと）」快捷预设与自定义编辑弹窗。
+ */
+@Composable
+internal fun ShowCardPurposeEditorDialog(
+    initialJa: String,
+    initialZh: String,
+    onDismiss: () -> Unit,
+    onSave: (purposeJa: String, purposeZh: String) -> Unit,
+) {
+    val extColors = LocalYorozuyaColors.current
+    var draftJa by remember(initialJa) { mutableStateOf(initialJa) }
+    var draftZh by remember(initialZh) { mutableStateOf(initialZh) }
+
+    YorozuyaDialog(
+        title = "设置卡片用途说明",
+        subtitle = "亮给对方看时放在卡片最顶部，可选常用预设或自定义",
+        onDismissRequest = onDismiss,
+        scrollableBody = true,
+        actions = {
+            YorozuyaGhostButton(
+                text = "不显示",
+                height = 36.dp,
+                onClick = { onSave("", "") },
+            )
+            YorozuyaIvoryButton(
+                text = "应用",
+                height = 36.dp,
+                onClick = {
+                    val cleanJa = draftJa.trim()
+                    val cleanZh = draftZh.trim().ifBlank { ShowCardPurposeCatalog.zhForJa(cleanJa) }
+                    onSave(cleanJa, cleanZh)
+                },
+            )
+        },
+    ) {
+        ShowCardPurposeCatalog.presets.forEach { preset ->
+            val selected = draftJa.trim() == preset.ja
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (selected) extColors.brandWarm.copy(alpha = 0.14f) else extColors.recessedSurface)
+                    .border(
+                        1.dp,
+                        if (selected) extColors.brandWarm.copy(alpha = 0.45f) else extColors.hairline,
+                        RoundedCornerShape(12.dp),
+                    )
+                    .yorozuyaClickable(pressedScale = 0.98f, haptic = true) {
+                        draftJa = preset.ja
+                        draftZh = preset.zh
+                    }
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = preset.ja,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = preset.zh,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        YorozuyaTextField(
+            value = draftJa,
+            onValueChange = {
+                draftJa = it
+                draftZh = ShowCardPurposeCatalog.zhForJa(it)
+            },
+            placeholder = "自定义说明（例：ホテルの荷物預かり用です。）",
+        )
     }
 }
