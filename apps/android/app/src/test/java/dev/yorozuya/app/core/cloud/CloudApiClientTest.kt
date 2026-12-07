@@ -108,7 +108,16 @@ class CloudApiClientTest {
                       "fileName": "yorozuya-v0.1.32.apk",
                       "sizeBytes": 42000000,
                       "sha256": "deadbeef",
-                      "downloadUrl": "https://cdn.example.com/releases/yorozuya-v0.1.32.apk"
+                      "downloadUrl": "https://cdn.example.com/releases/yorozuya-v0.1.32.apk",
+                      "deltas": [
+                        {
+                          "id": "delta-1",
+                          "fileName": "yorozuya-v0.1.32-from-v0.1.31.ydp",
+                          "sizeBytes": 1234567,
+                          "sha256": "cafebabe",
+                          "downloadUrl": "https://cdn.example.com/releases/rel-1/download?deltaId=delta-1"
+                        }
+                      ]
                     }
                     """.trimIndent(),
                 ),
@@ -123,6 +132,10 @@ class CloudApiClientTest {
         assertTrue(info.isNewer)
         assertFalse(info.requiresAuthHeader)
         assertEquals("deadbeef", info.sha256)
+        assertTrue(info.hasDeltaPatch)
+        assertEquals("yorozuya-v0.1.32-from-v0.1.31.ydp", info.deltaAssetName)
+        assertEquals(1234567L, info.deltaAssetSizeBytes)
+        assertEquals("https://cdn.example.com/releases/rel-1/download?deltaId=delta-1", info.deltaAssetApiUrl)
     }
 
     @Test

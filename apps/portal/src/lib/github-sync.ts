@@ -1,9 +1,9 @@
 import { eq } from "drizzle-orm";
 import { decryptSecret, encryptSecret, generateUuidV7, maskSecretPreview } from "./crypto";
 import { db, ensureDatabaseSchema } from "./db";
-import { appReleases, githubSyncSettings } from "./db/schema";
+import { appReleaseDeltas, appReleases, githubSyncSettings } from "./db/schema";
 import { sanitizeFileName } from "./format";
-import { pruneOldReleases } from "./releases";
+import { pruneOldReleases, pruneStaleReleaseDeltas } from "./releases";
 import { getEffectiveStorageConfig, removeStoredObject, saveStoredObject } from "./storage";
 
 const DEFAULT_ID = "default";
@@ -244,9 +244,11 @@ async function runSyncInternal(): Promise<GithubSyncSummary> {
 
   let activeApkQuotaUsed = 0;
   let downloadedApks = 0;
+  let syncedDeltas = 0;
   let updatedNotes = 0;
   let archivedHistory = 0;
   let latestVersion: string | null = null;
+  let latestActiveReleaseId: string | null = null;
 
   for (const rel of sorted) {
     const tag = String(rel.tag_name || "").trim();
@@ -257,8 +259,13 @@ async function runSyncInternal(): Promise<GithubSyncSummary> {
     const title = (rel.name || "").trim() || tag;
     const changelog = (rel.body || "").trim();
     const publishedAt = new Date(rel.published_at || rel.created_at || Date.now());
-    const apkAsset = (rel.assets || []).find((a) =>
+    const allApks = (rel.assets || []).filter((a) =>
       String(a.name || "").toLowerCase().endsWith(".apk"),
+    );
+    const apkAsset =
+      allApks.find((a) => String(a.name || "").toLowerCase().includes("arm64-v8a")) || allApks[0];
+    const deltaAssets = (rel.assets || []).filter((a) =>
+      String(a.name || "").toLowerCase().endsWith(".ydp"),
     );
 
     const existing =
@@ -269,6 +276,7 @@ async function runSyncInternal(): Promise<GithubSyncSummary> {
     if (apkAsset) {
       activeApkQuotaUsed++;
     }
+    const isLatestActiveRelease = shouldKeepApk && activeApkQuotaUsed === 1;
 
     const now = new Date();
 
@@ -289,6 +297,16 @@ async function runSyncInternal(): Promise<GithubSyncSummary> {
             .set({ title, changelog, sourceTag: tag, publishedAt, updatedAt: now })
             .where(eq(appReleases.id, existing.id));
           updatedNotes++;
+        }
+        if (isLatestActiveRelease) {
+          latestActiveReleaseId = existing.id;
+          syncedDeltas += await syncReleaseDeltas(
+            existing.id,
+            versionName,
+            existing.versionCode,
+            deltaAssets,
+            token,
+          );
         }
         continue;
       }
@@ -359,6 +377,16 @@ async function runSyncInternal(): Promise<GithubSyncSummary> {
         });
       }
       downloadedApks++;
+      if (isLatestActiveRelease) {
+        latestActiveReleaseId = releaseId;
+        syncedDeltas += await syncReleaseDeltas(
+          releaseId,
+          versionName,
+          versionCode,
+          deltaAssets,
+          token,
+        );
+      }
     } else {
       // 超出滚动保留数的历史版本：仅同步更新说明文字，绝不下载大 APK 占 R2 空间
       if (existing) {
@@ -399,8 +427,12 @@ async function runSyncInternal(): Promise<GithubSyncSummary> {
     }
   }
 
+  let prunedStaleDeltas = 0;
+  if (latestActiveReleaseId) {
+    prunedStaleDeltas = await pruneStaleReleaseDeltas(latestActiveReleaseId);
+  }
   const pruneResult = await pruneOldReleases("stable", keepCount);
-  const message = `已检查 ${sorted.length} 个 Release：新转存 ${downloadedApks} 个 APK 到存储，归档 ${archivedHistory} 条历史说明，更新 ${updatedNotes} 条说明，滚动清理 ${pruneResult.prunedCount} 个旧包`;
+  const message = `已检查 ${sorted.length} 个 Release：新转存 ${downloadedApks} 个 APK、${syncedDeltas} 个增量补丁，归档 ${archivedHistory} 条历史说明，更新 ${updatedNotes} 条说明，滚动清理 ${pruneResult.prunedCount} 个旧包与 ${prunedStaleDeltas} 个旧补丁`;
   await recordSyncResult("ok", message);
 
   return {
@@ -413,6 +445,78 @@ async function runSyncInternal(): Promise<GithubSyncSummary> {
     latestVersion,
     message,
   };
+}
+
+async function syncReleaseDeltas(
+  releaseId: string,
+  versionName: string,
+  versionCode: number,
+  deltaAssets: NonNullable<GithubReleaseJson["assets"]>,
+  token: string,
+): Promise<number> {
+  if (deltaAssets.length === 0) return 0;
+  const existingRows = await db
+    .select()
+    .from(appReleaseDeltas)
+    .where(eq(appReleaseDeltas.releaseId, releaseId));
+  const existingByName = new Map(existingRows.map((d) => [d.fileName, d]));
+
+  let added = 0;
+  for (const asset of deltaAssets) {
+    const rawName = String(asset.name || "").trim();
+    if (!rawName) continue;
+    const safeName = sanitizeFileName(rawName);
+    const expectedSize = Number(asset.size || 0);
+    const prev = existingByName.get(safeName);
+    if (prev && (expectedSize <= 0 || Number(prev.sizeBytes) === expectedSize)) {
+      continue;
+    }
+
+    const downloadUrl = asset.url || asset.browser_download_url || "";
+    if (!downloadUrl) continue;
+    const buf = await downloadGithubAssetBuffer(downloadUrl, token);
+    const deltaId = generateUuidV7();
+    const storageKey = `releases/v${versionName}-${versionCode}/deltas/${safeName}`;
+    const stored = await saveStoredObject({
+      ownerUserId: null,
+      kind: "apk_delta",
+      storageKey,
+      fileName: safeName,
+      mimeType: "application/octet-stream",
+      buffer: buf,
+      refId: releaseId,
+    });
+
+    if (prev) {
+      const oldObjId = prev.storageObjectId;
+      await db
+        .update(appReleaseDeltas)
+        .set({
+          storageObjectId: stored.id,
+          storageProvider: stored.provider,
+          storageKey: stored.storageKey,
+          sizeBytes: stored.sizeBytes,
+          sha256: stored.sha256,
+        })
+        .where(eq(appReleaseDeltas.id, prev.id));
+      if (oldObjId && oldObjId !== stored.id) {
+        await removeStoredObject(oldObjId);
+      }
+    } else {
+      await db.insert(appReleaseDeltas).values({
+        id: deltaId,
+        releaseId,
+        storageObjectId: stored.id,
+        storageProvider: stored.provider,
+        storageKey: stored.storageKey,
+        fileName: stored.fileName,
+        sizeBytes: stored.sizeBytes,
+        sha256: stored.sha256,
+      });
+    }
+    added++;
+  }
+  return added;
 }
 
 async function recordSyncResult(status: "ok" | "error", message: string) {

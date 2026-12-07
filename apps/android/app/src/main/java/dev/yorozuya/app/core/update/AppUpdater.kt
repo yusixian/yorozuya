@@ -186,6 +186,7 @@ class AppUpdater(
         cloudBaseUrl: String,
         currentVersionName: String,
         channel: String = "stable",
+        installedApkFile: File? = null,
     ): Result<ReleaseUpdateInfo> = withContext(Dispatchers.IO) {
         try {
             val cleanBase = cloudBaseUrl.trim().trimEnd('/')
@@ -220,6 +221,19 @@ class AppUpdater(
                     ?: "$cleanBase$downloadPath"
                 val size = obj["sizeBytes"]?.jsonPrimitive?.longOrNull ?: 0L
                 val sha256 = obj["sha256"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                val baseSha8 = installedApkFile
+                    ?.takeIf { it.exists() && it.isFile && it.canRead() }
+                    ?.let { runCatching { ApkDeltaPatcher.sha256Hex(it).take(8) }.getOrNull() }
+                val deltaList = obj["deltas"]?.let { runCatching { it.jsonArray }.getOrNull() }?.toList().orEmpty()
+                val deltaAsset = selectBestDeltaAsset(
+                    assets = deltaList,
+                    currentVersionName = currentVersionName,
+                    baseApkSha8 = baseSha8,
+                )
+                val deltaName = deltaAsset?.get("fileName")?.jsonPrimitive?.content
+                    ?: deltaAsset?.get("name")?.jsonPrimitive?.content
+                val deltaUrl = deltaAsset?.get("downloadUrl")?.jsonPrimitive?.content
+                val deltaSize = deltaAsset?.get("sizeBytes")?.jsonPrimitive?.longOrNull ?: 0L
 
                 Result.success(
                     ReleaseUpdateInfo(
@@ -231,6 +245,9 @@ class AppUpdater(
                         assetSizeBytes = size,
                         isNewer = isNewerVersion(tag, currentVersionName),
                         sha256 = sha256,
+                        deltaAssetName = deltaName,
+                        deltaAssetApiUrl = deltaUrl,
+                        deltaAssetSizeBytes = deltaSize,
                         requiresAuthHeader = false,
                     ),
                 )
@@ -775,7 +792,9 @@ class AppUpdater(
         ): JsonObject? {
             val deltaAssets = assets.mapNotNull { elem ->
                 val obj = runCatching { elem.jsonObject }.getOrNull() ?: return@mapNotNull null
-                val name = obj["name"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                val name = obj["name"]?.jsonPrimitive?.content
+                    ?: obj["fileName"]?.jsonPrimitive?.content
+                    ?: return@mapNotNull null
                 if (name.endsWith(".ydp", ignoreCase = true)) obj to name.lowercase() else null
             }
             if (deltaAssets.isEmpty()) return null

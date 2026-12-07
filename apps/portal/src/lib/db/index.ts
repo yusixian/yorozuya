@@ -339,6 +339,19 @@ CREATE TABLE IF NOT EXISTS "user_web_search_assignments" (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "user_web_search_assignment_unique_idx" ON "user_web_search_assignments" ("user_id", "profile_id");
 CREATE INDEX IF NOT EXISTS "user_web_search_assignment_user_idx" ON "user_web_search_assignments" ("user_id");
+
+CREATE TABLE IF NOT EXISTS "app_release_deltas" (
+  "id" text PRIMARY KEY NOT NULL,
+  "release_id" text NOT NULL REFERENCES "app_releases"("id") ON DELETE CASCADE,
+  "storage_object_id" text REFERENCES "storage_objects"("id") ON DELETE SET NULL,
+  "storage_provider" text NOT NULL DEFAULT 'local',
+  "storage_key" text NOT NULL,
+  "file_name" text NOT NULL,
+  "size_bytes" bigint NOT NULL,
+  "sha256" text NOT NULL DEFAULT '',
+  "created_at" timestamp NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS "app_release_deltas_release_idx" ON "app_release_deltas" ("release_id");
 `;
 
 /**

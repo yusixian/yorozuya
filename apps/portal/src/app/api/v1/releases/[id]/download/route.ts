@@ -1,8 +1,8 @@
 import { Readable } from "node:stream";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db, ensureDatabaseSchema } from "@/lib/db";
-import { appReleases } from "@/lib/db/schema";
+import { appReleaseDeltas, appReleases } from "@/lib/db/schema";
 import { parseHttpRange } from "@/lib/format";
 import {
   createLocalObjectStream,
@@ -30,15 +30,40 @@ export async function GET(
     return NextResponse.json({ error: "该版本安装包已滚动归档，请下载最新稳定版" }, { status: 404 });
   }
 
+  const { searchParams } = new URL(request.url);
+  const deltaId = searchParams.get("deltaId")?.trim();
+  let targetProvider = rel.storageProvider;
+  let targetKey = rel.storageKey;
+  let targetFileName = rel.fileName;
+  let targetSha256 = rel.sha256;
+  let targetContentType = "application/vnd.android.package-archive";
+
+  if (deltaId) {
+    const deltaRows = await db
+      .select()
+      .from(appReleaseDeltas)
+      .where(and(eq(appReleaseDeltas.id, deltaId), eq(appReleaseDeltas.releaseId, rel.id)))
+      .limit(1);
+    const delta = deltaRows[0];
+    if (!delta) {
+      return NextResponse.json({ error: "请求的增量补丁不存在或已清理" }, { status: 404 });
+    }
+    targetProvider = delta.storageProvider;
+    targetKey = delta.storageKey;
+    targetFileName = delta.fileName;
+    targetSha256 = delta.sha256;
+    targetContentType = "application/octet-stream";
+  }
+
   // S3 / R2 优先走公开 CDN 直链或短期签名直链（Cloudflare R2 原生支持 Range 断点续传）
-  if (rel.storageProvider === "s3") {
-    const publicUrl = await resolvePublicObjectUrl(rel.storageKey);
+  if (targetProvider === "s3") {
+    const publicUrl = await resolvePublicObjectUrl(targetKey);
     if (publicUrl) {
       return NextResponse.redirect(publicUrl, { status: 302 });
     }
     const signedUrl = await createPresignedDownloadUrl({
-      storageKey: rel.storageKey,
-      downloadFileName: rel.fileName,
+      storageKey: targetKey,
+      downloadFileName: targetFileName,
       expiresSec: 1800,
     });
     if (signedUrl) {
@@ -47,9 +72,9 @@ export async function GET(
   }
 
   // 本地持久化目录兜底：完整支持 HTTP Range (206 Partial Content) 断点续传
-  const stats = await statLocalObject(rel.storageKey);
+  const stats = await statLocalObject(targetKey);
   if (!stats || !stats.isFile()) {
-    return NextResponse.json({ error: "安装包文件不存在" }, { status: 404 });
+    return NextResponse.json({ error: "安装包或补丁文件不存在" }, { status: 404 });
   }
 
   const totalSize = stats.size;
@@ -57,11 +82,11 @@ export async function GET(
   const parsedRange = parseHttpRange(rangeHeader, totalSize);
 
   const baseHeaders: Record<string, string> = {
-    "Content-Type": "application/vnd.android.package-archive",
-    "Content-Disposition": `attachment; filename="${rel.fileName.replace(/"/g, "")}"`,
+    "Content-Type": targetContentType,
+    "Content-Disposition": `attachment; filename="${targetFileName.replace(/"/g, "")}"`,
     "Accept-Ranges": "bytes",
     "Cache-Control": "public, max-age=3600",
-    "X-Checksum-SHA256": rel.sha256,
+    "X-Checksum-SHA256": targetSha256,
   };
 
   if (parsedRange === "invalid") {
@@ -77,7 +102,7 @@ export async function GET(
   if (parsedRange) {
     const { start, end } = parsedRange;
     const chunkSize = end - start + 1;
-    const nodeStream = createLocalObjectStream(rel.storageKey, start, end);
+    const nodeStream = createLocalObjectStream(targetKey, start, end);
     const webStream = Readable.toWeb(nodeStream) as ReadableStream;
     return new NextResponse(webStream, {
       status: 206,
@@ -89,7 +114,7 @@ export async function GET(
     });
   }
 
-  const nodeStream = createLocalObjectStream(rel.storageKey);
+  const nodeStream = createLocalObjectStream(targetKey);
   const webStream = Readable.toWeb(nodeStream) as ReadableStream;
   return new NextResponse(webStream, {
     status: 200,

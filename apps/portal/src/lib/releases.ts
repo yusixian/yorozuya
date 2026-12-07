@@ -1,7 +1,15 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { db, ensureDatabaseSchema } from "./db";
-import { appReleases } from "./db/schema";
+import { appReleaseDeltas, appReleases } from "./db/schema";
 import { getEffectiveStorageConfig, removeStoredObject } from "./storage";
+
+export interface PublicReleaseDeltaDto {
+  id: string;
+  fileName: string;
+  sizeBytes: number;
+  sha256: string;
+  downloadPath: string;
+}
 
 export interface PublicReleaseDto {
   id: string;
@@ -60,6 +68,43 @@ export async function getLatestPublishedRelease(channel = "stable"): Promise<Pub
 }
 
 /**
+ * 查询指定版本的全部可用 .ydp 增量补丁列表。
+ */
+export async function getReleaseDeltas(releaseId: string): Promise<PublicReleaseDeltaDto[]> {
+  await ensureDatabaseSchema();
+  const rows = await db
+    .select()
+    .from(appReleaseDeltas)
+    .where(eq(appReleaseDeltas.releaseId, releaseId));
+  return rows.map((d) => ({
+    id: d.id,
+    fileName: d.fileName,
+    sizeBytes: Number(d.sizeBytes),
+    sha256: d.sha256,
+    downloadPath: `/api/v1/releases/${releaseId}/download?deltaId=${encodeURIComponent(d.id)}`,
+  }));
+}
+
+/**
+ * 清理非最新版本的历史 .ydp 增量补丁（客户端永远只升往最新版本，旧版补丁无需占存储）。
+ */
+export async function pruneStaleReleaseDeltas(keepLatestReleaseId: string): Promise<number> {
+  await ensureDatabaseSchema();
+  const stale = await db
+    .select()
+    .from(appReleaseDeltas)
+    .where(ne(appReleaseDeltas.releaseId, keepLatestReleaseId));
+
+  for (const delta of stale) {
+    if (delta.storageObjectId) {
+      await removeStoredObject(delta.storageObjectId);
+    }
+    await db.delete(appReleaseDeltas).where(eq(appReleaseDeltas.id, delta.id));
+  }
+  return stale.length;
+}
+
+/**
  * 列出所有已发布版本的更新说明（含已滚动清理掉大 APK 文件的历史版本文字记录）。
  */
 export async function listPublishedReleases(limit = 50): Promise<PublicReleaseDto[]> {
@@ -100,6 +145,16 @@ export async function pruneOldReleases(
   const prunedVersions: string[] = [];
 
   for (const rel of stale) {
+    const deltas = await db
+      .select()
+      .from(appReleaseDeltas)
+      .where(eq(appReleaseDeltas.releaseId, rel.id));
+    for (const delta of deltas) {
+      if (delta.storageObjectId) {
+        await removeStoredObject(delta.storageObjectId);
+      }
+      await db.delete(appReleaseDeltas).where(eq(appReleaseDeltas.id, delta.id));
+    }
     if (rel.storageObjectId) {
       await removeStoredObject(rel.storageObjectId);
     }

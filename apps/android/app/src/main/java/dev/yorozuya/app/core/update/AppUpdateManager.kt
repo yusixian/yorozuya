@@ -120,6 +120,7 @@ class AppUpdateManager(
                 val res = updater.checkLatestSelfHostedRelease(
                     cloudBaseUrl = cloudBaseUrl,
                     currentVersionName = currentVersionName,
+                    installedApkFile = installedApkFile,
                 )
                 applyCheckResult(res)
             } catch (e: CancellationException) {

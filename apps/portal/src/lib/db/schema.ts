@@ -230,6 +230,29 @@ export const appReleases = pgTable(
 );
 
 /**
+ * 增量更新补丁表（.ydp）：仅保留最新稳定版的补丁集，旧版补丁在新版发布后自动物理清理。
+ */
+export const appReleaseDeltas = pgTable(
+  "app_release_deltas",
+  {
+    id: text("id").primaryKey(),
+    releaseId: text("release_id")
+      .notNull()
+      .references(() => appReleases.id, { onDelete: "cascade" }),
+    storageObjectId: text("storage_object_id").references(() => storageObjects.id, {
+      onDelete: "set null",
+    }),
+    storageProvider: text("storage_provider").notNull().default("local"),
+    storageKey: text("storage_key").notNull(),
+    fileName: text("file_name").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    sha256: text("sha256").notNull().default(""),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [index("app_release_deltas_release_idx").on(table.releaseId)],
+);
+
+/**
  * GitHub Release 自动跟随同步配置（单行 id = "default"）。
  * 使用只读 GitHub PAT 定时拉取最新 N 个 APK 转存至 R2，并同步所有历史更新说明到官网 /changelog。
  */
