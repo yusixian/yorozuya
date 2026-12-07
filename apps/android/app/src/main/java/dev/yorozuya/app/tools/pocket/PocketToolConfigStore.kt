@@ -109,8 +109,66 @@ class PocketToolConfigStore(private val context: Context) {
         it.copy(savedBirthYear = year.coerceIn(1920, 2026))
     }
 
-    suspend fun savePersonalCard(card: PersonalAddressCard) = update {
-        it.copy(personalCard = card)
+    suspend fun savePersonalCard(card: PersonalAddressCard) = update { cfg ->
+        val resolved = cfg.resolvedAddressProfiles()
+        val updatedProfiles = resolved.map { p ->
+            if (p.isSelf || p.id == AddressProfile.SELF_ID) {
+                val cleanName = card.nameKanji.substringBefore("（").substringBefore("(").trim().ifBlank { p.name }
+                p.copy(name = cleanName, card = card)
+            } else {
+                p
+            }
+        }
+        cfg.copy(personalCard = card, addressProfiles = updatedProfiles)
+    }
+
+    suspend fun upsertAddressProfile(profile: AddressProfile) = update { cfg ->
+        val resolved = cfg.resolvedAddressProfiles()
+        val isSelf = profile.isSelf || profile.id == AddressProfile.SELF_ID
+        val normalized = if (isSelf) {
+            profile.copy(id = AddressProfile.SELF_ID, avatarLabel = "我", relation = "本人", isSelf = true)
+        } else {
+            profile
+        }
+        val exists = resolved.any { it.id == normalized.id }
+        val nextList = if (exists) {
+            resolved.map { if (it.id == normalized.id) normalized else it }
+        } else {
+            resolved + normalized
+        }
+        cfg.copy(
+            personalCard = if (isSelf) normalized.card else cfg.personalCard,
+            addressProfiles = nextList,
+        )
+    }
+
+    suspend fun deleteAddressProfile(profileId: String) = update { cfg ->
+        if (profileId == AddressProfile.SELF_ID) return@update cfg
+        val nextList = cfg.resolvedAddressProfiles().filterNot { it.id == profileId && !it.isSelf }
+        cfg.copy(addressProfiles = nextList)
+    }
+
+    suspend fun upsertAddressProfileField(profileId: String, field: AddressProfileField) = update { cfg ->
+        val nextList = cfg.resolvedAddressProfiles().map { p ->
+            if (p.id == profileId) {
+                val others = p.extraFields.filterNot { it.id == field.id }
+                p.copy(extraFields = others + field)
+            } else {
+                p
+            }
+        }
+        cfg.copy(addressProfiles = nextList)
+    }
+
+    suspend fun deleteAddressProfileField(profileId: String, fieldId: String) = update { cfg ->
+        val nextList = cfg.resolvedAddressProfiles().map { p ->
+            if (p.id == profileId) {
+                p.copy(extraFields = p.extraFields.filterNot { it.id == fieldId })
+            } else {
+                p
+            }
+        }
+        cfg.copy(addressProfiles = nextList)
     }
 
     suspend fun upsertPhraseCard(item: PhraseCardItem) = update { cfg ->

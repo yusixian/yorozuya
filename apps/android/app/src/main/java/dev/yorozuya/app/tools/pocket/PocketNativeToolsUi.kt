@@ -496,32 +496,82 @@ internal fun PhraseCardToolPane(
 }
 
 /**
- * 2. 个人地址 & 片假名卡（纯本地保存、绝不自动发给 AI，支持场景一键勾选、合并复制与全屏亮屏）。
+ * 2. 地址 & 片假名卡（纯本地保存、支持多人档案切换、同类多条/自定义字段、场景一键勾选与全屏亮屏）。
  */
+private data class AddressDisplayRow(
+    val key: String,
+    val label: String,
+    val tag: String,
+    val value: String,
+    val kind: AddressFieldKind? = null,
+    val extraField: AddressProfileField? = null,
+)
+
 @Composable
 internal fun PersonalAddressCardPane(
-    card: PersonalAddressCard,
-    onSaveCard: (PersonalAddressCard) -> Unit,
+    profiles: List<AddressProfile>,
+    onUpsertProfile: (AddressProfile) -> Unit,
+    onDeleteProfile: (String) -> Unit,
+    onUpsertExtraField: (profileId: String, field: AddressProfileField) -> Unit,
+    onDeleteExtraField: (profileId: String, fieldId: String) -> Unit,
     onShowFullScreen: (FullScreenCardPayload) -> Unit,
     assistRuntime: ToolAssistRuntime? = null,
 ) {
     val context = LocalContext.current
     val extColors = LocalYorozuyaColors.current
 
-    var editing by remember { mutableStateOf(false) }
-    var visibleFields by remember {
-        mutableStateOf(setOf("name", "postal", "address", "building"))
+    var activeProfileId by remember { mutableStateOf(AddressProfile.SELF_ID) }
+    val activeProfile = remember(profiles, activeProfileId) {
+        profiles.firstOrNull { it.id == activeProfileId } ?: profiles.first()
+    }
+    val card = activeProfile.card
+
+    var editingProfile by remember { mutableStateOf(false) }
+    var creatingProfile by remember { mutableStateOf(false) }
+    var editingExtraField by remember { mutableStateOf<AddressProfileField?>(null) }
+    var addingExtraField by remember { mutableStateOf(false) }
+    var confirmDeleteProfile by remember { mutableStateOf(false) }
+
+    val rows = remember(activeProfile) {
+        buildList {
+            add(AddressDisplayRow("name", "姓名（汉字 / 片假名）", "", "${card.nameKanji}\n${card.nameKatakana}".trim()))
+            if (card.postalCode.isNotBlank() || activeProfile.isSelf) {
+                add(AddressDisplayRow("postal", "邮编（〒）", "", if (card.postalCode.isNotBlank()) "〒${card.postalCode}" else "", AddressFieldKind.ADDRESS))
+            }
+            add(AddressDisplayRow("address", "日文住址", if (activeProfile.extraFields.any { it.kind == AddressFieldKind.ADDRESS }) "默认" else "", card.addressJa, AddressFieldKind.ADDRESS))
+            if (card.buildingJa.isNotBlank() || activeProfile.isSelf) {
+                add(AddressDisplayRow("building", "建筑 / 房间号", "", card.buildingJa, AddressFieldKind.ADDRESS))
+            }
+            add(AddressDisplayRow("phone", "电话", if (activeProfile.extraFields.any { it.kind == AddressFieldKind.PHONE }) "默认" else "", card.phone, AddressFieldKind.PHONE))
+            if (card.emergencyContact.isNotBlank() || activeProfile.isSelf) {
+                add(AddressDisplayRow("emergency", "紧急联系人", "", card.emergencyContact, AddressFieldKind.PHONE))
+            }
+            if (card.bloodAndAllergy.isNotBlank() || activeProfile.isSelf) {
+                add(AddressDisplayRow("medical", "过敏史 / 血型", "", card.bloodAndAllergy, AddressFieldKind.MEDICAL))
+            }
+            activeProfile.extraFields.forEach { ef ->
+                add(
+                    AddressDisplayRow(
+                        key = "extra_${ef.id}",
+                        label = ef.kind.label,
+                        tag = ef.tag,
+                        value = ef.value,
+                        kind = ef.kind,
+                        extraField = ef,
+                    ),
+                )
+            }
+        }
     }
 
-    val rows = listOf(
-        Triple("name", "姓名（汉字 / 片假名）", "${card.nameKanji}\n${card.nameKatakana}".trim()),
-        Triple("postal", "邮编（〒）", "〒${card.postalCode}"),
-        Triple("address", "日文住址", card.addressJa),
-        Triple("building", "建筑 / 房间号", card.buildingJa),
-        Triple("phone", "日本手机号", card.phone),
-        Triple("emergency", "紧急联系人", card.emergencyContact),
-        Triple("medical", "过敏史 / 血型", card.bloodAndAllergy),
-    )
+    var visibleFields by remember(activeProfile.id) {
+        mutableStateOf(
+            rows.filter { it.key in setOf("name", "postal", "address", "building") && it.value.isNotBlank() }
+                .map { it.key }
+                .toSet()
+                .ifEmpty { rows.filter { it.value.isNotBlank() }.take(3).map { it.key }.toSet() },
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -530,27 +580,92 @@ internal fun PersonalAddressCardPane(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // 方向 A：顶部人物 / 地点档案切换条 + 新建按钮
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            profiles.forEach { prof ->
+                val selected = prof.id == activeProfile.id
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (selected) extColors.brandWarm.copy(alpha = 0.14f) else extColors.cardSurface)
+                        .border(
+                            1.dp,
+                            if (selected) extColors.brandWarm.copy(alpha = 0.45f) else extColors.hairline,
+                            RoundedCornerShape(999.dp),
+                        )
+                        .yorozuyaClickable(pressedScale = 0.96f, haptic = true) {
+                            activeProfileId = prof.id
+                        }
+                        .padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (selected) extColors.brandWarm else extColors.recessedSurface),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = prof.avatarLabel.take(1).ifBlank { "他" },
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                            color = if (selected) Color(0xFF141311) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = prof.name.ifBlank { if (prof.isSelf) "我" else "未命名" },
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(extColors.cardSurface)
+                    .border(1.dp, extColors.hairline, RoundedCornerShape(999.dp))
+                    .yorozuyaClickable(pressedScale = 0.94f, haptic = true) { creatingProfile = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.Add, contentDescription = "新建他人档案", tint = extColors.brandWarm, modifier = Modifier.size(16.dp))
+            }
+        }
+
         if (assistRuntime != null) {
-            val addressFields = remember(card) {
-                listOf(
-                    AssistFieldSchema("nameKanji", "姓名（汉字 / 拼音）", card.nameKanji, "例：林 悠真"),
-                    AssistFieldSchema("nameKatakana", "片假名姓名（フリガナ）", card.nameKatakana, "标准全角片假名，例：リン ユウマ"),
-                    AssistFieldSchema("postalCode", "邮编（7位，不带〒）", card.postalCode, "例：155-0031"),
-                    AssistFieldSchema("addressJa", "日文住址", card.addressJa, "都道府县市区町村番地"),
-                    AssistFieldSchema("buildingJa", "建筑 / 房间号", card.buildingJa, "例：下北沢メゾン 302号室"),
-                    AssistFieldSchema("phone", "日本手机号", card.phone, "例：080-0000-0123"),
-                    AssistFieldSchema("emergencyContact", "紧急联系人", card.emergencyContact, "例：緊急連絡先：090-0000-0456（友人）"),
-                    AssistFieldSchema("bloodAndAllergy", "过敏史 / 血型", card.bloodAndAllergy, "例：アレルギー：エビ・カニ / 血液型：O"),
-                )
+            val addressFields = remember(activeProfile) {
+                buildList {
+                    add(AssistFieldSchema("nameKanji", "姓名（汉字 / 拼音）", card.nameKanji, "例：林 悠真"))
+                    add(AssistFieldSchema("nameKatakana", "片假名姓名（フリガナ）", card.nameKatakana, "标准全角片假名，例：リン ユウマ"))
+                    add(AssistFieldSchema("postalCode", "邮编（7位，不带〒）", card.postalCode, "例：155-0031"))
+                    add(AssistFieldSchema("addressJa", "日文住址", card.addressJa, "都道府县市区町村番地"))
+                    add(AssistFieldSchema("buildingJa", "建筑 / 房间号", card.buildingJa, "例：下北沢メゾン 302号室"))
+                    add(AssistFieldSchema("phone", "日本手机号", card.phone, "例：080-0000-0123"))
+                    add(AssistFieldSchema("emergencyContact", "紧急联系人", card.emergencyContact, "例：緊急連絡先：090-0000-0456（友人）"))
+                    add(AssistFieldSchema("bloodAndAllergy", "过敏史 / 血型", card.bloodAndAllergy, "例：アレルギー：エビ・カニ / 血液型：O"))
+                    activeProfile.extraFields.forEach { ef ->
+                        add(AssistFieldSchema("extra_${ef.id}", "${ef.kind.label}${if (ef.tag.isNotBlank()) "（${ef.tag}）" else ""}", ef.value))
+                    }
+                }
             }
             PocketToolAiAssistCard(
-                toolTitle = "地址 & 片假名卡",
+                toolTitle = "地址 & 片假名卡 · ${activeProfile.name}",
                 fields = addressFields,
                 runtime = assistRuntime,
-                placeholder = "粘贴一段中文/日文住址、姓名、过敏史，或选一张在留卡/租房合同照片…",
+                placeholder = "粘贴一段中文/日文住址、姓名、电话或过敏史，或选一张在留卡/租房合同照片…",
                 sensitiveLocalHint = true,
                 onApplyPatches = { patches ->
-                    val next = card.copy(
+                    val nextCard = card.copy(
                         nameKanji = patches["nameKanji"] ?: card.nameKanji,
                         nameKatakana = patches["nameKatakana"] ?: card.nameKatakana,
                         postalCode = (patches["postalCode"] ?: card.postalCode).removePrefix("〒").trim(),
@@ -560,7 +675,11 @@ internal fun PersonalAddressCardPane(
                         emergencyContact = patches["emergencyContact"] ?: card.emergencyContact,
                         bloodAndAllergy = patches["bloodAndAllergy"] ?: card.bloodAndAllergy,
                     )
-                    onSaveCard(next)
+                    val nextExtras = activeProfile.extraFields.map { ef ->
+                        val updated = patches["extra_${ef.id}"]
+                        if (updated != null) ef.copy(value = updated) else ef
+                    }
+                    onUpsertProfile(activeProfile.copy(card = nextCard, extraFields = nextExtras))
                 },
             )
         }
@@ -572,12 +691,14 @@ internal fun PersonalAddressCardPane(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            val taxiSet = setOf("postal", "address", "building")
-            val deliverySet = setOf("name", "postal", "address", "building", "phone")
-            val clinicSet = setOf("name", "postal", "address", "building", "phone", "emergency", "medical")
-            YorozuyaChoiceChip(label = "打车只亮住址", selected = visibleFields == taxiSet, onClick = { visibleFields = taxiSet })
-            YorozuyaChoiceChip(label = "寄件/网购填表", selected = visibleFields == deliverySet, onClick = { visibleFields = deliverySet })
-            YorozuyaChoiceChip(label = "就医全览", selected = visibleFields == clinicSet, onClick = { visibleFields = clinicSet })
+            val taxiSet = rows.filter { it.kind == AddressFieldKind.ADDRESS && it.value.isNotBlank() }.map { it.key }.toSet()
+            val deliverySet = rows.filter {
+                (it.key == "name" || it.kind == AddressFieldKind.ADDRESS || it.kind == AddressFieldKind.PHONE) && it.value.isNotBlank()
+            }.map { it.key }.toSet()
+            val clinicSet = rows.filter { it.value.isNotBlank() }.map { it.key }.toSet()
+            YorozuyaChoiceChip(label = "打车只亮住址", selected = visibleFields == taxiSet && taxiSet.isNotEmpty(), onClick = { visibleFields = taxiSet })
+            YorozuyaChoiceChip(label = "寄件/网购填表", selected = visibleFields == deliverySet && deliverySet.isNotEmpty(), onClick = { visibleFields = deliverySet })
+            YorozuyaChoiceChip(label = "全部字段", selected = visibleFields == clinicSet && clinicSet.isNotEmpty(), onClick = { visibleFields = clinicSet })
         }
 
         // 操作栏
@@ -589,7 +710,7 @@ internal fun PersonalAddressCardPane(
                 text = "编辑",
                 icon = Icons.Outlined.Edit,
                 height = 38.dp,
-                onClick = { editing = true },
+                onClick = { editingProfile = true },
                 modifier = Modifier.weight(0.8f),
             )
             YorozuyaGhostButton(
@@ -598,8 +719,8 @@ internal fun PersonalAddressCardPane(
                 height = 38.dp,
                 enabled = visibleFields.isNotEmpty(),
                 onClick = {
-                    val text = rows.filter { it.first in visibleFields && it.third.isNotBlank() }
-                        .joinToString("\n") { it.third }
+                    val text = rows.filter { it.key in visibleFields && it.value.isNotBlank() }
+                        .joinToString("\n") { it.value }
                     copyPocketText(context, text, "已复制勾选的 ${visibleFields.size} 项信息")
                 },
                 modifier = Modifier.weight(1f),
@@ -610,16 +731,16 @@ internal fun PersonalAddressCardPane(
                 height = 38.dp,
                 enabled = visibleFields.isNotEmpty(),
                 onClick = {
-                    val chosen = rows.filter { it.first in visibleFields && it.third.isNotBlank() }
-                    val mainText = chosen.joinToString("\n") { it.third }
+                    val chosen = rows.filter { it.key in visibleFields && it.value.isNotBlank() }
+                    val mainText = chosen.joinToString("\n") { it.value }
                     onShowFullScreen(
                         FullScreenCardPayload(
-                            eyebrow = "ADDRESS & CONTACT · ご案内",
+                            eyebrow = "${activeProfile.name} · ADDRESS & CONTACT",
                             badge = "仅展示本次勾选的 ${chosen.size} 项",
                             primaryJa = mainText,
                             furigana = "",
                             secondaryZh = "如需核对，请对照上方片假名与邮编",
-                            speakText = card.addressJa,
+                            speakText = card.addressJa.ifBlank { chosen.firstOrNull()?.value.orEmpty() },
                         ),
                     )
                 },
@@ -628,9 +749,9 @@ internal fun PersonalAddressCardPane(
         }
 
         YorozuyaCard(padding = 10.dp) {
-            rows.forEachIndexed { idx, (key, label, value) ->
+            rows.forEachIndexed { idx, row ->
                 if (idx > 0) HorizontalDivider(color = extColors.hairline)
-                val checked = key in visibleFields
+                val checked = row.key in visibleFields
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -641,29 +762,59 @@ internal fun PersonalAddressCardPane(
                     YorozuyaCheckbox(
                         checked = checked,
                         onCheckedChange = {
-                            visibleFields = if (checked) visibleFields - key else visibleFields + key
+                            visibleFields = if (checked) visibleFields - row.key else visibleFields + row.key
                         },
                     )
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(
+                                if (row.extraField != null) {
+                                    Modifier.yorozuyaClickable { editingExtraField = row.extraField }
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = row.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (row.tag.isNotBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(extColors.brandWarm.copy(alpha = 0.14f))
+                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                ) {
+                                    Text(
+                                        text = row.tag,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                                        color = extColors.brandWarm,
+                                    )
+                                }
+                            }
+                        }
                         Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = value.ifBlank { "未填写" },
+                            text = row.value.ifBlank { "未填写" },
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (value.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                            color = if (row.value.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                         )
                     }
-                    if (value.isNotBlank()) {
+                    if (row.value.isNotBlank()) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(extColors.recessedSurface)
                                 .border(1.dp, extColors.hairline, RoundedCornerShape(8.dp))
                                 .yorozuyaClickable(pressedScale = 0.93f, haptic = true) {
-                                    copyPocketText(context, value, "已复制：$label")
+                                    copyPocketText(context, row.value, "已复制：${row.label}")
                                 }
                                 .padding(horizontal = 9.dp, vertical = 6.dp),
                         ) {
@@ -673,40 +824,71 @@ internal fun PersonalAddressCardPane(
                 }
             }
         }
+
+        // 添加同类型多条 / 自定义字段入口
+        YorozuyaGhostButton(
+            text = "为「${activeProfile.name}」添加住址 / 电话 / 自定义字段",
+            icon = Icons.Outlined.Add,
+            height = 38.dp,
+            onClick = { addingExtraField = true },
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 
-    if (editing) {
-        var nameKanji by remember(card) { mutableStateOf(card.nameKanji) }
-        var nameKatakana by remember(card) { mutableStateOf(card.nameKatakana) }
-        var postal by remember(card) { mutableStateOf(card.postalCode) }
-        var address by remember(card) { mutableStateOf(card.addressJa) }
-        var building by remember(card) { mutableStateOf(card.buildingJa) }
-        var phone by remember(card) { mutableStateOf(card.phone) }
-        var emergency by remember(card) { mutableStateOf(card.emergencyContact) }
-        var medical by remember(card) { mutableStateOf(card.bloodAndAllergy) }
+    // 编辑当前档案弹窗
+    if (editingProfile) {
+        var profileName by remember(activeProfile) { mutableStateOf(activeProfile.name) }
+        var relation by remember(activeProfile) { mutableStateOf(activeProfile.relation) }
+        var nameKanji by remember(activeProfile) { mutableStateOf(card.nameKanji) }
+        var nameKatakana by remember(activeProfile) { mutableStateOf(card.nameKatakana) }
+        var postal by remember(activeProfile) { mutableStateOf(card.postalCode) }
+        var address by remember(activeProfile) { mutableStateOf(card.addressJa) }
+        var building by remember(activeProfile) { mutableStateOf(card.buildingJa) }
+        var phone by remember(activeProfile) { mutableStateOf(card.phone) }
+        var emergency by remember(activeProfile) { mutableStateOf(card.emergencyContact) }
+        var medical by remember(activeProfile) { mutableStateOf(card.bloodAndAllergy) }
 
         YorozuyaDialog(
-            title = "编辑个人地址 & 片假名卡",
-            onDismissRequest = { editing = false },
+            title = if (activeProfile.isSelf) "编辑本人地址 & 片假名卡" else "编辑「${activeProfile.name}」",
+            onDismissRequest = { editingProfile = false },
             actions = {
-                YorozuyaGhostButton(text = "取消", height = 36.dp, onClick = { editing = false })
+                if (!activeProfile.isSelf) {
+                    YorozuyaGhostButton(
+                        text = "删除",
+                        height = 36.dp,
+                        textColor = MaterialTheme.colorScheme.error,
+                        onClick = {
+                            editingProfile = false
+                            confirmDeleteProfile = true
+                        },
+                    )
+                }
+                YorozuyaGhostButton(text = "取消", height = 36.dp, onClick = { editingProfile = false })
                 YorozuyaIvoryButton(
                     text = "保存",
                     height = 36.dp,
                     onClick = {
-                        onSaveCard(
-                            PersonalAddressCard(
-                                nameKanji = nameKanji.trim(),
-                                nameKatakana = nameKatakana.trim(),
-                                postalCode = postal.trim(),
-                                addressJa = address.trim(),
-                                buildingJa = building.trim(),
-                                phone = phone.trim(),
-                                emergencyContact = emergency.trim(),
-                                bloodAndAllergy = medical.trim(),
+                        val updatedCard = PersonalAddressCard(
+                            nameKanji = nameKanji.trim(),
+                            nameKatakana = nameKatakana.trim(),
+                            postalCode = postal.trim(),
+                            addressJa = address.trim(),
+                            buildingJa = building.trim(),
+                            phone = phone.trim(),
+                            emergencyContact = emergency.trim(),
+                            bloodAndAllergy = medical.trim(),
+                        )
+                        val nextName = profileName.trim().ifBlank {
+                            updatedCard.nameKanji.substringBefore("（").substringBefore("(").trim().ifBlank { activeProfile.name }
+                        }
+                        onUpsertProfile(
+                            activeProfile.copy(
+                                name = nextName,
+                                relation = relation.trim(),
+                                card = updatedCard,
                             ),
                         )
-                        editing = false
+                        editingProfile = false
                         Toast.makeText(context, "已保存到本机", Toast.LENGTH_SHORT).show()
                     },
                 )
@@ -718,6 +900,10 @@ internal fun PersonalAddressCardPane(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (!activeProfile.isSelf) {
+                    YorozuyaLabeledField("档案简称（顶部标签显示）", profileName, { profileName = it }, placeholder = "例：伴侣 / 佐藤 / 公司")
+                    YorozuyaLabeledField("关系说明（可选）", relation, { relation = it }, placeholder = "例：家人 / 紧急联系人 / 房东")
+                }
                 YorozuyaLabeledField("姓名（汉字/拼音）", nameKanji, { nameKanji = it }, placeholder = "例：林 悠真")
                 YorozuyaLabeledField("片假名姓名（フリガナ）", nameKatakana, { nameKatakana = it }, placeholder = "例：リン ユウマ")
                 YorozuyaLabeledField("邮编", postal, { postal = it }, placeholder = "例：155-0031")
@@ -727,6 +913,191 @@ internal fun PersonalAddressCardPane(
                 YorozuyaLabeledField("紧急联系人", emergency, { emergency = it })
                 YorozuyaLabeledField("过敏史 / 血型备注", medical, { medical = it })
             }
+        }
+    }
+
+    // 新建他人 / 地点档案弹窗
+    if (creatingProfile) {
+        val relationPresets = listOf("家" to "家人", "友" to "朋友", "司" to "公司", "房" to "房东", "他" to "其他")
+        var relIdx by remember { mutableIntStateOf(0) }
+        var name by remember { mutableStateOf("") }
+        var kana by remember { mutableStateOf("") }
+        var postal by remember { mutableStateOf("") }
+        var addr by remember { mutableStateOf("") }
+        var phone by remember { mutableStateOf("") }
+
+        YorozuyaDialog(
+            title = "新建他人 / 地点档案",
+            onDismissRequest = { creatingProfile = false },
+            actions = {
+                YorozuyaGhostButton(text = "取消", height = 36.dp, onClick = { creatingProfile = false })
+                YorozuyaIvoryButton(
+                    text = "创建",
+                    height = 36.dp,
+                    enabled = name.isNotBlank() || addr.isNotBlank() || phone.isNotBlank(),
+                    onClick = {
+                        val (av, relLabel) = relationPresets[relIdx]
+                        val cleanName = name.trim().ifBlank { relLabel }
+                        val newId = "prof_${System.currentTimeMillis()}"
+                        val created = AddressProfile(
+                            id = newId,
+                            name = cleanName.take(8),
+                            avatarLabel = av,
+                            relation = relLabel,
+                            isSelf = false,
+                            card = PersonalAddressCard(
+                                nameKanji = cleanName,
+                                nameKatakana = kana.trim(),
+                                postalCode = postal.trim().removePrefix("〒"),
+                                addressJa = addr.trim(),
+                                buildingJa = "",
+                                phone = phone.trim(),
+                                emergencyContact = "",
+                                bloodAndAllergy = "",
+                            ),
+                        )
+                        onUpsertProfile(created)
+                        activeProfileId = newId
+                        creatingProfile = false
+                        Toast.makeText(context, "已创建「$cleanName」档案", Toast.LENGTH_SHORT).show()
+                    },
+                )
+            },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                YorozuyaSegmentedBar(
+                    options = relationPresets.map { it.second },
+                    selectedIndex = relIdx,
+                    onSelect = { relIdx = it },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                YorozuyaLabeledField("姓名或地点名", name, { name = it }, placeholder = "例：佐藤 健太 / 公司 / 伴侣")
+                YorozuyaLabeledField("片假名（可选）", kana, { kana = it }, placeholder = "例：サトウ ケンタ")
+                YorozuyaLabeledField("邮编（可选）", postal, { postal = it }, placeholder = "例：107-0062")
+                YorozuyaLabeledField("日文住址（可选）", addr, { addr = it }, placeholder = "例：東京都港区南青山3-1-2")
+                YorozuyaLabeledField("电话（可选）", phone, { phone = it }, placeholder = "例：090-0000-0456")
+            }
+        }
+    }
+
+    // 新增 / 编辑扩展字段弹窗
+    val targetExtra = editingExtraField
+    if (addingExtraField || targetExtra != null) {
+        var kind by remember(targetExtra, addingExtraField) { mutableStateOf(targetExtra?.kind ?: AddressFieldKind.ADDRESS) }
+        var tag by remember(targetExtra, addingExtraField) { mutableStateOf(targetExtra?.tag.orEmpty()) }
+        var value by remember(targetExtra, addingExtraField) { mutableStateOf(targetExtra?.value.orEmpty()) }
+
+        YorozuyaDialog(
+            title = if (targetExtra == null) "为「${activeProfile.name}」添加字段" else "编辑扩展字段",
+            onDismissRequest = {
+                addingExtraField = false
+                editingExtraField = null
+            },
+            actions = {
+                if (targetExtra != null) {
+                    YorozuyaGhostButton(
+                        text = "删除",
+                        height = 36.dp,
+                        textColor = MaterialTheme.colorScheme.error,
+                        onClick = {
+                            onDeleteExtraField(activeProfile.id, targetExtra.id)
+                            visibleFields = visibleFields - "extra_${targetExtra.id}"
+                            editingExtraField = null
+                            Toast.makeText(context, "已删除字段", Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                }
+                YorozuyaGhostButton(
+                    text = "取消",
+                    height = 36.dp,
+                    onClick = {
+                        addingExtraField = false
+                        editingExtraField = null
+                    },
+                )
+                YorozuyaIvoryButton(
+                    text = "保存",
+                    height = 36.dp,
+                    enabled = value.isNotBlank(),
+                    onClick = {
+                        val field = AddressProfileField(
+                            id = targetExtra?.id ?: "fld_${System.currentTimeMillis()}",
+                            kind = kind,
+                            tag = tag.trim(),
+                            value = value.trim(),
+                        )
+                        onUpsertExtraField(activeProfile.id, field)
+                        visibleFields = visibleFields + "extra_${field.id}"
+                        addingExtraField = false
+                        editingExtraField = null
+                        Toast.makeText(context, "已保存字段", Toast.LENGTH_SHORT).show()
+                    },
+                )
+            },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                YorozuyaSegmentedBar(
+                    options = AddressFieldKind.entries.map { it.label },
+                    selectedIndex = AddressFieldKind.entries.indexOf(kind),
+                    onSelect = { idx -> kind = AddressFieldKind.entries[idx] },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                YorozuyaLabeledField(
+                    label = "小标签（可选）",
+                    value = tag,
+                    onValueChange = { tag = it },
+                    placeholder = when (kind) {
+                        AddressFieldKind.ADDRESS -> "例：公司 / 老家 / 邮局留置"
+                        AddressFieldKind.PHONE -> "例：国内手机 / 公司总机 / 房东"
+                        AddressFieldKind.MEDICAL -> "例：常备药 / 既往史 / 保险证号"
+                        AddressFieldKind.CUSTOM -> "例：快递柜 / 门禁密码 / 邮箱"
+                    },
+                )
+                YorozuyaLabeledField(
+                    label = "内容",
+                    value = value,
+                    onValueChange = { value = it },
+                    placeholder = "输入需要随时复制或亮屏展示的信息",
+                    singleLine = false,
+                    minHeight = 68.dp,
+                )
+            }
+        }
+    }
+
+    if (confirmDeleteProfile && !activeProfile.isSelf) {
+        YorozuyaDialog(
+            title = "删除「${activeProfile.name}」档案？",
+            onDismissRequest = { confirmDeleteProfile = false },
+            actions = {
+                YorozuyaGhostButton(text = "取消", height = 36.dp, onClick = { confirmDeleteProfile = false })
+                YorozuyaIvoryButton(
+                    text = "删除",
+                    height = 36.dp,
+                    onClick = {
+                        onDeleteProfile(activeProfile.id)
+                        activeProfileId = AddressProfile.SELF_ID
+                        confirmDeleteProfile = false
+                        Toast.makeText(context, "已删除该档案", Toast.LENGTH_SHORT).show()
+                    },
+                )
+            },
+        ) {
+            Text(
+                text = "删除后该联系人的地址与扩展字段将从本机移除。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

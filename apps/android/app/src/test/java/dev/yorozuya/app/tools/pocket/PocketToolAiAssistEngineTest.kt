@@ -93,4 +93,38 @@ class PocketToolAiAssistEngineTest {
         assertEquals(ReviewSeverity.OK, report.findings[1].severity)
         assertNull(report.findings[1].suggestedValue)
     }
+
+    @Test
+    fun resolvedAddressProfiles_preservesSelfAndSupportsMultipleContactsAndFields() {
+        val partner = AddressProfile(
+            id = "partner_1",
+            name = "伴侣",
+            avatarLabel = "家",
+            relation = "家人",
+            card = PersonalAddressCard(nameKanji = "林 奈绪", nameKatakana = "リン ナオ", phone = "080-0000-7788"),
+            extraFields = listOf(
+                AddressProfileField("f1", AddressFieldKind.ADDRESS, "公司", "〒150-0002 東京都渋谷区渋谷2-21-1"),
+                AddressProfileField("f2", AddressFieldKind.CUSTOM, "门禁", "302呼出"),
+            ),
+        )
+        val selfWithExtras = AddressProfile(
+            id = AddressProfile.SELF_ID,
+            name = "林 悠真",
+            isSelf = true,
+            extraFields = listOf(AddressProfileField("s1", AddressFieldKind.PHONE, "国内手机", "+86 138-0000-0000")),
+        )
+        val cfg = PocketToolsConfig(
+            personalCard = PersonalAddressCard(nameKanji = "林 悠真", addressJa = "東京都世田谷区北沢2-14-8"),
+            addressProfiles = listOf(partner, selfWithExtras),
+        )
+
+        val resolved = cfg.resolvedAddressProfiles()
+        assertEquals(2, resolved.size)
+        assertTrue(resolved[0].isSelf)
+        assertEquals(AddressProfile.SELF_ID, resolved[0].id)
+        assertEquals("東京都世田谷区北沢2-14-8", resolved[0].card.addressJa)
+        assertEquals(1, resolved[0].extraFields.size)
+        assertEquals("partner_1", resolved[1].id)
+        assertEquals(2, resolved[1].extraFields.size)
+    }
 }

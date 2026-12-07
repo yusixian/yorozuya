@@ -315,8 +315,11 @@ fun PocketToolsHubScreen(
                         )
 
                         PocketToolIds.ADDRESS_CARD -> PersonalAddressCardPane(
-                            card = config.personalCard,
-                            onSaveCard = { card -> scope.launch { configStore.savePersonalCard(card) } },
+                            profiles = remember(config) { config.resolvedAddressProfiles() },
+                            onUpsertProfile = { prof -> scope.launch { configStore.upsertAddressProfile(prof) } },
+                            onDeleteProfile = { id -> scope.launch { configStore.deleteAddressProfile(id) } },
+                            onUpsertExtraField = { pid, field -> scope.launch { configStore.upsertAddressProfileField(pid, field) } },
+                            onDeleteExtraField = { pid, fid -> scope.launch { configStore.deleteAddressProfileField(pid, fid) } },
                             onShowFullScreen = { fullScreenPayload = it },
                             assistRuntime = assistRuntime,
                         )

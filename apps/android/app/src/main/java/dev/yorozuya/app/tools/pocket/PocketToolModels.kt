@@ -74,6 +74,37 @@ data class PersonalAddressCard(
 )
 
 @Serializable
+enum class AddressFieldKind(val label: String) {
+    ADDRESS("日文住址"),
+    PHONE("电话"),
+    MEDICAL("医疗 / 过敏"),
+    CUSTOM("自定义"),
+}
+
+@Serializable
+data class AddressProfileField(
+    val id: String,
+    val kind: AddressFieldKind = AddressFieldKind.CUSTOM,
+    val tag: String = "",
+    val value: String,
+)
+
+@Serializable
+data class AddressProfile(
+    val id: String,
+    val name: String,
+    val avatarLabel: String = "他",
+    val relation: String = "",
+    val isSelf: Boolean = false,
+    val card: PersonalAddressCard = PersonalAddressCard(),
+    val extraFields: List<AddressProfileField> = emptyList(),
+) {
+    companion object {
+        const val SELF_ID = "self"
+    }
+}
+
+@Serializable
 data class PhraseCardItem(
     val id: String,
     val category: String,
@@ -170,10 +201,36 @@ data class PocketToolsConfig(
     val sidebarCollapsedRail: Boolean = false,
     val savedBirthYear: Int = 1998,
     val personalCard: PersonalAddressCard = PersonalAddressCard(),
+    val addressProfiles: List<AddressProfile> = emptyList(),
     val customPhraseCards: List<PhraseCardItem> = emptyList(),
     val customTools: List<CustomPocketTool> = emptyList(),
     val dismissedBuiltinCustomIds: List<String> = emptyList(),
-)
+) {
+    /**
+     * 规范化后的多人地址档案列表：
+     * - 首位固定为「本人（我）」，且基础 8 字段始终与 [personalCard] 保持同步（兼容老数据、应急卡与证件夹同步）；
+     * - 后续为所有他人/家人/朋友/公司/房东等扩展档案。
+     */
+    fun resolvedAddressProfiles(): List<AddressProfile> {
+        val storedSelf = addressProfiles.firstOrNull { it.isSelf || it.id == AddressProfile.SELF_ID }
+        val selfName = personalCard.nameKanji
+            .substringBefore("（")
+            .substringBefore("(")
+            .trim()
+            .ifBlank { "我" }
+        val selfProfile = AddressProfile(
+            id = AddressProfile.SELF_ID,
+            name = storedSelf?.name?.takeIf { it.isNotBlank() } ?: selfName,
+            avatarLabel = "我",
+            relation = "本人",
+            isSelf = true,
+            card = personalCard,
+            extraFields = storedSelf?.extraFields.orEmpty(),
+        )
+        val others = addressProfiles.filterNot { it.isSelf || it.id == AddressProfile.SELF_ID }
+        return listOf(selfProfile) + others
+    }
+}
 
 /**
  * 统一的高对比和纸全屏亮屏卡片模型：
