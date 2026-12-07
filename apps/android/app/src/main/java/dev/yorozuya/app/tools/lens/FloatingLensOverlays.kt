@@ -1,6 +1,7 @@
 package dev.yorozuya.app.tools.lens
 
 import android.graphics.Bitmap
+import android.view.View
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -10,6 +11,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -22,6 +25,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -54,6 +58,8 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.outlined.CenterFocusWeak
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Crop
@@ -78,12 +84,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -109,6 +117,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -123,6 +132,7 @@ import androidx.compose.ui.unit.dp
 import dev.yorozuya.app.core.speech.JapaneseTtsPlayer
 import androidx.compose.ui.unit.sp
 import dev.yorozuya.app.core.translate.OfflinePackStatus
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -141,6 +151,53 @@ private val LensTextPrimary = Color(0xFFF4EFE6)
 private val LensTextSecondary = Color(0xFFA89E92)
 private val LensSuccess = Color(0xFF88B397)
 private val LensHairline = Color(0x22F4EFE6)
+private val LensError = Color(0xFFE07A6B)
+
+internal val LocalLensHapticEnabled = staticCompositionLocalOf { true }
+
+internal fun performOverlayHaptic(view: View?, enabled: Boolean, confirm: Boolean = false) {
+    if (!enabled || view == null) return
+    if (confirm) LensHaptics.confirm(view) else LensHaptics.tickSnap(view)
+}
+
+internal data class FrozenCropFeedback(
+    val message: String,
+    val isError: Boolean = false,
+    val id: Long = System.currentTimeMillis(),
+)
+
+@Composable
+private fun LensOverlayFeedbackHud(
+    message: String,
+    isError: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val accent = if (isError) LensError else LensSuccess
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(0xF71C1916))
+            .border(1.dp, accent.copy(alpha = 0.72f), RoundedCornerShape(999.dp))
+            .padding(horizontal = 13.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            imageVector = if (isError) Icons.Outlined.Close else Icons.Outlined.CheckCircle,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(15.dp),
+        )
+        Text(
+            text = message,
+            color = LensIvory,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
 
 /**
  * 贴边半隐暖琥珀耳标（Window 1）。
@@ -701,6 +758,12 @@ data class FloatingResultUiState(
     val pinned: Boolean = false,
     val savedSuccess: Boolean = false,
     val canDeepReadImage: Boolean = false,
+    val hasCropImage: Boolean = false,
+    val savingCropImage: Boolean = false,
+    val cropImageSaved: Boolean = false,
+    val copiedRecently: Boolean = false,
+    val inCardFeedback: String? = null,
+    val inCardFeedbackIsError: Boolean = false,
     val canRecrop: Boolean = false,
     val targetRect: ScreenRect? = null,
     val readingMode: LensReadingMode = LensReadingMode.NORMAL,
@@ -743,9 +806,12 @@ internal fun FloatingResultCardOverlay(
     onRetranslateSource: (String) -> Unit,
     onRequestUnpinForEdit: () -> Unit,
     onSaveRecord: () -> Unit,
+    onRecrop: () -> Unit = {},
     onDownloadPaddleOcr: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
+    val view = LocalView.current
+    val hapticEnabled = LocalLensHapticEnabled.current
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
     val haptic = LocalHapticFeedback.current
@@ -1333,8 +1399,9 @@ internal fun FloatingResultCardOverlay(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         CardActionPill(
-                            label = "复制",
-                            icon = Icons.Outlined.ContentCopy,
+                            label = if (state.copiedRecently) "已复制" else "复制",
+                            icon = if (state.copiedRecently) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                            successHighlight = state.copiedRecently,
                             iconOnly = compactActions,
                             modifier = Modifier.weight(1f),
                             onClick = {
@@ -1358,6 +1425,7 @@ internal fun FloatingResultCardOverlay(
                                 label = "精读",
                                 icon = Icons.Outlined.AutoAwesome,
                                 primary = true,
+                                confirmHaptic = true,
                                 iconOnly = compactActions,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
@@ -1368,8 +1436,9 @@ internal fun FloatingResultCardOverlay(
                         } else {
                             CardActionPill(
                                 label = if (state.savedSuccess) "已存" else "收藏",
-                                icon = Icons.Outlined.BookmarkBorder,
+                                icon = if (state.savedSuccess) Icons.Outlined.Check else Icons.Outlined.BookmarkBorder,
                                 primary = !state.savedSuccess,
+                                successHighlight = state.savedSuccess,
                                 iconOnly = compactActions,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
@@ -1378,6 +1447,24 @@ internal fun FloatingResultCardOverlay(
                                 },
                             )
                         }
+                    }
+                }
+
+                // 卡内轻量化 HUD 确认条（复制/存图/收藏等操作立即在卡内可见，不依赖系统 Toast）
+                AnimatedVisibility(
+                    visible = !state.inCardFeedback.isNullOrBlank(),
+                    enter = fadeIn(tween(120)) + slideInVertically(tween(140)) { it / 3 },
+                    exit = fadeOut(tween(180)),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 66.dp, start = 14.dp, end = 14.dp),
+                ) {
+                    val fbText = state.inCardFeedback.orEmpty()
+                    if (fbText.isNotBlank()) {
+                        LensOverlayFeedbackHud(
+                            message = fbText,
+                            isError = state.inCardFeedbackIsError,
+                        )
                     }
                 }
 
@@ -1424,10 +1511,26 @@ internal fun FloatingResultCardOverlay(
                                     onWordPick()
                                 },
                             )
-                            if (state.canDeepReadImage) {
+                            if (state.canRecrop) {
                                 CardMoreMenuItem(
-                                    label = "保存选区截图",
-                                    icon = Icons.Outlined.Download,
+                                    label = "重新框选",
+                                    icon = Icons.Outlined.Crop,
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onRecrop()
+                                    },
+                                )
+                            }
+                            if (state.hasCropImage) {
+                                CardMoreMenuItem(
+                                    label = when {
+                                        state.savingCropImage -> "正在保存截图…"
+                                        state.cropImageSaved -> "已保存选区截图"
+                                        else -> "保存选区截图"
+                                    },
+                                    icon = if (state.cropImageSaved) Icons.Outlined.Check else Icons.Outlined.Download,
+                                    enabled = !state.savingCropImage,
+                                    highlighted = state.cropImageSaved,
                                     onClick = {
                                         showMoreMenu = false
                                         onSaveCropImage()
@@ -1944,17 +2047,40 @@ private fun HeaderMiniChip(
     active: Boolean,
     onClick: () -> Unit,
 ) {
+    val view = LocalView.current
+    val hapticEnabled = LocalLensHapticEnabled.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "chipScale",
+    )
     Box(
         modifier = Modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .height(30.dp)
             .clip(RoundedCornerShape(999.dp))
-            .background(if (active) LensAmber.copy(alpha = 0.22f) else Color(0x16F4EFE6))
+            .background(
+                when {
+                    active -> LensAmber.copy(alpha = if (pressed) 0.34f else 0.22f)
+                    pressed -> Color(0x2CF4EFE6)
+                    else -> Color(0x16F4EFE6)
+                },
+            )
             .border(
                 1.dp,
                 if (active) LensAmber.copy(alpha = 0.60f) else Color(0x1EF4EFE6),
                 RoundedCornerShape(999.dp),
             )
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    performOverlayHaptic(view, hapticEnabled)
+                    onClick()
+                },
+            )
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -1975,17 +2101,40 @@ private fun HeaderCircleIconButton(
     active: Boolean,
     onClick: () -> Unit,
 ) {
+    val view = LocalView.current
+    val hapticEnabled = LocalLensHapticEnabled.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "circleBtnScale",
+    )
     Box(
         modifier = Modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .size(30.dp)
             .clip(CircleShape)
-            .background(if (active) LensAmber.copy(alpha = 0.22f) else Color(0x16F4EFE6))
+            .background(
+                when {
+                    active -> LensAmber.copy(alpha = if (pressed) 0.34f else 0.22f)
+                    pressed -> Color(0x2CF4EFE6)
+                    else -> Color(0x16F4EFE6)
+                },
+            )
             .border(
                 1.dp,
                 if (active) LensAmber.copy(alpha = 0.65f) else Color(0x1AF4EFE6),
                 CircleShape,
             )
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    performOverlayHaptic(view, hapticEnabled)
+                    onClick()
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -2001,14 +2150,29 @@ private fun HeaderCircleIconButton(
 private fun CardMoreMenuItem(
     label: String,
     icon: ImageVector,
+    enabled: Boolean = true,
+    highlighted: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val view = LocalView.current
+    val hapticEnabled = LocalLensHapticEnabled.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(36.dp)
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
+            .background(if (pressed && enabled) Color(0x1FF4EFE6) else Color.Transparent)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                onClick = {
+                    performOverlayHaptic(view, hapticEnabled)
+                    onClick()
+                },
+            )
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2016,12 +2180,12 @@ private fun CardMoreMenuItem(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = LensAmber.copy(alpha = 0.90f),
+            tint = if (highlighted) LensSuccess else LensAmber.copy(alpha = if (enabled) 0.90f else 0.45f),
             modifier = Modifier.size(15.dp),
         )
         Text(
             text = label,
-            color = LensTextPrimary,
+            color = if (highlighted) LensSuccess else LensTextPrimary.copy(alpha = if (enabled) 1f else 0.5f),
             fontSize = 12.5.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
@@ -2062,12 +2226,19 @@ internal fun FrozenCropOverlay(
     initialBox: ScreenRect? = null,
     lastCropRect: ScreenRect? = null,
     ocrBlocks: List<ScreenTextNode> = emptyList(),
+    savingImage: Boolean = false,
+    savedImage: Boolean = false,
+    pickingWords: Boolean = false,
+    feedback: FrozenCropFeedback? = null,
+    onBoxChanged: () -> Unit = {},
     onTranslateRect: (ScreenRect) -> Unit,
     onSaveImageRect: (ScreenRect) -> Unit,
     onPickWordsRect: (ScreenRect) -> Unit,
     onDeepReadRect: (ScreenRect) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val view = LocalView.current
+    val hapticEnabled = LocalLensHapticEnabled.current
     val imageBitmap = remember(frozenBitmap) { frozenBitmap.asImageBitmap() }
     val ocrDash = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
 
@@ -2136,8 +2307,11 @@ internal fun FrozenCropOverlay(
                         val hitBlock = ocrBlocks.firstOrNull { it.rect.contains(tapBmpX, tapBmpY) }
                         if (hitBlock != null && (cur == null || tap.x !in cur.left..cur.right || tap.y !in cur.top..cur.bottom)) {
                             box = bitmapRectToCanvas(hitBlock.rect)
+                            onBoxChanged()
+                            performOverlayHaptic(view, hapticEnabled)
                         } else if (cur != null && (tap.x !in cur.left..cur.right || tap.y !in cur.top..cur.bottom)) {
                             box = null
+                            onBoxChanged()
                         }
                     }
                 }
@@ -2152,11 +2326,14 @@ internal fun FrozenCropOverlay(
                             if (activeHandle == CropDragHandle.NEW_BOX) {
                                 box = CropBoxF(sx, sy, sx, sy)
                             }
+                            onBoxChanged()
                         },
                         onDragEnd = {
                             val cur = box
                             if (cur != null && (cur.right - cur.left < minSizePx * 0.5f || cur.bottom - cur.top < minSizePx * 0.5f)) {
                                 box = null
+                            } else if (cur != null) {
+                                performOverlayHaptic(view, hapticEnabled)
                             }
                             activeHandle = CropDragHandle.NONE
                         },
@@ -2267,8 +2444,14 @@ internal fun FrozenCropOverlay(
         if (activeBox != null && activeBox.right - activeBox.left > 60f && activeHandle == CropDragHandle.NONE) {
             val btnSizePx = with(density) { 28.dp.toPx() }
             val gapPx = with(density) { 10.dp.toPx() }
+            val topSafePx = with(density) { 94.dp.toPx() }
             val btnX = (activeBox.right - btnSizePx).coerceIn(16f, wPx - btnSizePx - 16f)
-            val btnY = (activeBox.top - btnSizePx - gapPx).coerceIn(64f, hPx - 140f)
+            val aboveY = activeBox.top - btnSizePx - gapPx
+            val btnY = if (aboveY >= topSafePx) {
+                aboveY.coerceAtMost(hPx - 140f)
+            } else {
+                (activeBox.top + gapPx).coerceIn(topSafePx, (hPx - 140f).coerceAtLeast(topSafePx))
+            }
             Box(
                 modifier = Modifier
                     .offset { IntOffset(btnX.roundToInt(), btnY.roundToInt()) }
@@ -2276,7 +2459,11 @@ internal fun FrozenCropOverlay(
                     .clip(CircleShape)
                     .background(LensDarkBg)
                     .border(1.2.dp, LensAmber, CircleShape)
-                    .clickable { box = null },
+                    .clickable {
+                        performOverlayHaptic(view, hapticEnabled)
+                        box = null
+                        onBoxChanged()
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -2325,7 +2512,11 @@ internal fun FrozenCropOverlay(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .background(LensAmber.copy(alpha = 0.16f))
-                        .clickable { box = bitmapRectToCanvas(lastCropRect) }
+                        .clickable {
+                            performOverlayHaptic(view, hapticEnabled)
+                            box = bitmapRectToCanvas(lastCropRect)
+                            onBoxChanged()
+                        }
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                 )
             }
@@ -2336,9 +2527,28 @@ internal fun FrozenCropOverlay(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
                     .background(Color(0x18F4EFE6))
-                    .clickable(onClick = onDismiss)
+                    .clickable {
+                        performOverlayHaptic(view, hapticEnabled)
+                        onDismiss()
+                    }
                     .padding(horizontal = 9.dp, vertical = 3.dp),
             )
+        }
+
+        AnimatedVisibility(
+            visible = feedback != null,
+            enter = fadeIn(tween(140)) + slideInVertically(tween(160)) { -it / 2 },
+            exit = fadeOut(tween(180)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 92.dp, start = 16.dp, end = 16.dp),
+        ) {
+            if (feedback != null) {
+                LensOverlayFeedbackHud(
+                    message = feedback.message,
+                    isError = feedback.isError,
+                )
+            }
         }
 
         fun mapBoxToBitmap(target: CropBoxF): ScreenRect {
@@ -2381,24 +2591,37 @@ internal fun FrozenCropOverlay(
                     label = "翻译",
                     icon = Icons.Outlined.Translate,
                     primary = true,
+                    confirmHaptic = true,
+                    enabled = !pickingWords,
                     modifier = Modifier.weight(1.1f),
                     onClick = { onTranslateRect(mapBoxToBitmap(activeBox)) },
                 )
                 CardActionPill(
-                    label = "存图",
-                    icon = Icons.Outlined.Download,
+                    label = when {
+                        savingImage -> "保存中"
+                        savedImage -> "已存"
+                        else -> "存图"
+                    },
+                    icon = if (savedImage) Icons.Outlined.Check else Icons.Outlined.Download,
+                    successHighlight = savedImage,
+                    loading = savingImage,
+                    enabled = !savingImage,
                     modifier = Modifier.weight(1f),
                     onClick = { onSaveImageRect(mapBoxToBitmap(activeBox)) },
                 )
                 CardActionPill(
-                    label = "取字",
+                    label = if (pickingWords) "识字中" else "取字",
                     icon = Icons.Outlined.TextFields,
+                    loading = pickingWords,
+                    enabled = !pickingWords,
                     modifier = Modifier.weight(1f),
                     onClick = { onPickWordsRect(mapBoxToBitmap(activeBox)) },
                 )
                 CardActionPill(
                     label = "精读",
                     icon = Icons.Outlined.AutoAwesome,
+                    confirmHaptic = true,
+                    enabled = !pickingWords,
                     modifier = Modifier.weight(1f),
                     onClick = { onDeepReadRect(mapBoxToBitmap(activeBox)) },
                 )
@@ -2419,6 +2642,7 @@ internal fun FrozenCropOverlay(
                     label = "全屏识译",
                     icon = Icons.Outlined.Translate,
                     primary = true,
+                    confirmHaptic = true,
                     modifier = Modifier.weight(1.2f),
                     onClick = { onTranslateRect(ScreenRect(0, 0, frozenBitmap.width, frozenBitmap.height)) },
                 )
@@ -2457,12 +2681,20 @@ internal fun FullScreenBilingualOverlay(
     onDismiss: () -> Unit,
 ) {
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
+    val hapticEnabled = LocalLensHapticEnabled.current
     var showBilingualSheet by remember(readingMode) {
         mutableStateOf(readingMode == LensReadingMode.LEARNING)
     }
     val ttsState by JapaneseTtsPlayer.playbackState.collectAsState()
     var peekingOriginal by remember { mutableStateOf(false) }
+    var copiedAll by remember { mutableStateOf(false) }
+    LaunchedEffect(copiedAll) {
+        if (copiedAll) {
+            delay(1600L)
+            copiedAll = false
+        }
+    }
     DisposableEffect(Unit) {
         onDispose { peekingOriginal = false }
     }
@@ -2550,13 +2782,23 @@ internal fun FullScreenBilingualOverlay(
                             fontWeight = FontWeight.Bold,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            HeaderMiniChip(label = "复制全部", active = false, onClick = onCopyAll)
+                            HeaderMiniChip(
+                                label = if (copiedAll) "已复制 ✓" else "复制全部",
+                                active = copiedAll,
+                                onClick = {
+                                    copiedAll = true
+                                    onCopyAll()
+                                },
+                            )
                             Box(
                                 modifier = Modifier
                                     .size(24.dp)
                                     .clip(CircleShape)
                                     .background(Color(0x1AF4EFE6))
-                                    .clickable(onClick = onDismiss),
+                                    .clickable {
+                                        performOverlayHaptic(view, hapticEnabled)
+                                        onDismiss()
+                                    },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
@@ -2691,7 +2933,7 @@ internal fun FullScreenBilingualOverlay(
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false)
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            performOverlayHaptic(view, hapticEnabled)
                             try {
                                 peekingOriginal = true
                                 waitForUpOrCancellation()
@@ -2748,7 +2990,10 @@ internal fun FullScreenBilingualOverlay(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
                     .background(if (showBilingualSheet) LensAmber.copy(alpha = 0.22f) else Color(0x16F4EFE6))
-                    .clickable { showBilingualSheet = !showBilingualSheet }
+                    .clickable {
+                        performOverlayHaptic(view, hapticEnabled)
+                        showBilingualSheet = !showBilingualSheet
+                    }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -2771,7 +3016,10 @@ internal fun FullScreenBilingualOverlay(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
                     .background(Color(0x16F4EFE6))
-                    .clickable(onClick = onRescan)
+                    .clickable {
+                        performOverlayHaptic(view, hapticEnabled)
+                        onRescan()
+                    }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -2795,7 +3043,10 @@ internal fun FullScreenBilingualOverlay(
                     .size(28.dp)
                     .clip(CircleShape)
                     .background(LensIvory)
-                    .clickable(onClick = onDismiss),
+                    .clickable {
+                        performOverlayHaptic(view, hapticEnabled)
+                        onDismiss()
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -3407,35 +3658,77 @@ private fun CardActionPill(
     modifier: Modifier = Modifier,
     primary: Boolean = false,
     highlighted: Boolean = false,
+    successHighlight: Boolean = false,
+    loading: Boolean = false,
+    enabled: Boolean = true,
+    confirmHaptic: Boolean = false,
     iconOnly: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val view = LocalView.current
+    val hapticEnabled = LocalLensHapticEnabled.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val interactive = enabled && !loading
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && interactive) 0.94f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "pillScale",
+    )
     val bg = when {
-        primary -> LensIvory
-        highlighted -> LensAmber.copy(alpha = 0.22f)
+        primary -> if (pressed && interactive) Color(0xFFDCD3C4) else LensIvory
+        successHighlight -> LensSuccess.copy(alpha = if (pressed && interactive) 0.30f else 0.22f)
+        highlighted -> LensAmber.copy(alpha = if (pressed && interactive) 0.32f else 0.22f)
+        pressed && interactive -> Color(0x2AF4EFE6)
         else -> Color(0x14F4EFE6)
     }
     val fg = when {
         primary -> LensInk
+        successHighlight -> LensSuccess
         highlighted -> LensAmber
+        !interactive -> LensTextPrimary.copy(alpha = 0.55f)
         else -> LensTextPrimary.copy(alpha = 0.90f)
     }
     Row(
         modifier = modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .height(38.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
-            .clickable(onClick = onClick)
+            .then(
+                if (successHighlight) {
+                    Modifier.border(1.dp, LensSuccess.copy(alpha = 0.50f), RoundedCornerShape(10.dp))
+                } else {
+                    Modifier
+                },
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = interactive,
+                onClick = {
+                    performOverlayHaptic(view, hapticEnabled, confirm = confirmHaptic)
+                    onClick()
+                },
+            )
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = fg,
-            modifier = Modifier.size(15.dp),
-        )
+        if (loading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(13.dp),
+                strokeWidth = 1.8.dp,
+                color = fg,
+            )
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = fg,
+                modifier = Modifier.size(15.dp),
+            )
+        }
         if (!iconOnly) {
             Spacer(Modifier.width(4.dp))
             Text(
