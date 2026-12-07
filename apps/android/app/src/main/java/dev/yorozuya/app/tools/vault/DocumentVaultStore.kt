@@ -255,6 +255,48 @@ class DocumentVaultStore(private val context: Context) {
         }
     }
 
+    suspend fun appendQaEntry(itemId: String, question: String, answer: String) {
+        val cleanQ = question.trim()
+        val cleanA = answer.trim()
+        if (cleanQ.isBlank() || cleanA.isBlank()) return
+        val now = TimeUtil.nowIsoUtc()
+        val entry = VaultQaEntry(
+            id = UuidV7.generate(),
+            question = cleanQ,
+            answer = cleanA,
+            createdAt = now,
+        )
+        updateState { st ->
+            st.copy(
+                items = st.items.map { item ->
+                    if (item.id != itemId) item else item.copy(qaHistory = item.qaHistory + entry, updatedAt = now)
+                },
+            )
+        }
+    }
+
+    suspend fun deleteQaEntry(itemId: String, entryId: String) {
+        val now = TimeUtil.nowIsoUtc()
+        updateState { st ->
+            st.copy(
+                items = st.items.map { item ->
+                    if (item.id != itemId) item else item.copy(qaHistory = item.qaHistory.filterNot { it.id == entryId }, updatedAt = now)
+                },
+            )
+        }
+    }
+
+    suspend fun clearQaHistory(itemId: String) {
+        val now = TimeUtil.nowIsoUtc()
+        updateState { st ->
+            st.copy(
+                items = st.items.map { item ->
+                    if (item.id != itemId) item else item.copy(qaHistory = emptyList(), updatedAt = now)
+                },
+            )
+        }
+    }
+
     /**
      * 离线秒存原件（支持多张图片或 PDF 文件），不压缩画质，记录完整 SHA-256。
      */

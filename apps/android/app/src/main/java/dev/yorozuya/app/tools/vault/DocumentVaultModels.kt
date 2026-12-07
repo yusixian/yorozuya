@@ -70,6 +70,14 @@ data class VaultExtractedField(
 )
 
 @Serializable
+data class VaultQaEntry(
+    val id: String,
+    val question: String,
+    val answer: String,
+    val createdAt: String = "",
+)
+
+@Serializable
 data class VaultDocumentItem(
     val id: String,
     val kind: VaultItemKind,
@@ -83,6 +91,7 @@ data class VaultDocumentItem(
     val pages: List<VaultPageItem> = emptyList(),
     val extractedFields: List<VaultExtractedField> = emptyList(),
     val aiSummary: String = "",
+    val qaHistory: List<VaultQaEntry> = emptyList(),
     val isSample: Boolean = false,
     val createdAt: String = "",
     val updatedAt: String = "",
@@ -342,6 +351,14 @@ object DocumentVaultEngine {
                 appendLine()
                 appendLine("文件文字内容：")
                 appendLine(ocrText.trim())
+            }
+            if (doc.qaHistory.isNotEmpty()) {
+                appendLine()
+                appendLine("近期问答记录：")
+                doc.qaHistory.takeLast(4).forEach { entry ->
+                    appendLine("问：${entry.question}")
+                    appendLine("答：${entry.answer.take(400)}")
+                }
             }
             appendLine()
             append("用户追问：${question.trim()}")

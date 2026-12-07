@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CenterFocusWeak
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
@@ -107,6 +108,7 @@ import dev.yorozuya.app.ui.components.YorozuyaGhostIconButton
 import dev.yorozuya.app.ui.components.YorozuyaImageLightbox
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
 import dev.yorozuya.app.ui.components.YorozuyaLabeledField
+import dev.yorozuya.app.ui.components.YorozuyaMarkdown
 import dev.yorozuya.app.ui.components.YorozuyaSegmentedBar
 import dev.yorozuya.app.ui.components.YorozuyaSwitch
 import dev.yorozuya.app.ui.components.YorozuyaTextField
@@ -801,7 +803,6 @@ private fun VaultItemDetailView(
     var showEditDialog by remember(item.id) { mutableStateOf(false) }
     var showAiSkinDialog by remember(item.id) { mutableStateOf(false) }
     var qaQuestion by remember(item.id) { mutableStateOf("") }
-    var qaAnswer by remember(item.id) { mutableStateOf<String?>(null) }
     var lightboxStartIndex by remember(item.id) { mutableStateOf<Int?>(null) }
 
     val renderedPdfPages by produceState<Map<String, List<Bitmap>>>(
@@ -1260,6 +1261,28 @@ private fun VaultItemDetailView(
             }
         }
 
+        // 文件简介 / AI 摘要
+        if (item.aiSummary.isNotBlank()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "文件简介",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = extColors.cardSurface,
+                    border = BorderStroke(1.dp, extColors.hairline),
+                ) {
+                    YorozuyaMarkdown(
+                        markdown = item.aiSummary,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
+        }
+
         // 已提取字段列表 + 一键同步地址卡
         if (item.extractedFields.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1373,14 +1396,29 @@ private fun VaultItemDetailView(
             }
         }
 
-        // 文件类支持条款速问
+        // 文件类支持条款速问（多轮持久化保存）
         if (item.kind == VaultItemKind.FILE && assistRuntime != null) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "条款速问",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (item.qaHistory.isEmpty()) "条款速问" else "条款速问（${item.qaHistory.size} 条已存本机）",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (item.qaHistory.isNotEmpty()) {
+                        YorozuyaGhostButton(
+                            text = "清空记录",
+                            height = 26.dp,
+                            onClick = {
+                                scope.launch { vaultStore.clearQaHistory(item.id) }
+                            },
+                        )
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1432,25 +1470,70 @@ private fun VaultItemDetailView(
                                 val (sys, user) = DocumentVaultEngine.buildContractQaPrompts(item, q, ocr)
                                 val res = assistRuntime.onAskAssistAi(sys, user, attachments)
                                 busyText = null
-                                res.onSuccess { ans -> qaAnswer = ans }
-                                    .onFailure { err -> Toast.makeText(context, err.message ?: "追问失败", Toast.LENGTH_SHORT).show() }
+                                res.onSuccess { ans ->
+                                    vaultStore.appendQaEntry(item.id, q, ans)
+                                    qaQuestion = ""
+                                }.onFailure { err ->
+                                    Toast.makeText(context, err.message ?: "追问失败", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         },
                     )
                 }
-                if (!qaAnswer.isNullOrBlank()) {
+                item.qaHistory.forEach { entry ->
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         color = extColors.cardSurface,
                         border = BorderStroke(1.dp, extColors.hairline),
                     ) {
-                        Text(
-                            text = qaAnswer!!,
-                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
-                            color = MaterialTheme.colorScheme.onSurface,
+                        Column(
                             modifier = Modifier.padding(12.dp),
-                        )
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "问：${entry.question}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = extColors.brandWarm,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.ContentCopy,
+                                        contentDescription = "复制回答",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .size(15.dp)
+                                            .yorozuyaClickable {
+                                                copyPocketText(context, entry.answer, "已复制回答")
+                                            },
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = "删除记录",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .size(15.dp)
+                                            .yorozuyaClickable {
+                                                scope.launch { vaultStore.deleteQaEntry(item.id, entry.id) }
+                                            },
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = extColors.hairline.copy(alpha = 0.6f))
+                            YorozuyaMarkdown(
+                                markdown = entry.answer,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                 }
             }
