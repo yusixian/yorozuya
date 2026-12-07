@@ -135,7 +135,13 @@ fun AskYorozuyaScreen(
             var badges = emptyList<String>()
             var places = emptyList<PlaceSummary>()
 
-            engine.askStream(q, contextsSnapshot, history).collect { ev ->
+            val fix = if (dev.yorozuya.app.core.places.DeviceLocationHelper.hasLocationPermission(context)) {
+                dev.yorozuya.app.core.places.DeviceLocationHelper.getCurrentFix(context)
+            } else {
+                null
+            }
+
+            engine.askStream(q, contextsSnapshot, history, currentFix = fix).collect { ev ->
                 val idx = turns.indexOfFirst { it.id == assistantId }
                 when (ev) {
                     is AskStreamEvent.ToolProgress -> {

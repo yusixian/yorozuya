@@ -50,6 +50,7 @@ class AskYorozuyaEngine(
         question: String,
         selectedContexts: Set<LocalContextKind>,
         history: List<FollowUpMessage>,
+        currentFix: DeviceFix? = null,
     ): Flow<AskStreamEvent> = flow {
         val cleanQ = question.trim()
         if (cleanQ.isEmpty()) {
@@ -164,6 +165,8 @@ class AskYorozuyaEngine(
                 cleanQ.contains("开门") || LocalContextKind.NEARBY_OPEN in selectedContexts
             val outcome = placeRepository.searchText(
                 query = placeQuery,
+                nearLat = currentFix?.latitude,
+                nearLng = currentFix?.longitude,
                 openNow = if (openNowOnly) true else null,
                 scene = "ask_yorozuya",
                 forceTier = if (openNowOnly || cleanQ.contains("几点") || cleanQ.contains("电话")) {
@@ -175,6 +178,9 @@ class AskYorozuyaEngine(
             if (outcome.places.isNotEmpty()) {
                 resolvedPlaces += outcome.places.take(3)
                 val srcTag = if (outcome.usedSource == "google_places_new") "Google Places" else "OSM 免费兜底"
+                if (currentFix != null && anchorText == null) {
+                    badges += "当前 GPS 定位"
+                }
                 badges += if (outcome.fromCache) "$srcTag（缓存）" else srcTag
                 contextBlocks += buildString {
                     appendLine("【实时地点与营业信息（来源：$srcTag）】")
