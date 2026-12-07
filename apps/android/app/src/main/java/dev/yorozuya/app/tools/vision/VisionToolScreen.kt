@@ -92,8 +92,11 @@ import dev.yorozuya.app.core.model.ToolKind
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.core.util.TimeUtil
 import dev.yorozuya.app.core.util.UuidV7
+import dev.yorozuya.app.ui.components.LightboxDetailField
+import dev.yorozuya.app.ui.components.LightboxMediaItem
 import dev.yorozuya.app.ui.components.YorozuyaDropdownMenu
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
+import dev.yorozuya.app.ui.components.YorozuyaImageLightbox
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
 import dev.yorozuya.app.ui.components.YorozuyaMotion
 import dev.yorozuya.app.ui.components.YorozuyaSectionLabel
@@ -191,6 +194,7 @@ fun VisionToolScreen(
     }
     var selectedUris by rememberSaveable(stateSaver = uriListSaver) { mutableStateOf<List<Uri>>(emptyList()) }
     var activePreviewIdx by rememberSaveable { mutableStateOf(0) }
+    var lightboxStartIndex by remember { mutableStateOf<Int?>(null) }
     var selectedPresetId by remember(visionPresets) {
         mutableStateOf(visionPresets.firstOrNull()?.id ?: DEFAULT_VISION_PRESET_ID)
     }
@@ -720,26 +724,47 @@ fun VisionToolScreen(
                                     }
                                 }
                             } else {
-                                Box(modifier = Modifier.fillMaxSize()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .yorozuyaClickable(pressedScale = 0.99f) { lightboxStartIndex = safeIdx },
+                                ) {
                                     AsyncImage(
                                         model = previewUri,
                                         contentDescription = "当前预览第 ${safeIdx + 1} 页",
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier.fillMaxSize(),
                                     )
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = Color(0xD6141210),
+                                    Row(
                                         modifier = Modifier
                                             .align(Alignment.BottomEnd)
                                             .padding(12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(
-                                            text = "第 ${safeIdx + 1} / ${selectedUris.size} 页",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFFEFE9DE),
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = Color(0xD6141210),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.45f)),
+                                        ) {
+                                            Text(
+                                                text = "放大检查",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = extColors.brandWarm,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            )
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = Color(0xD6141210),
+                                        ) {
+                                            Text(
+                                                text = "第 ${safeIdx + 1} / ${selectedUris.size} 页",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFFEFE9DE),
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -813,7 +838,8 @@ fun VisionToolScreen(
                                 .height(220.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(extColors.cardSurface)
-                                .border(1.dp, extColors.hairline, RoundedCornerShape(14.dp)),
+                                .border(1.dp, extColors.hairline, RoundedCornerShape(14.dp))
+                                .yorozuyaClickable(pressedScale = 0.99f) { lightboxStartIndex = safeIdx },
                         ) {
                             AnimatedContent(
                                 targetState = selectedUris[safeIdx],
@@ -828,19 +854,36 @@ fun VisionToolScreen(
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = Color(0xD6141210),
+                            Row(
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
                                     .padding(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    text = "第 ${safeIdx + 1} / ${selectedUris.size} 页",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFEFE9DE),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = Color(0xD6141210),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.45f)),
+                                ) {
+                                    Text(
+                                        text = "放大检查",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = extColors.brandWarm,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = Color(0xD6141210),
+                                ) {
+                                    Text(
+                                        text = "第 ${safeIdx + 1} / ${selectedUris.size} 页",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFEFE9DE),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -852,5 +895,33 @@ fun VisionToolScreen(
                 Spacer(Modifier.height(16.dp))
             }
         }
+    }
+
+    lightboxStartIndex?.let { startIdx ->
+        val lightboxItems = remember(selectedUris) {
+            selectedUris.mapIndexed { idx, uri ->
+                LightboxMediaItem(
+                    model = uri,
+                    label = "待解读原图 · 第 ${idx + 1} 页",
+                )
+            }
+        }
+        val activePresetName: String? = remember(visionPresets, selectedPresetId) {
+            visionPresets.firstOrNull { it.id == selectedPresetId }?.title
+        }
+        val detailFields = remember(selectedUris.size, highResSmallText, activePresetName) {
+            buildList {
+                add(LightboxDetailField("已选页数", "${selectedUris.size} 页"))
+                activePresetName?.let { add(LightboxDetailField("解读场景", it)) }
+                add(LightboxDetailField("高清小字", if (highResSmallText) "已开启" else "标准"))
+            }
+        }
+        YorozuyaImageLightbox(
+            items = lightboxItems,
+            initialIndex = startIdx,
+            title = "待解读原图",
+            detailFields = detailFields,
+            onDismissRequest = { lightboxStartIndex = null },
+        )
     }
 }

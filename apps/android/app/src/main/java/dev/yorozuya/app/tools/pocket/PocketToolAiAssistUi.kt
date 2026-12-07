@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandLess
@@ -212,29 +213,38 @@ fun PocketToolAiAssistCard(
     var reviewReport by remember(toolTitle) { mutableStateOf<FormReviewReport?>(null) }
     var showModelDialog by remember { mutableStateOf(false) }
 
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            pickedImageUri = uri
-            extractedOcrText = ""
-            errorMsg = null
-            if (badge.usesLocalOcrForImages) {
-                scope.launch {
-                    busyLabel = "端侧离线识字中…"
-                    val ocrRes = runtime.onExtractLocalOcr(uri)
-                    busyLabel = null
-                    ocrRes.onSuccess { text ->
-                        extractedOcrText = text.trim()
-                        if (extractedOcrText.isBlank()) {
-                            errorMsg = "图片未识别到清晰文字，可换一张清晰照片或直接粘贴文本"
+    fun handlePickedUri(uri: Uri) {
+        pickedImageUri = uri
+        extractedOcrText = ""
+        errorMsg = null
+        if (badge.usesLocalOcrForImages) {
+            scope.launch {
+                busyLabel = "端侧离线识字中…"
+                val ocrRes = runtime.onExtractLocalOcr(uri)
+                busyLabel = null
+                ocrRes.onSuccess { text ->
+                    extractedOcrText = text.trim()
+                    if (extractedOcrText.isBlank()) {
+                        errorMsg = if (isPdfUri(context, uri)) {
+                            "PDF 未识别到清晰文字，可尝试切换云端识图模型或直接粘贴文本"
                         } else {
-                            Toast.makeText(context, "已端侧离线提取 ${extractedOcrText.length} 字，点「解析并预填」即可拆解", Toast.LENGTH_SHORT).show()
+                            "图片未识别到清晰文字，可换一张清晰照片或直接粘贴文本"
                         }
-                    }.onFailure { err ->
-                        errorMsg = "端侧识字失败：${err.message}"
+                    } else {
+                        Toast.makeText(context, "已端侧离线提取 ${extractedOcrText.length} 字，点「解析并预填」即可拆解", Toast.LENGTH_SHORT).show()
                     }
+                }.onFailure { err ->
+                    errorMsg = "端侧识字失败：${err.message}"
                 }
             }
         }
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) handlePickedUri(uri)
+    }
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) handlePickedUri(uri)
     }
 
     fun triggerFill() {
@@ -264,18 +274,20 @@ fun PocketToolAiAssistCard(
                             }
                     }
                 } else {
-                    val bytes = withContext(Dispatchers.IO) {
-                        readCompressedJpegBytes(context, uri)
+                    val pages = withContext(Dispatchers.IO) {
+                        readCompressedJpegPages(context, uri)
                     }
-                    if (bytes != null && bytes.isNotEmpty()) {
-                        attachments += AiMediaAttachment(
-                            mimeType = "image/jpeg",
-                            bytes = bytes,
-                            fileName = "tool_assist.jpg",
-                        )
+                    if (pages.isNotEmpty()) {
+                        pages.forEachIndexed { idx, bytes ->
+                            attachments += AiMediaAttachment(
+                                mimeType = "image/jpeg",
+                                bytes = bytes,
+                                fileName = "tool_assist_${idx + 1}.jpg",
+                            )
+                        }
                     } else {
                         busyLabel = null
-                        errorMsg = "图片读取失败，请重新选择图片"
+                        errorMsg = "文件读取失败，请重新选择图片或 PDF"
                         return@launch
                     }
                 }
@@ -477,6 +489,9 @@ fun PocketToolAiAssistCard(
                     )
 
                     if (pickedImageUri != null) {
+                        val isPickedPdf = remember(pickedImageUri) {
+                            pickedImageUri?.let { isPdfUri(context, it) } == true
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -488,12 +503,17 @@ fun PocketToolAiAssistCard(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = if (extractedOcrText.isNotBlank()) {
-                                    "已端侧离线提取 ${extractedOcrText.length} 字（不上传原图）"
-                                } else if (badge.usesLocalOcrForImages) {
-                                    "已选图片 · 解析时将走端侧离线 OCR"
-                                } else {
-                                    "已附带 1 张图片用于识图填表"
+                                text = when {
+                                    extractedOcrText.isNotBlank() ->
+                                        "已端侧离线提取 ${extractedOcrText.length} 字（不上传原件）"
+                                    isPickedPdf && badge.usesLocalOcrForImages ->
+                                        "已选 PDF · 解析时将走端侧离线 OCR"
+                                    isPickedPdf ->
+                                        "已附带 PDF（前 3 页）用于识图填表"
+                                    badge.usesLocalOcrForImages ->
+                                        "已选图片 · 解析时将走端侧离线 OCR"
+                                    else ->
+                                        "已附带 1 张图片用于识图填表"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = extColors.brandWarm,
@@ -501,7 +521,7 @@ fun PocketToolAiAssistCard(
                             )
                             Icon(
                                 imageVector = Icons.Outlined.Close,
-                                contentDescription = "移除图片",
+                                contentDescription = "移除文件",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
                                     .size(16.dp)
@@ -513,18 +533,28 @@ fun PocketToolAiAssistCard(
                         }
                     }
 
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
                         YorozuyaGhostButton(
-                            text = if (pickedImageUri == null) "选图/证件" else "换图",
+                            text = if (pickedImageUri == null) "选图" else "换图",
                             icon = Icons.Outlined.PhotoLibrary,
                             height = 34.dp,
                             enabled = busyLabel == null,
                             onClick = {
                                 photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                        )
+                        YorozuyaGhostButton(
+                            text = "PDF",
+                            icon = Icons.Outlined.Description,
+                            height = 34.dp,
+                            enabled = busyLabel == null,
+                            onClick = {
+                                pdfPicker.launch(arrayOf("application/pdf"))
                             },
                         )
                         if (showReviewButton) {

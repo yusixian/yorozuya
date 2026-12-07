@@ -89,6 +89,62 @@ internal fun copyPocketText(context: Context, text: String, toastMessage: String
     Toast.makeText(context, toastMessage, Toast.LENGTH_SHORT).show()
 }
 
+internal fun isPdfUri(context: Context, uri: android.net.Uri): Boolean {
+    val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
+    if (mime.contains("pdf", ignoreCase = true)) return true
+    val path = uri.lastPathSegment.orEmpty()
+    return path.endsWith(".pdf", ignoreCase = true)
+}
+
+internal fun renderPdfPagesToBitmaps(
+    context: Context,
+    uri: android.net.Uri,
+    maxPages: Int = 3,
+    maxEdge: Int = 1600,
+): List<android.graphics.Bitmap> = runCatching {
+    val pfd = context.contentResolver.openFileDescriptor(uri, "r") ?: return@runCatching emptyList()
+    pfd.use { descriptor ->
+        android.graphics.pdf.PdfRenderer(descriptor).use { renderer ->
+            val count = minOf(renderer.pageCount, maxPages).coerceAtLeast(0)
+            val result = ArrayList<android.graphics.Bitmap>(count)
+            for (i in 0 until count) {
+                renderer.openPage(i).use { page ->
+                    val longest = maxOf(page.width, page.height).coerceAtLeast(1)
+                    val scale = if (longest > maxEdge) maxEdge.toFloat() / longest.toFloat() else 2f.coerceAtMost(maxEdge.toFloat() / longest.toFloat())
+                    val width = (page.width * scale).toInt().coerceAtLeast(1)
+                    val height = (page.height * scale).toInt().coerceAtLeast(1)
+                    val bmp = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+                    bmp.eraseColor(android.graphics.Color.WHITE)
+                    page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    result += bmp
+                }
+            }
+            result
+        }
+    }
+}.getOrElse { emptyList() }
+
+internal fun readCompressedJpegPages(
+    context: Context,
+    uri: android.net.Uri,
+    maxEdge: Int = 1600,
+    maxPdfPages: Int = 3,
+): List<ByteArray> {
+    if (isPdfUri(context, uri)) {
+        val bitmaps = renderPdfPagesToBitmaps(context, uri, maxPages = maxPdfPages, maxEdge = maxEdge)
+        return bitmaps.mapNotNull { bmp ->
+            try {
+                val out = java.io.ByteArrayOutputStream()
+                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+                out.toByteArray().takeIf { it.isNotEmpty() }
+            } finally {
+                if (!bmp.isRecycled) bmp.recycle()
+            }
+        }
+    }
+    return readCompressedJpegBytes(context, uri, maxEdge)?.let { listOf(it) } ?: emptyList()
+}
+
 internal fun readCompressedJpegBytes(context: Context, uri: android.net.Uri, maxEdge: Int = 1600): ByteArray? = runCatching {
     val raw = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching null
     val bmp = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return@runCatching raw

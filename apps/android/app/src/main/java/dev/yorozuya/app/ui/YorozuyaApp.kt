@@ -772,16 +772,31 @@ fun YorozuyaApp(
                 val extractLocalOcrForUri: suspend (android.net.Uri) -> Result<String> = { uri ->
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         runCatching {
-                            val bmp = context.contentResolver.openInputStream(uri)?.use { stream ->
-                                android.graphics.BitmapFactory.decodeStream(stream)
-                            } ?: error("无法读取所选图片")
-                            try {
-                                container.localOcrEngine.recognize(
-                                    bitmap = bmp,
-                                    engineType = ocrEngineType,
-                                ).getOrThrow().fullText
-                            } finally {
-                                if (!bmp.isRecycled) bmp.recycle()
+                            if (dev.yorozuya.app.tools.pocket.isPdfUri(context, uri)) {
+                                val pages = dev.yorozuya.app.tools.pocket.renderPdfPagesToBitmaps(context, uri, maxPages = 3)
+                                check(pages.isNotEmpty()) { "无法读取所选 PDF 文件" }
+                                try {
+                                    pages.mapNotNull { bmp ->
+                                        container.localOcrEngine.recognize(
+                                            bitmap = bmp,
+                                            engineType = ocrEngineType,
+                                        ).getOrThrow().fullText.trim().takeIf { it.isNotEmpty() }
+                                    }.joinToString("\n\n")
+                                } finally {
+                                    pages.forEach { if (!it.isRecycled) it.recycle() }
+                                }
+                            } else {
+                                val bmp = context.contentResolver.openInputStream(uri)?.use { stream ->
+                                    android.graphics.BitmapFactory.decodeStream(stream)
+                                } ?: error("无法读取所选图片")
+                                try {
+                                    container.localOcrEngine.recognize(
+                                        bitmap = bmp,
+                                        engineType = ocrEngineType,
+                                    ).getOrThrow().fullText
+                                } finally {
+                                    if (!bmp.isRecycled) bmp.recycle()
+                                }
                             }
                         }
                     }

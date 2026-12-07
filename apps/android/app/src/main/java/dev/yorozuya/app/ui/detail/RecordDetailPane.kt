@@ -100,12 +100,15 @@ import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.core.theme.LocalYorozuyaSpacing
 import dev.yorozuya.app.core.util.RecordSummaryExtractor
 import dev.yorozuya.app.core.util.TimeUtil
+import dev.yorozuya.app.ui.components.LightboxDetailField
+import dev.yorozuya.app.ui.components.LightboxMediaItem
 import dev.yorozuya.app.ui.components.YorozuyaCard
 import dev.yorozuya.app.ui.components.YorozuyaDialog
 import dev.yorozuya.app.ui.components.YorozuyaDialogOptionRow
 import dev.yorozuya.app.ui.components.YorozuyaDropdownMenu
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaGhostIconButton
+import dev.yorozuya.app.ui.components.YorozuyaImageLightbox
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
 import dev.yorozuya.app.ui.components.YorozuyaLabeledField
 import dev.yorozuya.app.ui.components.YorozuyaMarkdown
@@ -154,7 +157,7 @@ fun RecordDetailPane(
     val latestAnalysis = record.analyses.firstOrNull()
 
     var selectedImageIndex by remember(record.id) { mutableIntStateOf(0) }
-    var zoomedImageFile by remember { mutableStateOf<File?>(null) }
+    var lightboxStartIndex by remember(record.id) { mutableStateOf<Int?>(null) }
     var moreMenuExpanded by remember { mutableStateOf(false) }
     var providerPickerOpen by remember { mutableStateOf(false) }
     var presetPickerOpen by remember { mutableStateOf(false) }
@@ -380,7 +383,7 @@ fun RecordDetailPane(
                     ImageStrip(
                         images = images,
                         mediaRootDir = mediaRootDir,
-                        onClickImage = { zoomedImageFile = it },
+                        onClickImage = { idx -> lightboxStartIndex = idx },
                     )
                 }
 
@@ -891,7 +894,7 @@ fun RecordDetailPane(
                         .weight(1f)
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .yorozuyaClickable(pressedScale = 0.985f) { zoomedImageFile = currentFile },
+                        .yorozuyaClickable(pressedScale = 0.985f) { lightboxStartIndex = safeIndex },
                 ) {
                     AnimatedContent(
                         targetState = currentFile,
@@ -1054,34 +1057,29 @@ fun RecordDetailPane(
         }
     }
 
-    zoomedImageFile?.let { file ->
-        YorozuyaDialog(
-            title = "原图预览",
-            maxWidth = 560.dp,
-            onDismissRequest = { zoomedImageFile = null },
-            actions = {
-                YorozuyaIvoryButton(
-                    text = "关闭",
-                    height = 34.dp,
-                    onClick = { zoomedImageFile = null },
-                )
-            },
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(extColors.recessedSurface),
-            ) {
-                AsyncImage(
-                    model = file,
-                    contentDescription = "原图大图",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
+    lightboxStartIndex?.let { startIdx ->
+        val lightboxItems = remember(images, mediaRootDir) {
+            images.mapIndexed { idx, media ->
+                LightboxMediaItem(
+                    model = File(mediaRootDir, media.relativePath),
+                    label = "${record.title.ifBlank { "记录原图" }} · 第 ${idx + 1} 页",
                 )
             }
         }
+        val detailFields = remember(record.id, images.size) {
+            buildList {
+                add(LightboxDetailField("记录标题", record.title.ifBlank { "未命名记录" }))
+                add(LightboxDetailField("原图页数", "${images.size} 页"))
+            }
+        }
+        YorozuyaImageLightbox(
+            items = lightboxItems,
+            initialIndex = startIdx,
+            title = record.title.ifBlank { "原图预览" },
+            detailFields = detailFields,
+            summaryText = latestAnalysis?.markdown.orEmpty(),
+            onDismissRequest = { lightboxStartIndex = null },
+        )
     }
 }
 
@@ -1089,7 +1087,7 @@ fun RecordDetailPane(
 private fun ImageStrip(
     images: List<MediaItem>,
     mediaRootDir: File,
-    onClickImage: (File) -> Unit,
+    onClickImage: (Int) -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -1106,7 +1104,7 @@ private fun ImageStrip(
                 modifier = Modifier
                     .size(72.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .yorozuyaClickable(pressedScale = 0.94f) { onClickImage(file) },
+                    .yorozuyaClickable(pressedScale = 0.94f) { onClickImage(idx) },
             )
         }
     }

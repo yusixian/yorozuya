@@ -5,6 +5,7 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.view.WindowManager
 import android.widget.Toast
@@ -20,6 +21,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CenterFocusWeak
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -63,6 +66,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -71,6 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -92,10 +97,14 @@ import dev.yorozuya.app.tools.pocket.PocketToolAiAssistEngine
 import dev.yorozuya.app.tools.pocket.ToolAssistModelMode
 import dev.yorozuya.app.tools.pocket.ToolAssistRuntime
 import dev.yorozuya.app.tools.pocket.copyPocketText
-import dev.yorozuya.app.tools.pocket.readCompressedJpegBytes
+import dev.yorozuya.app.tools.pocket.readCompressedJpegPages
+import dev.yorozuya.app.tools.pocket.renderPdfPagesToBitmaps
+import dev.yorozuya.app.ui.components.LightboxDetailField
+import dev.yorozuya.app.ui.components.LightboxMediaItem
 import dev.yorozuya.app.ui.components.YorozuyaDialog
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaGhostIconButton
+import dev.yorozuya.app.ui.components.YorozuyaImageLightbox
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
 import dev.yorozuya.app.ui.components.YorozuyaLabeledField
 import dev.yorozuya.app.ui.components.YorozuyaSegmentedBar
@@ -793,6 +802,56 @@ private fun VaultItemDetailView(
     var showAiSkinDialog by remember(item.id) { mutableStateOf(false) }
     var qaQuestion by remember(item.id) { mutableStateOf("") }
     var qaAnswer by remember(item.id) { mutableStateOf<String?>(null) }
+    var lightboxStartIndex by remember(item.id) { mutableStateOf<Int?>(null) }
+
+    val renderedPdfPages by produceState<Map<String, List<Bitmap>>>(
+        initialValue = emptyMap(),
+        item.id,
+        item.pages,
+    ) {
+        val pdfPages = item.pages.filter { it.mimeType.contains("pdf", ignoreCase = true) }
+        if (pdfPages.isEmpty()) {
+            value = emptyMap()
+        } else {
+            value = withContext(Dispatchers.IO) {
+                buildMap {
+                    pdfPages.forEach { page ->
+                        val file = vaultStore.resolvePageFile(page)
+                        if (file.exists()) {
+                            put(page.id, renderPdfPagesToBitmaps(context, Uri.fromFile(file), maxPages = 12))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val lightboxItems = remember(item.id, item.pages, renderedPdfPages) {
+        buildList {
+            item.pages.forEach { page ->
+                val f = vaultStore.resolvePageFile(page)
+                if (!f.exists()) return@forEach
+                if (page.mimeType.contains("pdf", ignoreCase = true)) {
+                    val bitmaps = renderedPdfPages[page.id].orEmpty()
+                    bitmaps.forEachIndexed { pdfIdx, bmp ->
+                        add(
+                            LightboxMediaItem(
+                                model = bmp,
+                                label = "${item.title} · PDF 第 ${pdfIdx + 1} 页",
+                            ),
+                        )
+                    }
+                } else {
+                    add(
+                        LightboxMediaItem(
+                            model = f,
+                            label = "${item.title} · ${page.label}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
 
     val flipAngle by animateFloatAsState(
         targetValue = if (flipped) 180f else 0f,
@@ -816,7 +875,7 @@ private fun VaultItemDetailView(
         val texts = mutableListOf<String>()
         item.pages.take(3).forEach { page ->
             val file = vaultStore.resolvePageFile(page)
-            if (file.exists() && !page.mimeType.contains("pdf", ignoreCase = true)) {
+            if (file.exists()) {
                 val uri = Uri.fromFile(file)
                 assistRuntime.onExtractLocalOcr(uri).onSuccess { t ->
                     if (t.isNotBlank()) texts += t.trim()
@@ -842,11 +901,17 @@ private fun VaultItemDetailView(
                 if (useLocalOcr) {
                     ocrText = extractOcrForItem()
                 } else {
-                    item.pages.take(2).forEach { page ->
-                        val f = vaultStore.resolvePageFile(page)
-                        if (f.exists() && !page.mimeType.contains("pdf", ignoreCase = true)) {
-                            val bytes = withContext(Dispatchers.IO) { readCompressedJpegBytes(context, Uri.fromFile(f)) }
-                            if (bytes != null) attachments += AiMediaAttachment("image/jpeg", bytes, f.name)
+                    withContext(Dispatchers.IO) {
+                        item.pages.take(3).forEach { page ->
+                            val f = vaultStore.resolvePageFile(page)
+                            if (f.exists()) {
+                                val pagesBytes = readCompressedJpegPages(context, Uri.fromFile(f), maxPdfPages = 3)
+                                pagesBytes.forEachIndexed { idx, bytes ->
+                                    if (attachments.size < 4) {
+                                        attachments += AiMediaAttachment("image/jpeg", bytes, "${f.nameWithoutExtension}_${idx + 1}.jpg")
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -938,8 +1003,18 @@ private fun VaultItemDetailView(
             )
         }
 
-        // 原图 / 3D 翻面预览舞台
-        val canFlipTwoSides = item.pages.size == 2 || (item.isSample && item.kind == VaultItemKind.CARD)
+        // 原图 / PDF / 3D 翻面预览舞台
+        val canFlipTwoSides = (item.pages.size == 2 && item.pages.none { it.mimeType.contains("pdf", ignoreCase = true) }) ||
+            (item.isSample && item.kind == VaultItemKind.CARD)
+        val showingBack = flipAngle > 90f
+        val activePageIdx = when {
+            item.pages.isEmpty() -> 0
+            canFlipTwoSides -> if (showingBack) 1 else 0
+            else -> pageIndex.coerceIn(0, item.pages.lastIndex)
+        }
+        val pageToShow = item.pages.getOrNull(activePageIdx)
+        val isPdfStage = pageToShow?.mimeType?.contains("pdf", ignoreCase = true) == true
+        val canOpenLightbox = lightboxItems.isNotEmpty()
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -949,21 +1024,53 @@ private fun VaultItemDetailView(
                     cameraDistance = 14f * density.density
                 }
                 .yorozuyaClickable(pressedScale = 0.99f) {
-                    if (canFlipTwoSides) flipped = !flipped
+                    when {
+                        canFlipTwoSides -> flipped = !flipped
+                        canOpenLightbox -> lightboxStartIndex = activePageIdx.coerceIn(0, lightboxItems.lastIndex)
+                    }
                 },
         ) {
-            val showingBack = flipAngle > 90f
-            val pageToShow = when {
-                item.pages.isEmpty() -> null
-                canFlipTwoSides -> item.pages.getOrNull(if (showingBack) 1 else 0)
-                else -> item.pages.getOrNull(pageIndex.coerceIn(0, item.pages.lastIndex))
-            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer { if (showingBack) rotationY = 180f },
             ) {
-                if (pageToShow != null && !pageToShow.mimeType.contains("pdf", ignoreCase = true)) {
+                if (pageToShow != null && isPdfStage) {
+                    val pdfBmp = renderedPdfPages[pageToShow.id]?.firstOrNull()
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = extColors.cardSurface,
+                        border = BorderStroke(1.dp, extColors.hairline),
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            if (pdfBmp != null) {
+                                Image(
+                                    bitmap = pdfBmp.asImageBitmap(),
+                                    contentDescription = pageToShow.label,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(22.dp),
+                                        strokeWidth = 2.dp,
+                                        color = extColors.brandWarm,
+                                    )
+                                    Text(
+                                        text = "正在渲染 PDF 预览…",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else if (pageToShow != null) {
                     val file = vaultStore.resolvePageFile(pageToShow)
                     Surface(
                         modifier = Modifier.fillMaxSize(),
@@ -992,6 +1099,59 @@ private fun VaultItemDetailView(
                         vaultStore = vaultStore,
                         modifier = Modifier.fillMaxSize(),
                     )
+                }
+
+                if (canOpenLightbox) {
+                    if (canFlipTwoSides) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0xD6141210),
+                            border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(10.dp)
+                                .size(32.dp)
+                                .yorozuyaClickable(pressedScale = 0.92f, haptic = true) {
+                                    lightboxStartIndex = activePageIdx.coerceIn(0, lightboxItems.lastIndex)
+                                },
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CenterFocusWeak,
+                                    contentDescription = "查看大图",
+                                    tint = Color(0xFFEFE9DE),
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color(0xD6141210),
+                            border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CenterFocusWeak,
+                                    contentDescription = null,
+                                    tint = extColors.brandWarm,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    text = if (isPdfStage) "点击查看 PDF (${lightboxItems.size} 页)" else "点击查看大图",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color(0xFFEFE9DE),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1241,9 +1401,36 @@ private fun VaultItemDetailView(
                             val q = qaQuestion.trim()
                             scope.launch {
                                 busyText = "正在查阅文件条款…"
+                                val mode = PocketToolAiAssistEngine.resolveAssistMode(assistRuntime.config)
+                                val useLocalOcr = mode == ToolAssistModelMode.ON_DEVICE_LOCAL && !assistRuntime.config.toolAssistLocalVision
                                 val ocr = extractOcrForItem()
+                                val attachments = mutableListOf<AiMediaAttachment>()
+                                if (!useLocalOcr && item.pages.isNotEmpty()) {
+                                    withContext(Dispatchers.IO) {
+                                        item.pages.take(3).forEach { page ->
+                                            val f = vaultStore.resolvePageFile(page)
+                                            if (f.exists()) {
+                                                val pagesBytes = readCompressedJpegPages(context, Uri.fromFile(f), maxPdfPages = 3)
+                                                pagesBytes.forEachIndexed { idx, bytes ->
+                                                    if (attachments.size < 4) {
+                                                        attachments += AiMediaAttachment(
+                                                            mimeType = "image/jpeg",
+                                                            bytes = bytes,
+                                                            fileName = "${f.nameWithoutExtension}_qa_${idx + 1}.jpg",
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if (ocr.isBlank() && attachments.isEmpty() && item.pages.isNotEmpty()) {
+                                    busyText = null
+                                    Toast.makeText(context, "未能读取到该文件的文字或页面图片", Toast.LENGTH_SHORT).show()
+                                    return@launch
+                                }
                                 val (sys, user) = DocumentVaultEngine.buildContractQaPrompts(item, q, ocr)
-                                val res = assistRuntime.onAskAssistAi(sys, user, emptyList())
+                                val res = assistRuntime.onAskAssistAi(sys, user, attachments)
                                 busyText = null
                                 res.onSuccess { ans -> qaAnswer = ans }
                                     .onFailure { err -> Toast.makeText(context, err.message ?: "追问失败", Toast.LENGTH_SHORT).show() }
@@ -1268,6 +1455,38 @@ private fun VaultItemDetailView(
                 }
             }
         }
+    }
+
+    lightboxStartIndex?.let { startIdx ->
+        val detailFields = remember(item.id, item.extractedFields, item.expiryDate, item.pages.size) {
+            buildList {
+                if (item.expiryDate.isNotBlank()) {
+                    add(LightboxDetailField("到期日", item.expiryDate))
+                }
+                item.extractedFields.forEach { f ->
+                    add(LightboxDetailField(f.label, f.value))
+                }
+            }
+        }
+        YorozuyaImageLightbox(
+            items = lightboxItems,
+            initialIndex = startIdx,
+            title = item.title,
+            detailFields = detailFields,
+            summaryText = item.aiSummary,
+            onDownload = {
+                scope.launch {
+                    vaultStore.exportOriginalsToDownloads(item)
+                        .onSuccess { cnt ->
+                            Toast.makeText(context, "已保存 $cnt 份原件到 Downloads/Yorozuya", Toast.LENGTH_SHORT).show()
+                        }
+                        .onFailure { err ->
+                            Toast.makeText(context, err.message ?: "导出失败", Toast.LENGTH_SHORT).show()
+                        }
+                }
+            },
+            onDismissRequest = { lightboxStartIndex = null },
+        )
     }
 
     if (confirmDelete) {
@@ -1442,7 +1661,7 @@ private fun AddVaultItemDialog(
                     toolTitle = "添加到证件夹",
                     fields = vaultAddFields,
                     runtime = assistRuntime,
-                    placeholder = "粘贴证件/合同文字，或选一张证件照自动识别名称与到期日…",
+                    placeholder = "粘贴证件/合同文字，或选一张证件照 / PDF 自动识别名称与到期日…",
                     sensitiveLocalHint = true,
                     showReviewButton = false,
                     onApplyPatches = { patches ->
