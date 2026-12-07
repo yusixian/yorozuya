@@ -410,3 +410,41 @@ export const mapUsageEvents = pgTable(
     index("map_usage_events_profile_idx").on(table.cloudProfileId),
   ],
 );
+
+/**
+ * 云端下发的联网搜索配置（Brave Search 等，API Key 经 AES-256-GCM 加密存储）。
+ */
+export const cloudWebSearchProfiles = pgTable("cloud_web_search_profiles", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  providerType: text("provider_type").notNull().default("brave"), // "brave"
+  resultCount: integer("result_count").notNull().default(5),
+  encryptedApiKey: text("encrypted_api_key").notNull(),
+  apiKeyHint: text("api_key_hint").notNull().default("••••••••"),
+  note: text("note").notNull().default(""),
+  enabled: boolean("enabled").notNull().default(true),
+  configVersion: integer("config_version").notNull().default(1),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const userWebSearchAssignments = pgTable(
+  "user_web_search_assignments",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    profileId: text("profile_id")
+      .notNull()
+      .references(() => cloudWebSearchProfiles.id, { onDelete: "cascade" }),
+    isDefault: boolean("is_default").notNull().default(false),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("user_web_search_assignment_unique_idx").on(table.userId, table.profileId),
+    index("user_web_search_assignment_user_idx").on(table.userId),
+  ],
+);

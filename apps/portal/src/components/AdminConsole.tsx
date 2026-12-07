@@ -20,6 +20,7 @@ import {
   Trash2,
   Upload,
   Users,
+  Globe,
   X,
 } from "lucide-react";
 
@@ -32,6 +33,19 @@ import {
 } from "@/components/AiUsageDrawer";
 
 type AdminTab = "users" | "ai" | "storage" | "releases" | "bugs";
+
+interface WebSearchProfileRow {
+  id: string;
+  name: string;
+  providerType: "brave";
+  resultCount: number;
+  apiKeyHint: string;
+  note: string;
+  enabled: boolean;
+  configVersion: number;
+  updatedAt: string;
+  assignedUserIds: string[];
+}
 
 interface UserAiUsageBrief {
   totalTokens: number;
@@ -245,6 +259,16 @@ export function AdminConsole({
   const [usageDrawerUser, setUsageDrawerUser] = useState<UserRow | null>(null);
   const [invites, setInvites] = useState<InviteRow[]>([]);
   const [aiProfiles, setAiProfiles] = useState<AiProfileRow[]>([]);
+  const [webSearchProfiles, setWebSearchProfiles] = useState<WebSearchProfileRow[]>([]);
+  const [webSearchForm, setWebSearchForm] = useState({
+    id: "",
+    name: "",
+    resultCount: 5,
+    apiKey: "",
+    note: "",
+    enabled: true,
+    assignedUserIds: [] as string[],
+  });
   const [storageSettings, setStorageSettings] = useState<StorageSettingsView | null>(null);
   const [storageUsage, setStorageUsage] = useState<StorageUsageSummary | null>(null);
   const [releases, setReleases] = useState<ReleaseRow[]>([]);
@@ -334,10 +358,11 @@ export function AdminConsole({
     setLoading(true);
     try {
       const tzOffsetMin = new Date().getTimezoneOffset();
-      const [uRes, invRes, aiRes, stRes, relRes, ghRes, bugRes] = await Promise.all([
+      const [uRes, invRes, aiRes, wsRes, stRes, relRes, ghRes, bugRes] = await Promise.all([
         fetch(`/api/admin/users?usageDays=${usageDays}&tzOffsetMin=${tzOffsetMin}`),
         fetch("/api/admin/invites"),
         fetch("/api/admin/ai-configs"),
+        fetch("/api/admin/web-search-configs"),
         fetch("/api/admin/storage"),
         fetch("/api/admin/releases"),
         fetch("/api/admin/github-sync"),
@@ -347,10 +372,11 @@ export function AdminConsole({
         router.push("/login");
         return;
       }
-      const [uData, invData, aiData, stData, relData, ghData, bugData] = await Promise.all([
+      const [uData, invData, aiData, wsData, stData, relData, ghData, bugData] = await Promise.all([
         uRes.json(),
         invRes.json(),
         aiRes.json(),
+        wsRes.json(),
         stRes.json(),
         relRes.json(),
         ghRes.json(),
@@ -360,6 +386,7 @@ export function AdminConsole({
       setAiSummary(uData.aiSummary || null);
       setInvites(invData.invites || []);
       setAiProfiles(aiData.profiles || []);
+      setWebSearchProfiles(wsData.profiles || []);
       if (stData.settings) {
         setStorageSettings(stData.settings);
         setS3Form({
@@ -548,6 +575,47 @@ export function AdminConsole({
   async function handleDeleteAiConfig(id: string) {
     if (!window.confirm("确定删除此云端 AI 配置？已分配给用户的绑定也会移除。")) return;
     const res = await fetch(`/api/admin/ai-configs?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (!res.ok) return showToast("err", "删除失败");
+    showToast("ok", "已删除");
+    loadAll();
+  }
+
+  async function handleSaveWebSearchConfig(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch("/api/admin/web-search-configs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: webSearchForm.id || undefined,
+        name: webSearchForm.name,
+        providerType: "brave",
+        resultCount: Number(webSearchForm.resultCount) || 5,
+        apiKey: webSearchForm.apiKey || undefined,
+        note: webSearchForm.note,
+        enabled: webSearchForm.enabled,
+        assignedUserIds: webSearchForm.assignedUserIds,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) return showToast("err", data.error || "保存联网搜索配置失败");
+    setWebSearchForm({
+      id: "",
+      name: "",
+      resultCount: 5,
+      apiKey: "",
+      note: "",
+      enabled: true,
+      assignedUserIds: [],
+    });
+    showToast("ok", "云端 Brave 联网搜索配置已加密保存");
+    loadAll();
+  }
+
+  async function handleDeleteWebSearchConfig(id: string) {
+    if (!window.confirm("确定删除此云端联网搜索配置？已分配给用户的绑定也会移除。")) return;
+    const res = await fetch(`/api/admin/web-search-configs?id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
     if (!res.ok) return showToast("err", "删除失败");
     showToast("ok", "已删除");
     loadAll();
@@ -1103,6 +1171,7 @@ export function AdminConsole({
 
         {/* ======================== TAB 2: CLOUD AI ======================== */}
         {tab === "ai" && (
+          <div className="space-y-6">
           <div className="grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
             <section className="rounded-2xl border border-[#F4EFE6]/10 bg-[#1F1C18] p-5">
               <h2 className="text-base font-semibold">云端托管 AI 配置模板</h2>
@@ -1351,6 +1420,204 @@ export function AdminConsole({
                 {aiForm.id ? "保存更新（客户端下次同步自动更新）" : "保存云端 AI 配置"}
               </button>
             </form>
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
+            <section className="rounded-2xl border border-[#F4EFE6]/10 bg-[#1F1C18] p-5">
+              <div className="flex items-center gap-2">
+                <Globe className="h-4 w-4 text-[#D9A773]" />
+                <h2 className="text-base font-semibold">云端联网搜索配置（Brave Search）</h2>
+              </div>
+              <p className="mt-1 text-xs text-[#9C9387]">
+                API Key 使用服务端主密钥 AES-256-GCM 加密存库，客户端同步后可在「问问万事屋」使用 Brave 联网检索（本地设置仍优先）。
+              </p>
+
+              <div className="mt-4 space-y-3">
+                {webSearchProfiles.map((p) => (
+                  <div
+                    key={p.id}
+                    className="rounded-xl border border-[#F4EFE6]/10 bg-[#141210] p-4"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-medium text-[#F4EFE6]">{p.name}</span>
+                          <span className="rounded bg-[#28241F] px-2 py-0.5 font-mono text-[10px] text-[#D9A773]">
+                            Brave · {p.resultCount} 条/次
+                          </span>
+                          {!p.enabled && (
+                            <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] text-rose-300">
+                              已停用
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1 text-[11px] text-[#9C9387]">
+                          Key: {p.apiKeyHint} · 版本 v{p.configVersion} · 已分配 {p.assignedUserIds.length} 人
+                        </div>
+                        {p.note && <div className="mt-1 text-[11px] text-[#C8B9A6]">{p.note}</div>}
+                      </div>
+                      <div className="flex gap-1.5">
+                        <button
+                          onClick={() =>
+                            setWebSearchForm({
+                              id: p.id,
+                              name: p.name,
+                              resultCount: p.resultCount,
+                              apiKey: "",
+                              note: p.note,
+                              enabled: p.enabled,
+                              assignedUserIds: p.assignedUserIds,
+                            })
+                          }
+                          className="rounded-lg border border-[#F4EFE6]/15 px-2.5 py-1 text-[11px] text-[#E6DFD3]"
+                        >
+                          编辑
+                        </button>
+                        <button
+                          onClick={() => handleDeleteWebSearchConfig(p.id)}
+                          className="rounded-lg border border-rose-500/25 px-2 py-1 text-[11px] text-rose-300"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                {webSearchProfiles.length === 0 && (
+                  <div className="rounded-xl border border-dashed border-[#F4EFE6]/10 p-6 text-center text-xs text-[#9C9387]">
+                    尚未添加云端 Brave 联网搜索配置。
+                  </div>
+                )}
+              </div>
+            </section>
+
+            <form
+              onSubmit={handleSaveWebSearchConfig}
+              className="rounded-2xl border border-[#F4EFE6]/10 bg-[#1F1C18] p-5 space-y-3.5"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-semibold">
+                  {webSearchForm.id ? "编辑联网搜索配置" : "新增 Brave 联网搜索配置"}
+                </h2>
+                {webSearchForm.id && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setWebSearchForm({
+                        id: "",
+                        name: "",
+                        resultCount: 5,
+                        apiKey: "",
+                        note: "",
+                        enabled: true,
+                        assignedUserIds: [],
+                      })
+                    }
+                    className="text-xs text-[#9C9387] hover:text-[#F4EFE6]"
+                  >
+                    取消编辑
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs text-[#9C9387]">配置名称</label>
+                  <input
+                    required
+                    placeholder="例如：Brave 团队共享"
+                    value={webSearchForm.name}
+                    onChange={(e) => setWebSearchForm({ ...webSearchForm, name: e.target.value })}
+                    className="w-full rounded-xl border border-[#F4EFE6]/15 bg-[#141210] px-3 py-2 text-xs outline-none focus:border-[#D9A773]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-[#9C9387]">每次返回条数 (1-10)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={webSearchForm.resultCount}
+                    onChange={(e) =>
+                      setWebSearchForm({
+                        ...webSearchForm,
+                        resultCount: Math.min(10, Math.max(1, Number(e.target.value) || 5)),
+                      })
+                    }
+                    className="w-full rounded-xl border border-[#F4EFE6]/15 bg-[#141210] px-3 py-2 text-xs outline-none focus:border-[#D9A773]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs text-[#9C9387]">
+                  Brave Search API Key {webSearchForm.id ? "（留空则保持原加密 Key 不变）" : "（必填，将加密存储）"}
+                </label>
+                <input
+                  type="password"
+                  required={!webSearchForm.id}
+                  placeholder="BSA..."
+                  value={webSearchForm.apiKey}
+                  onChange={(e) => setWebSearchForm({ ...webSearchForm, apiKey: e.target.value })}
+                  className="w-full rounded-xl border border-[#F4EFE6]/15 bg-[#141210] px-3 py-2 font-mono text-xs outline-none focus:border-[#D9A773]"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs text-[#9C9387]">分配给用户（勾选后同步下发）</label>
+                <div className="max-h-28 overflow-y-auto rounded-xl border border-[#F4EFE6]/10 bg-[#141210] p-2 space-y-1">
+                  {users.map((u) => {
+                    const checked = webSearchForm.assignedUserIds.includes(u.id);
+                    return (
+                      <label
+                        key={u.id}
+                        className="flex items-center gap-2 text-xs text-[#D8D1C5] cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? [...webSearchForm.assignedUserIds, u.id]
+                              : webSearchForm.assignedUserIds.filter((id) => id !== u.id);
+                            setWebSearchForm({ ...webSearchForm, assignedUserIds: next });
+                          }}
+                        />
+                        <span>{u.name}</span>
+                        <span className="text-[11px] text-[#9C9387]">({u.email})</span>
+                      </label>
+                    );
+                  })}
+                  {users.length === 0 && (
+                    <div className="text-[11px] text-[#9C9387]">暂无用户</div>
+                  )}
+                </div>
+              </div>
+
+              <label className="inline-flex items-center gap-1.5 text-xs text-[#D8D1C5]">
+                <input
+                  type="checkbox"
+                  checked={webSearchForm.enabled}
+                  onChange={(e) => setWebSearchForm({ ...webSearchForm, enabled: e.target.checked })}
+                />
+                启用此配置
+              </label>
+
+              <input
+                placeholder="管理员备注（如：每月 2,000 次免费额度）"
+                value={webSearchForm.note}
+                onChange={(e) => setWebSearchForm({ ...webSearchForm, note: e.target.value })}
+                className="w-full rounded-xl border border-[#F4EFE6]/15 bg-[#141210] px-3 py-2 text-xs outline-none focus:border-[#D9A773]"
+              />
+
+              <button
+                type="submit"
+                className="w-full rounded-xl bg-[#EFE9DE] py-2.5 text-xs font-semibold text-[#161412]"
+              >
+                {webSearchForm.id ? "保存更新（客户端下次同步自动更新）" : "保存云端 Brave 搜索配置"}
+              </button>
+            </form>
+          </div>
           </div>
         )}
 

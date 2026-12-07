@@ -4,19 +4,22 @@ import { handleApiRoute, jsonOk } from "@/lib/http";
 import { getAssignedCloudMapProfiles } from "@/lib/map-configs";
 import { getLatestPublishedRelease } from "@/lib/releases";
 import { getEffectiveStorageConfig, getUserStorageBytes } from "@/lib/storage";
+import { getAssignedCloudWebSearchProfiles } from "@/lib/web-search-configs";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   return handleApiRoute(async () => {
     const ctx = await requireUserSession(request.headers);
-    const [aiProfiles, mapProfiles, latestRelease, usedBytes, storageCfg] = await Promise.all([
-      getAssignedCloudAiProfiles(ctx.user.id),
-      getAssignedCloudMapProfiles(ctx.user.id),
-      getLatestPublishedRelease("stable"),
-      getUserStorageBytes(ctx.user.id),
-      getEffectiveStorageConfig(),
-    ]);
+    const [aiProfiles, mapProfiles, webSearchProfiles, latestRelease, usedBytes, storageCfg] =
+      await Promise.all([
+        getAssignedCloudAiProfiles(ctx.user.id),
+        getAssignedCloudMapProfiles(ctx.user.id),
+        getAssignedCloudWebSearchProfiles(ctx.user.id),
+        getLatestPublishedRelease("stable"),
+        getUserStorageBytes(ctx.user.id),
+        getEffectiveStorageConfig(),
+      ]);
 
     return jsonOk({
       user: {
@@ -27,6 +30,7 @@ export async function GET(request: Request) {
       },
       aiProfiles,
       mapProfiles,
+      webSearchProfiles,
       latestRelease,
       storage: {
         usedBytes,

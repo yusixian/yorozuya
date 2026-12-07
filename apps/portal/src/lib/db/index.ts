@@ -313,6 +313,32 @@ CREATE TABLE IF NOT EXISTS "map_usage_events" (
 );
 CREATE INDEX IF NOT EXISTS "map_usage_events_user_occurred_idx" ON "map_usage_events" ("user_id", "occurred_at");
 CREATE INDEX IF NOT EXISTS "map_usage_events_profile_idx" ON "map_usage_events" ("cloud_profile_id");
+
+CREATE TABLE IF NOT EXISTS "cloud_web_search_profiles" (
+  "id" text PRIMARY KEY NOT NULL,
+  "name" text NOT NULL,
+  "provider_type" text NOT NULL DEFAULT 'brave',
+  "result_count" integer NOT NULL DEFAULT 5,
+  "encrypted_api_key" text NOT NULL,
+  "api_key_hint" text NOT NULL DEFAULT '••••••••',
+  "note" text NOT NULL DEFAULT '',
+  "enabled" boolean NOT NULL DEFAULT true,
+  "config_version" integer NOT NULL DEFAULT 1,
+  "created_at" timestamp NOT NULL DEFAULT now(),
+  "updated_at" timestamp NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS "user_web_search_assignments" (
+  "id" text PRIMARY KEY NOT NULL,
+  "user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+  "profile_id" text NOT NULL REFERENCES "cloud_web_search_profiles"("id") ON DELETE CASCADE,
+  "is_default" boolean NOT NULL DEFAULT false,
+  "active" boolean NOT NULL DEFAULT true,
+  "created_at" timestamp NOT NULL DEFAULT now(),
+  "updated_at" timestamp NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "user_web_search_assignment_unique_idx" ON "user_web_search_assignments" ("user_id", "profile_id");
+CREATE INDEX IF NOT EXISTS "user_web_search_assignment_user_idx" ON "user_web_search_assignments" ("user_id");
 `;
 
 /**
