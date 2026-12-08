@@ -142,6 +142,7 @@ class AppContainer(context: Context) {
             aiClient = aiClient,
             mediaRootDir = mediaRootDir,
             localTranslateEngine = localTranslateEngine,
+            quickEntryRepository = quickEntryRepository,
         )
     }
 

@@ -224,4 +224,28 @@ class QuickEntryAndLedgerTest {
         assertEquals(1, OmnibookFeedBuilder.buildFeed(quick, records, OmnibookFilter.VISION, "").size)
         assertEquals(1, OmnibookFeedBuilder.buildFeed(quick, records, OmnibookFilter.AUDIO, "").size)
     }
+
+    @Test
+    fun lensQuickNoteAmountParser_extractsJpyAndCnyWithCategory() {
+        val jpy = dev.yorozuya.app.tools.lens.ScreenTranslationEngine.parseQuickNoteAmount(
+            rawAmountHint = "¥1,280円",
+            tags = listOf("餐饮", "探店"),
+            jpyToCnyRate = 0.05,
+        )
+        assertNotNull(jpy)
+        assertEquals(1280.0, jpy!!.value, 0.01)
+        assertEquals("JPY", jpy.currency)
+        assertEquals("餐饮", jpy.category)
+
+        val cny = dev.yorozuya.app.tools.lens.ScreenTranslationEngine.parseQuickNoteAmount(
+            rawAmountHint = "68.5元",
+            tags = listOf("宠物"),
+            jpyToCnyRate = 0.05,
+        )
+        assertNotNull(cny)
+        assertEquals(68.5, cny!!.value, 0.01)
+        assertEquals("CNY", cny.currency)
+        assertEquals("宠物", cny.category)
+        assertEquals(1370.0, cny.jpyEquivalent ?: 0.0, 0.1)
+    }
 }

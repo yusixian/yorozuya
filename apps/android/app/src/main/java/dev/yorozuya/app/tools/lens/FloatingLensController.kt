@@ -2848,20 +2848,23 @@ object FloatingLensController {
                                 val st = quickNoteUiState.value
                                 quickNoteUiState.value = st.copy(saving = true)
                                 scope.launch {
-                                    val res = container.screenTranslationEngine.saveQuickNoteRecord(
+                                    val rate = runCatching { container.pocketToolConfigStore.currentConfig().jpyToCnyRate }
+                                        .getOrDefault(0.048)
+                                    val res = container.screenTranslationEngine.saveQuickNoteEntry(
                                         title = st.title,
                                         isTodo = st.isTodo,
                                         timeHint = st.timeHint,
                                         amountHint = st.amountHint,
                                         noteBody = st.noteBody,
                                         tags = st.selectedTags.toList(),
+                                        jpyToCnyRate = rate,
                                     )
                                     quickNoteUiState.value = quickNoteUiState.value.copy(
                                         saving = false,
                                         saved = res.isSuccess,
                                     )
                                     if (res.isSuccess) {
-                                        Toast.makeText(ctx, "已存入万事屋", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(ctx, "已存入万事记", Toast.LENGTH_SHORT).show()
                                         delay(420L)
                                         dismissStage()
                                     } else {
@@ -2947,16 +2950,19 @@ object FloatingLensController {
                                 val st = quickNoteUiState.value
                                 quickNoteUiState.value = st.copy(saving = true)
                                 scope.launch {
-                                    val res = container.screenTranslationEngine.saveQuickNoteRecord(
+                                    val rate = runCatching { container.pocketToolConfigStore.currentConfig().jpyToCnyRate }
+                                        .getOrDefault(0.048)
+                                    val res = container.screenTranslationEngine.saveQuickNoteEntry(
                                         title = st.title,
                                         isTodo = st.isTodo,
                                         timeHint = st.timeHint,
                                         amountHint = st.amountHint,
                                         noteBody = st.noteBody,
                                         tags = st.selectedTags.toList(),
+                                        jpyToCnyRate = rate,
                                     )
                                     quickNoteUiState.value = quickNoteUiState.value.copy(saving = false, saved = res.isSuccess)
-                                    Toast.makeText(ctx, if (res.isSuccess) "已写入万事屋" else "保存失败", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(ctx, if (res.isSuccess) "已写入万事记" else "保存失败", Toast.LENGTH_SHORT).show()
                                 }
                             },
                             onBackToRadial = { openRadialMenu() },
@@ -3275,7 +3281,15 @@ object FloatingLensController {
 
     private fun speakJapanese(context: Context, text: String) {
         if (text.isBlank()) return
-        JapaneseTtsPlayer.toggleSpeak(context, text, slow = false)
+        val lang = if (
+            dev.yorozuya.app.core.translate.LocalTranslateEngine.resolveMlKitSourceLanguage(text) ==
+            com.google.mlkit.nl.translate.TranslateLanguage.CHINESE
+        ) {
+            dev.yorozuya.app.core.speech.TtsLang.ZH
+        } else {
+            dev.yorozuya.app.core.speech.TtsLang.JA
+        }
+        JapaneseTtsPlayer.toggleSpeak(context, text, slow = false, lang = lang)
     }
 
     private fun getScreenSizePx(context: Context): Pair<Int, Int> {

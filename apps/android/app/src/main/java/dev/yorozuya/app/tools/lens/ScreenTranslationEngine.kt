@@ -14,6 +14,12 @@ import dev.yorozuya.app.core.model.MediaKind
 import dev.yorozuya.app.core.model.ProviderProfile
 import dev.yorozuya.app.core.model.RecordStatus
 import dev.yorozuya.app.core.model.RecordToolType
+import dev.yorozuya.app.core.quickentry.QuickEntry
+import dev.yorozuya.app.core.quickentry.QuickEntryAmount
+import dev.yorozuya.app.core.quickentry.QuickEntryKind
+import dev.yorozuya.app.core.quickentry.QuickEntryRepository
+import dev.yorozuya.app.core.quickentry.QuickEntrySourceRef
+import dev.yorozuya.app.core.quickentry.QuickEntrySourceType
 import dev.yorozuya.app.core.translate.LocalTranslateEngine
 import dev.yorozuya.app.core.util.HashUtil
 import dev.yorozuya.app.core.util.TimeUtil
@@ -44,6 +50,7 @@ class ScreenTranslationEngine(
     private val mediaRootDir: File,
     private val localTranslateEngine: LocalTranslateEngine = LocalTranslateEngine(),
     private val cache: TranslationLruCache = TranslationLruCache(),
+    private val quickEntryRepository: QuickEntryRepository? = null,
 ) {
 
     fun cacheSize(): Int = cache.size()
@@ -663,7 +670,62 @@ class ScreenTranslationEngine(
     }
 
     /**
-     * 面向悬浮「速记 & 待办」浮卡：将结构化笔记/待办直接写入万事屋记录本。
+     * 面向悬浮「速记 & 待办」浮卡：直接写入全量 AI 万事记（Room `quick_entries`），
+     * 让悬浮窗记录的待办、花销与笔记原生出现在万事记对应筛选与月度账本中，并可被 `@手账待办` 检索。
+     */
+    suspend fun saveQuickNoteEntry(
+        title: String,
+        isTodo: Boolean,
+        timeHint: String,
+        amountHint: String,
+        noteBody: String,
+        tags: List<String>,
+        jpyToCnyRate: Double = 0.048,
+    ): Result<QuickEntry> = withContext(Dispatchers.IO) {
+        val repo = quickEntryRepository
+            ?: return@withContext Result.failure(IllegalStateException("万事记仓储未初始化"))
+        runCatching {
+            val now = TimeUtil.nowIsoUtc()
+            val cleanTitle = title.trim().ifBlank { if (isTodo) "悬浮速记待办" else "悬浮速记" }
+            val cleanTags = tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            val parsedAmount = parseQuickNoteAmount(amountHint, cleanTags, jpyToCnyRate)
+            val kind = when {
+                isTodo -> QuickEntryKind.TODO
+                parsedAmount != null -> QuickEntryKind.EXPENSE
+                else -> QuickEntryKind.NOTE
+            }
+            val domain = cleanTags.firstOrNull()
+                ?: when (kind) {
+                    QuickEntryKind.TODO -> "待办"
+                    QuickEntryKind.EXPENSE -> parsedAmount?.category ?: "餐饮"
+                    else -> "悬浮速记"
+                }
+            val attrs = linkedMapOf<String, String>()
+            if (cleanTags.size > 1) {
+                attrs["标签"] = cleanTags.drop(1).take(2).joinToString(" · ")
+            }
+            if (isTodo && amountHint.isNotBlank()) {
+                attrs["金额"] = amountHint.trim().take(20)
+            }
+            val entry = QuickEntry(
+                id = UuidV7.generate(),
+                kind = kind,
+                domain = domain,
+                title = cleanTitle.take(60),
+                body = noteBody.trim(),
+                attributes = attrs,
+                amount = parsedAmount,
+                dueAt = timeHint.trim().takeIf { it.isNotEmpty() },
+                sourceRef = QuickEntrySourceRef(sourceType = QuickEntrySourceType.LENS),
+                createdAt = now,
+                updatedAt = now,
+            )
+            repo.saveEntry(entry)
+        }
+    }
+
+    /**
+     * 面向悬浮「速记 & 待办」浮卡：将结构化笔记/待办直接写入万事屋记录本（兼容旧调用）。
      */
     suspend fun saveQuickNoteRecord(
         title: String,
@@ -812,6 +874,29 @@ class ScreenTranslationEngine(
                 furiganaLine = furigana,
                 backTranslation = backTranslation,
                 engineTag = "AI 精译",
+            )
+        }
+
+        internal fun parseQuickNoteAmount(
+            rawAmountHint: String,
+            tags: List<String>,
+            jpyToCnyRate: Double,
+        ): QuickEntryAmount? {
+            val cleaned = rawAmountHint.trim()
+            if (cleaned.isEmpty()) return null
+            val numMatch = Regex("([0-9,]+(?:\\.\\d{1,2})?)").find(cleaned) ?: return null
+            val value = numMatch.groupValues[1].replace(",", "").toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+            val isCny = listOf("CNY", "RMB", "人民币", "元", "块").any { cleaned.contains(it, ignoreCase = true) }
+            val currency = if (isCny) "CNY" else "JPY"
+            val safeRate = jpyToCnyRate.coerceIn(0.005, 1.0)
+            val jpyEq = if (isCny) value / safeRate else value
+            val knownCats = setOf("餐饮", "日用", "交通", "宠物", "医疗", "居住", "购物")
+            val category = tags.firstOrNull { it in knownCats } ?: "其他"
+            return QuickEntryAmount(
+                value = value,
+                currency = currency,
+                category = category,
+                jpyEquivalent = jpyEq,
             )
         }
 
