@@ -17,8 +17,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ProviderProfileEntity::class,
         CustomPromptPresetEntity::class,
         RequestLogEntity::class,
+        QuickEntryEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class YorozuyaDatabase : RoomDatabase() {
@@ -26,6 +27,7 @@ abstract class YorozuyaDatabase : RoomDatabase() {
     abstract fun providerProfileDao(): ProviderProfileDao
     abstract fun customPromptPresetDao(): CustomPromptPresetDao
     abstract fun requestLogDao(): RequestLogDao
+    abstract fun quickEntryDao(): QuickEntryDao
 
     companion object {
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -72,12 +74,49 @@ abstract class YorozuyaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `quick_entries` (
+                        `id` TEXT NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `domain` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `body` TEXT NOT NULL,
+                        `attributesJson` TEXT NOT NULL,
+                        `amountValue` REAL,
+                        `amountCurrency` TEXT,
+                        `amountCategory` TEXT,
+                        `amountJpyEquivalent` REAL,
+                        `dueAt` TEXT,
+                        `completedAt` TEXT,
+                        `placeRefJson` TEXT,
+                        `sourceType` TEXT,
+                        `sourceRecordId` TEXT,
+                        `sourceMediaPath` TEXT,
+                        `sourceSha256` TEXT,
+                        `checklistJson` TEXT NOT NULL DEFAULT '[]',
+                        `externalLinksJson` TEXT NOT NULL DEFAULT '{}',
+                        `createdAt` TEXT NOT NULL,
+                        `updatedAt` TEXT NOT NULL,
+                        `deletedAt` TEXT,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_quick_entries_updatedAt` ON `quick_entries` (`updatedAt`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_quick_entries_kind` ON `quick_entries` (`kind`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_quick_entries_deletedAt` ON `quick_entries` (`deletedAt`)")
+            }
+        }
+
         fun create(context: Context): YorozuyaDatabase = Room.databaseBuilder(
             context.applicationContext,
             YorozuyaDatabase::class.java,
             "yorozuya.db",
         )
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .build()
     }
 }

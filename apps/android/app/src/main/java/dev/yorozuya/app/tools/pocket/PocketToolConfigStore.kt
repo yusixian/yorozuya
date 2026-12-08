@@ -367,6 +367,16 @@ class PocketToolConfigStore(private val context: Context) {
             }
             next = next.copy(enabledToolIds = updatedEnabled, seededPlacesToolsV1 = true)
         }
+        if (!next.seededF2fToolV2) {
+            val updatedEnabled = if (PocketToolIds.FACE_TO_FACE in next.enabledToolIds) {
+                next.enabledToolIds
+            } else {
+                val head = next.enabledToolIds.take(3)
+                val tail = next.enabledToolIds.drop(3)
+                head + PocketToolIds.FACE_TO_FACE + tail
+            }
+            next = next.copy(enabledToolIds = updatedEnabled, seededF2fToolV2 = true)
+        }
         return next
     }
 }
@@ -377,6 +387,15 @@ class PocketToolConfigStore(private val context: Context) {
 object PocketToolRegistry {
 
     val builtinDescriptors: List<PocketToolDescriptor> = listOf(
+        PocketToolDescriptor(
+            id = PocketToolIds.FACE_TO_FACE,
+            title = "面对面双语同传",
+            shortTitle = "面对面同传",
+            subtitle = "中 ⇄ 日自动识别、180° 分屏与 AI 丝滑语音播报",
+            badge = "中⇄日 · 播报",
+            iconKey = "translate",
+            group = BuiltinToolGroup.OFFLINE_NATIVE,
+        ),
         PocketToolDescriptor(
             id = PocketToolIds.ASK_YOROZUYA,
             title = "问问万事屋",

@@ -92,6 +92,7 @@ fun AskYorozuyaScreen(
     engine: AskYorozuyaEngine,
     placeRepository: PlaceRepository,
     initialDraft: String? = null,
+    initialContexts: Set<LocalContextKind> = emptySet(),
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalYorozuyaColors.current
@@ -101,7 +102,7 @@ fun AskYorozuyaScreen(
 
     val turns = remember { mutableStateListOf<AskChatTurn>() }
     var inputText by remember(initialDraft) { mutableStateOf(initialDraft.orEmpty()) }
-    var selectedContexts by remember { mutableStateOf<Set<LocalContextKind>>(emptySet()) }
+    var selectedContexts by remember(initialContexts) { mutableStateOf(initialContexts) }
     var activeProgress by remember { mutableStateOf<String?>(null) }
     var streamingJob by remember { mutableStateOf<Job?>(null) }
     var inspectingPlace by remember { mutableStateOf<PlaceSummary?>(null) }

@@ -120,6 +120,13 @@ fun PocketToolsHubScreen(
     modelCatalog: ProviderModelCatalog,
     askYorozuyaEngine: dev.yorozuya.app.core.places.AskYorozuyaEngine? = null,
     placeRepository: dev.yorozuya.app.core.places.PlaceRepository? = null,
+    liveSubtitleTranslator: dev.yorozuya.app.core.speech.LiveSubtitleTranslator? = null,
+    speechModelManager: dev.yorozuya.app.core.speech.SpeechModelManager? = null,
+    activeAsrModelId: String = dev.yorozuya.app.core.speech.SpeechModelCatalog.SENSE_VOICE_ID,
+    isTabletop: Boolean = false,
+    initialAskDraft: String? = null,
+    initialAskContexts: Set<dev.yorozuya.app.core.places.LocalContextKind> = emptySet(),
+    onSaveF2fTurnToOmnibook: (dev.yorozuya.app.core.speech.F2fTurn) -> Unit = {},
     imagePreprocessor: ImagePreprocessor,
     hasAiProvider: Boolean,
     screenLensActive: Boolean,
@@ -329,11 +336,26 @@ fun PocketToolsHubScreen(
 
                 Box(modifier = Modifier.weight(1f)) {
                     when (desc.id) {
+                        PocketToolIds.FACE_TO_FACE -> {
+                            if (liveSubtitleTranslator != null) {
+                                dev.yorozuya.app.tools.f2f.FaceToFaceInterpreterScreen(
+                                    translator = liveSubtitleTranslator,
+                                    speechModelManager = speechModelManager,
+                                    activeAsrModelId = activeAsrModelId,
+                                    isTabletop = isTabletop,
+                                    onSaveTurnToOmnibook = onSaveF2fTurnToOmnibook,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+
                         PocketToolIds.ASK_YOROZUYA -> {
                             if (askYorozuyaEngine != null && placeRepository != null) {
                                 dev.yorozuya.app.tools.ask.AskYorozuyaScreen(
                                     engine = askYorozuyaEngine,
                                     placeRepository = placeRepository,
+                                    initialDraft = initialAskDraft,
+                                    initialContexts = initialAskContexts,
                                 )
                             }
                         }

@@ -1,0 +1,102 @@
+[
+  {
+    "id": "0194b7d0-1000-7000-8000-000000000001",
+    "kind": "todo",
+    "domain": "行政",
+    "title": "区役所办住民票",
+    "body": "携带在留卡或マイナンバー卡前往 2F 住民户籍窗口办理含本籍记载的住民票 1 份。",
+    "attributes": {
+      "窗口": "2F 住民户籍",
+      "费用": "¥300"
+    },
+    "amount": null,
+    "dueAt": "今天 15:00",
+    "completedAt": null,
+    "placeRef": {
+      "placeId": "ChIJ_demo_shibuya_ward",
+      "name": "渋谷区役所 本庁舎",
+      "address": "東京都渋谷区宇田川町 1-1",
+      "phoneNumber": "03-3463-1211",
+      "rating": 3.9,
+      "userRatingCount": 418,
+      "openNow": true,
+      "weekdayDescriptions": [
+        "月曜〜金曜: 08:30 – 17:00",
+        "土曜・日曜: 休業"
+      ],
+      "latitude": 35.664,
+      "longitude": 139.6982,
+      "googleMapsUri": null
+    },
+    "sourceRef": {
+      "sourceType": "quick",
+      "recordId": null,
+      "mediaRelativePath": null,
+      "sha256": null
+    },
+    "checklist": [
+      { "id": "chk-1", "text": "在留卡（原件）", "done": true },
+      { "id": "chk-2", "text": "住民票交付申请书", "done": false }
+    ],
+    "externalLinks": {},
+    "createdAt": "2026-12-08T01:30:00Z",
+    "updatedAt": "2026-12-08T01:30:00Z",
+    "deletedAt": null
+  },
+  {
+    "id": "0194b7d0-2000-7000-8000-000000000002",
+    "kind": "expense",
+    "domain": "餐饮",
+    "title": "ローソン 新宿西口",
+    "body": "咖啡与饭团两份。",
+    "attributes": {
+      "分类": "便利店"
+    },
+    "amount": {
+      "value": 1280,
+      "currency": "JPY",
+      "category": "餐饮",
+      "jpyEquivalent": 1280
+    },
+    "dueAt": null,
+    "completedAt": null,
+    "placeRef": null,
+    "sourceRef": {
+      "sourceType": "vision",
+      "recordId": null,
+      "mediaRelativePath": null,
+      "sha256": null
+    },
+    "checklist": [],
+    "externalLinks": {},
+    "createdAt": "2026-12-08T02:20:00Z",
+    "updatedAt": "2026-12-08T02:20:00Z",
+    "deletedAt": null
+  },
+  {
+    "id": "0194b7d0-3000-7000-8000-000000000003",
+    "kind": "fragment",
+    "domain": "宠物",
+    "title": "みかん · 体内外驱虫",
+    "body": "滴药后 48 小时内不洗澡，食欲正常。",
+    "attributes": {
+      "体重": "4.3 kg",
+      "次回": "1/08"
+    },
+    "amount": null,
+    "dueAt": null,
+    "completedAt": null,
+    "placeRef": null,
+    "sourceRef": {
+      "sourceType": "quick",
+      "recordId": null,
+      "mediaRelativePath": null,
+      "sha256": null
+    },
+    "checklist": [],
+    "externalLinks": {},
+    "createdAt": "2026-12-08T00:15:00Z",
+    "updatedAt": "2026-12-08T00:15:00Z",
+    "deletedAt": null
+  }
+]

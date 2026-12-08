@@ -25,8 +25,19 @@ import androidx.compose.ui.unit.height
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.yorozuya.app.core.data.db.RequestLogEntity
+import dev.yorozuya.app.core.quickentry.QuickEntry
+import dev.yorozuya.app.core.quickentry.QuickEntryAmount
+import dev.yorozuya.app.core.quickentry.QuickEntryKind
+import dev.yorozuya.app.core.quickentry.QuickEntryRepository
+import dev.yorozuya.app.core.speech.F2fSpeakerSide
+import dev.yorozuya.app.core.speech.F2fTurn
+import dev.yorozuya.app.core.speech.F2fTurnStatus
+import dev.yorozuya.app.core.speech.F2fUiState
+import dev.yorozuya.app.core.speech.F2fViewMode
+import dev.yorozuya.app.core.speech.TranslationTone
 import dev.yorozuya.app.core.theme.YorozuyaTheme
 import dev.yorozuya.app.core.translate.OfflinePackStatus
+import dev.yorozuya.app.tools.f2f.FaceToFaceInterpreterContent
 import dev.yorozuya.app.tools.lens.LensOcrEngineType
 import dev.yorozuya.app.tools.lens.LensSettingsBlocks
 import dev.yorozuya.app.tools.lens.OcrModelInstallState
@@ -35,9 +46,13 @@ import dev.yorozuya.app.tools.lens.ScreenLensConfig
 import dev.yorozuya.app.ui.components.YorozuyaDialog
 import dev.yorozuya.app.ui.components.YorozuyaGhostButton
 import dev.yorozuya.app.ui.components.YorozuyaIvoryButton
+import dev.yorozuya.app.ui.omnibook.MonthlyLedgerCard
+import dev.yorozuya.app.ui.omnibook.OmnibookQuickCaptureBar
+import dev.yorozuya.app.ui.omnibook.OmnibookQuickEntryRow
 import dev.yorozuya.app.ui.settings.AiUsagePanel
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneOffset
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -290,6 +305,288 @@ class UiLayoutAndSnapshotTest {
             .getUnclippedBoundsInRoot().height
         assertTrue("「云端」标签高度异常($cloudBadgeHeight)，疑似发生折行", cloudBadgeHeight <= 24.dp)
 
+        composeRule.onRoot().captureRoboImage(roborazziOptions = crossPlatformOptions)
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun phonePortrait_omnibookHubAndLedger_dark() {
+        val sampleEntries = listOf(
+            QuickEntry(
+                id = "t1",
+                kind = QuickEntryKind.TODO,
+                domain = "宠物",
+                title = "带豆花去渋谷動物病院打疫苗",
+                dueAt = "明天 10:00",
+                createdAt = "2026-12-08T02:00:00Z",
+                updatedAt = "2026-12-08T02:00:00Z",
+            ),
+            QuickEntry(
+                id = "e1",
+                kind = QuickEntryKind.EXPENSE,
+                domain = "餐饮",
+                title = "ローソン 新宿西口",
+                amount = QuickEntryAmount(value = 980.0, currency = "JPY", category = "餐饮"),
+                createdAt = "2026-12-08T03:20:00Z",
+                updatedAt = "2026-12-08T03:20:00Z",
+            ),
+            QuickEntry(
+                id = "e2",
+                kind = QuickEntryKind.EXPENSE,
+                domain = "交通",
+                title = "Suica 充值",
+                amount = QuickEntryAmount(value = 3000.0, currency = "JPY", category = "交通"),
+                createdAt = "2026-12-07T08:00:00Z",
+                updatedAt = "2026-12-07T08:00:00Z",
+            ),
+            QuickEntry(
+                id = "f1",
+                kind = QuickEntryKind.FRAGMENT,
+                domain = "垃圾日",
+                title = "世田谷区可燃垃圾",
+                attributes = mapOf("周期" to "周一·周四", "投放" to "8:00 前"),
+                createdAt = "2026-12-06T09:00:00Z",
+                updatedAt = "2026-12-06T09:00:00Z",
+            ),
+        )
+        val ledger = QuickEntryRepository.computeMonthlyLedger(
+            entries = sampleEntries,
+            year = 2026,
+            month = 12,
+            jpyToCnyRate = 0.048,
+            zoneId = ZoneOffset.UTC,
+        )
+
+        composeRule.setContent {
+            YorozuyaTheme(darkTheme = true) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(14.dp),
+                ) {
+                    MonthlyLedgerCard(
+                        summary = ledger,
+                        primaryCurrency = "JPY",
+                        selectedCategory = null,
+                        onToggleCurrency = {},
+                        onShiftMonth = {},
+                        onSelectCategory = {},
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 8.dp),
+                    ) {
+                        sampleEntries.forEachIndexed { idx, entry ->
+                            OmnibookQuickEntryRow(
+                                entry = entry,
+                                selected = idx == 0,
+                                showTopDivider = idx > 0,
+                                jpyToCnyRate = 0.048,
+                                onToggleTodo = {},
+                                onClick = {},
+                            )
+                        }
+                    }
+                    OmnibookQuickCaptureBar(
+                        value = "",
+                        onValueChange = {},
+                        isListeningVoice = false,
+                        attachedImageCount = 0,
+                        isParsing = false,
+                        onToggleVoice = {},
+                        onPickImage = {},
+                        onClearAttachments = {},
+                        onSubmit = {},
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("2026年12月").assertIsDisplayed()
+        composeRule.onNodeWithText("带豆花去渋谷動物病院打疫苗").assertIsDisplayed()
+        composeRule.onNodeWithText("ローソン 新宿西口").assertIsDisplayed()
+        composeRule.onNodeWithText("投放 8:00 前").assertIsDisplayed()
+
+        composeRule.onRoot().captureRoboImage(roborazziOptions = crossPlatformOptions)
+    }
+
+    @Test
+    @Config(qualifiers = "w340dp-h780dp-xhdpi")
+    fun foldableNarrowPane_omnibookLedger_lightTheme() {
+        val sampleEntries = listOf(
+            QuickEntry(
+                id = "e1",
+                kind = QuickEntryKind.EXPENSE,
+                domain = "餐饮",
+                title = "下北沢咖啡",
+                amount = QuickEntryAmount(value = 650.0, currency = "JPY", category = "餐饮"),
+                createdAt = "2026-12-08T03:00:00Z",
+                updatedAt = "2026-12-08T03:00:00Z",
+            ),
+            QuickEntry(
+                id = "e2",
+                kind = QuickEntryKind.EXPENSE,
+                domain = "日用",
+                title = "药妆采购",
+                amount = QuickEntryAmount(value = 2480.0, currency = "JPY", category = "日用"),
+                createdAt = "2026-12-08T05:00:00Z",
+                updatedAt = "2026-12-08T05:00:00Z",
+            ),
+        )
+        val ledger = QuickEntryRepository.computeMonthlyLedger(
+            entries = sampleEntries,
+            year = 2026,
+            month = 12,
+            jpyToCnyRate = 0.048,
+            zoneId = ZoneOffset.UTC,
+        )
+
+        composeRule.setContent {
+            YorozuyaTheme(darkTheme = false) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(12.dp),
+                ) {
+                    MonthlyLedgerCard(
+                        summary = ledger,
+                        primaryCurrency = "CNY",
+                        selectedCategory = "日用",
+                        onToggleCurrency = {},
+                        onShiftMonth = {},
+                        onSelectCategory = {},
+                    )
+                    sampleEntries.forEachIndexed { idx, entry ->
+                        OmnibookQuickEntryRow(
+                            entry = entry,
+                            selected = false,
+                            showTopDivider = idx > 0,
+                            jpyToCnyRate = 0.048,
+                            onToggleTodo = {},
+                            onClick = {},
+                        )
+                    }
+                }
+            }
+        }
+
+        val currencyPillHeight = composeRule.onNodeWithText("CNY ⇄ JPY", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot().height
+        assertTrue("币种切换胶囊在窄栏发生折行($currencyPillHeight)", currencyPillHeight <= 28.dp)
+
+        composeRule.onRoot().captureRoboImage(roborazziOptions = crossPlatformOptions)
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun phonePortrait_f2fSplit180_dark() {
+        val state = F2fUiState(
+            viewMode = F2fViewMode.SPLIT_180,
+            tone = TranslationTone.POLITE,
+            useAiRefinement = true,
+            autoSpeak = true,
+            turns = listOf(
+                F2fTurn(
+                    id = "turn1",
+                    speakerSide = F2fSpeakerSide.SELF,
+                    sourceLang = "zh",
+                    targetLang = "ja",
+                    sourceText = "请问可以刷信用卡吗？",
+                    offlineDraft = "クレジットカード使えますか",
+                    translatedText = "すみません、クレジットカードは使えますでしょうか？",
+                    status = F2fTurnStatus.AI_DONE,
+                ),
+                F2fTurn(
+                    id = "turn2",
+                    speakerSide = F2fSpeakerSide.PARTNER,
+                    sourceLang = "ja",
+                    targetLang = "zh-Hans",
+                    sourceText = "はい、タッチ決済もご利用いただけます。",
+                    offlineDraft = "可以，也支持感应支付。",
+                    translatedText = "可以的，也支持非接触刷卡支付。",
+                    status = F2fTurnStatus.AI_DONE,
+                ),
+            ),
+        )
+
+        composeRule.setContent {
+            YorozuyaTheme(darkTheme = true) {
+                FaceToFaceInterpreterContent(
+                    state = state,
+                    isTabletop = false,
+                    onToggleMic = {},
+                    onSubmitTyped = { _, _ -> },
+                    onSetViewMode = {},
+                    onToggleTone = {},
+                    onToggleAi = {},
+                    onToggleAutoSpeak = {},
+                    onReplayTurn = {},
+                    onSaveTurnToOmnibook = {},
+                    onClearHistory = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("すみません、クレジットカードは使えますでしょうか？").assertIsDisplayed()
+        composeRule.onNodeWithText("可以的，也支持非接触刷卡支付。").assertIsDisplayed()
+
+        composeRule.onRoot().captureRoboImage(roborazziOptions = crossPlatformOptions)
+    }
+
+    @Test
+    @Config(qualifiers = "w840dp-h680dp-xhdpi")
+    fun foldableExpanded_f2fDualPane_light() {
+        val state = F2fUiState(
+            viewMode = F2fViewMode.STREAM,
+            tone = TranslationTone.POLITE,
+            useAiRefinement = true,
+            autoSpeak = true,
+            turns = listOf(
+                F2fTurn(
+                    id = "turn1",
+                    speakerSide = F2fSpeakerSide.SELF,
+                    sourceLang = "zh",
+                    targetLang = "ja",
+                    sourceText = "麻烦要一杯冰美式，少冰。",
+                    translatedText = "アイスアメリカーノを氷少なめでお願いします。",
+                    status = F2fTurnStatus.AI_DONE,
+                ),
+                F2fTurn(
+                    id = "turn2",
+                    speakerSide = F2fSpeakerSide.PARTNER,
+                    sourceLang = "ja",
+                    targetLang = "zh-Hans",
+                    sourceText = "かしこまりました。店内でお召し上がりですか？",
+                    translatedText = "好的，请问是在店里喝吗？",
+                    status = F2fTurnStatus.AI_DONE,
+                ),
+            ),
+        )
+
+        composeRule.setContent {
+            YorozuyaTheme(darkTheme = false) {
+                FaceToFaceInterpreterContent(
+                    state = state,
+                    isTabletop = false,
+                    onToggleMic = {},
+                    onSubmitTyped = { _, _ -> },
+                    onSetViewMode = {},
+                    onToggleTone = {},
+                    onToggleAi = {},
+                    onToggleAutoSpeak = {},
+                    onReplayTurn = {},
+                    onSaveTurnToOmnibook = {},
+                    onClearHistory = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("对话 · 2").assertIsDisplayed()
         composeRule.onRoot().captureRoboImage(roborazziOptions = crossPlatformOptions)
     }
 }

@@ -32,9 +32,15 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 
+enum class TtsLang(val code: String) {
+    JA("ja"),
+    ZH("zh-CN"),
+}
+
 data class TtsPlaybackState(
     val isSpeaking: Boolean = false,
     val activeText: String = "",
+    val lang: TtsLang = TtsLang.JA,
 )
 
 /**
@@ -67,6 +73,7 @@ object JapaneseTtsPlayer {
         val text: String,
         val slow: Boolean,
         val seq: Long,
+        val lang: TtsLang = TtsLang.JA,
     )
 
     private val lock = Any()
@@ -133,22 +140,33 @@ object JapaneseTtsPlayer {
     /**
      * 切换朗读/停止：若当前正在朗读同一段文本则立即打断停止，否则打断旧播报并朗读新文本。
      */
-    fun toggleSpeak(context: Context, text: String, slow: Boolean = false) {
+    fun toggleSpeak(
+        context: Context,
+        text: String,
+        slow: Boolean = false,
+        lang: TtsLang = TtsLang.JA,
+    ) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
         val cur = _playbackState.value
-        if (cur.isSpeaking && cur.activeText == trimmed) {
+        if (cur.isSpeaking && cur.activeText == trimmed && cur.lang == lang) {
             stop()
             return
         }
-        speak(context, trimmed, slow)
+        speak(context, trimmed, slow, lang)
     }
 
     /**
-     * 朗读日文文本。
+     * 朗读日文或中文文本。
      * @param slow true 为慢速（0.78x，适合外放给对方听或跟读），false 为常速（1.0x）。
+     * @param lang 播报语种（默认日语 JA，面对面同传支持中/日双语）。
      */
-    fun speak(context: Context, text: String, slow: Boolean = false) {
+    fun speak(
+        context: Context,
+        text: String,
+        slow: Boolean = false,
+        lang: TtsLang = TtsLang.JA,
+    ) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
 
@@ -156,12 +174,12 @@ object JapaneseTtsPlayer {
         val seq = playSeq.incrementAndGet()
         warnIfMediaVolumeMuted(app)
         stopAudioOnly()
-        _playbackState.value = TtsPlaybackState(isSpeaking = true, activeText = trimmed)
+        _playbackState.value = TtsPlaybackState(isSpeaking = true, activeText = trimmed, lang = lang)
 
         var action: (() -> Unit)? = null
         synchronized(lock) {
             appContext = app
-            val req = SpeakRequest(trimmed, slow, seq)
+            val req = SpeakRequest(trimmed, slow, seq, lang)
             when (state) {
                 EngineState.READY_JAPANESE -> {
                     val engine = tts
@@ -404,25 +422,33 @@ object JapaneseTtsPlayer {
     private fun isPreferredJapaneseEngine(pkg: String): Boolean =
         enginePriorityScore(pkg) >= 75
 
-    private fun configureJapaneseLanguage(instance: TextToSpeech): Boolean {
-        val jaResult = runCatching { instance.setLanguage(Locale.JAPAN) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
-        val ok = if (jaResult >= TextToSpeech.LANG_AVAILABLE) {
-            true
-        } else {
-            val fallback = runCatching { instance.setLanguage(Locale.JAPANESE) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
-            fallback >= TextToSpeech.LANG_AVAILABLE
+    private fun configureLanguage(instance: TextToSpeech, lang: TtsLang): Boolean {
+        val locales = when (lang) {
+            TtsLang.JA -> listOf(Locale.JAPAN, Locale.JAPANESE)
+            TtsLang.ZH -> listOf(Locale.SIMPLIFIED_CHINESE, Locale.CHINESE)
+        }
+        var ok = false
+        for (loc in locales) {
+            val res = runCatching { instance.setLanguage(loc) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+            if (res >= TextToSpeech.LANG_AVAILABLE) {
+                ok = true
+                break
+            }
         }
         if (!ok) return false
 
-        // 若引擎暴露了 voices 列表，优先显式绑定本地离线 ja-JP 声线
         val voices = runCatching { instance.voices }.getOrNull().orEmpty()
-        val jaVoices = voices.filter { voice ->
-            val lang = voice.locale?.language.orEmpty()
-            lang.equals("ja", ignoreCase = true) || lang.equals("jpn", ignoreCase = true)
+        val matchingVoices = voices.filter { voice ->
+            val vLang = voice.locale?.language.orEmpty()
+            when (lang) {
+                TtsLang.JA -> vLang.equals("ja", ignoreCase = true) || vLang.equals("jpn", ignoreCase = true)
+                TtsLang.ZH -> vLang.equals("zh", ignoreCase = true) || vLang.equals("cmn", ignoreCase = true) || vLang.equals("zho", ignoreCase = true)
+            }
         }
-        val bestVoice = jaVoices.minByOrNull { voice ->
+        val preferredCountry = if (lang == TtsLang.JA) "JP" else "CN"
+        val bestVoice = matchingVoices.minByOrNull { voice ->
             val networkPenalty = if (voice.isNetworkConnectionRequired) 10 else 0
-            val countryPenalty = if (voice.locale?.country.equals("JP", ignoreCase = true)) 0 else 2
+            val countryPenalty = if (voice.locale?.country.equals(preferredCountry, ignoreCase = true)) 0 else 2
             val qualityBonus = -voice.quality / 100
             networkPenalty + countryPenalty + qualityBonus
         }
@@ -431,6 +457,9 @@ object JapaneseTtsPlayer {
         }
         return true
     }
+
+    private fun configureJapaneseLanguage(instance: TextToSpeech): Boolean =
+        configureLanguage(instance, TtsLang.JA)
 
     private fun hasExplicitJapaneseVoice(instance: TextToSpeech): Boolean {
         val voices = runCatching { instance.voices }.getOrNull() ?: return true
@@ -498,7 +527,11 @@ object JapaneseTtsPlayer {
 
     private fun speakViaLocalTts(app: Context, engine: TextToSpeech, req: SpeakRequest) {
         if (req.seq != playSeq.get()) return
-        val utteranceId = "yorozuya_ja_${req.seq}"
+        if (!configureLanguage(engine, req.lang)) {
+            launchNetworkFallback(app, req)
+            return
+        }
+        val utteranceId = "yorozuya_${req.lang.code}_${req.seq}"
         synchronized(lock) {
             activeUtterances[utteranceId] = req
         }
@@ -517,7 +550,9 @@ object JapaneseTtsPlayer {
             Log.w(TAG, "Local tts.speak() returned ERROR, switching to network fallback")
             synchronized(lock) {
                 activeUtterances.remove(utteranceId)
-                state = EngineState.UNAVAILABLE
+                if (req.lang == TtsLang.JA) {
+                    state = EngineState.UNAVAILABLE
+                }
             }
             launchNetworkFallback(app, req)
         } else {
@@ -550,7 +585,7 @@ object JapaneseTtsPlayer {
                 val files = ArrayList<File>(segments.size)
                 for (segment in segments) {
                     if (req.seq != playSeq.get()) return@launch
-                    val audioFile = fetchOrGetCachedAudio(cacheDir, segment)
+                    val audioFile = fetchOrGetCachedAudio(cacheDir, segment, req.lang)
                     if (audioFile != null) {
                         files += audioFile
                     }
@@ -558,9 +593,10 @@ object JapaneseTtsPlayer {
 
                 if (files.isEmpty()) {
                     if (req.seq == playSeq.get()) {
+                        val langLabel = if (req.lang == TtsLang.ZH) "中文" else "日语"
                         showToastThrottled(
                             app,
-                            "本机未安装日语语音包且当前无法联网播报，请在系统「文字转语音」设置中下载日语语音",
+                            "本机未安装${langLabel}语音包且当前无法联网播报，请在系统「文字转语音」设置中下载语音",
                         )
                     }
                     return@launch
@@ -629,8 +665,8 @@ object JapaneseTtsPlayer {
             }
         }
 
-    private fun fetchOrGetCachedAudio(cacheDir: File, segment: String): File? {
-        val key = sha256Hex("ja:$segment")
+    private fun fetchOrGetCachedAudio(cacheDir: File, segment: String, lang: TtsLang = TtsLang.JA): File? {
+        val key = sha256Hex("${lang.code}:$segment")
         val target = File(cacheDir, "$key.mp3")
         if (target.exists() && target.length() > 256L) {
             target.setLastModified(System.currentTimeMillis())
@@ -639,14 +675,16 @@ object JapaneseTtsPlayer {
 
         val encoded = runCatching { URLEncoder.encode(segment, "UTF-8") }.getOrNull() ?: return null
         val urls = buildList {
-            // 首选：自然日语整句合成（支持标点与敬语长句）
-            add("https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=ja&q=$encoded")
-            // 备选：国内/日本直连词条发音（适合单词、假名与短语）
-            val cleaned = sanitizeForShortDictVoice(segment)
-            if (cleaned.isNotEmpty()) {
-                val encodedShort = runCatching { URLEncoder.encode(cleaned, "UTF-8") }.getOrNull()
-                if (!encodedShort.isNullOrBlank()) {
-                    add("https://dict.youdao.com/dictvoice?le=jap&audio=$encodedShort")
+            // 首选：自然整句合成（支持日语敬语与简体中文）
+            add("https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${lang.code}&q=$encoded")
+            if (lang == TtsLang.JA) {
+                // 备选：国内/日本直连词条发音（适合日语单词、假名与短语）
+                val cleaned = sanitizeForShortDictVoice(segment)
+                if (cleaned.isNotEmpty()) {
+                    val encodedShort = runCatching { URLEncoder.encode(cleaned, "UTF-8") }.getOrNull()
+                    if (!encodedShort.isNullOrBlank()) {
+                        add("https://dict.youdao.com/dictvoice?le=jap&audio=$encodedShort")
+                    }
                 }
             }
         }

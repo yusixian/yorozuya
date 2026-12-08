@@ -181,3 +181,39 @@ data class RequestLogEntity(
     val estimatedCostMicroUsd: Long = 0L,
     val syncedToCloud: Boolean = false,
 )
+
+/**
+ * 全量 AI 万事记条目（待办 / 记账 / 笔记 / 任意生活碎片，UUIDv7 主键 + 软删除 + 外部扩展槽）。
+ */
+@Entity(
+    tableName = "quick_entries",
+    indices = [
+        Index("updatedAt"),
+        Index("kind"),
+        Index("deletedAt"),
+    ],
+)
+data class QuickEntryEntity(
+    @PrimaryKey val id: String,
+    val kind: String,
+    val domain: String,
+    val title: String,
+    val body: String,
+    val attributesJson: String,
+    val amountValue: Double? = null,
+    val amountCurrency: String? = null,
+    val amountCategory: String? = null,
+    val amountJpyEquivalent: Double? = null,
+    val dueAt: String? = null,
+    val completedAt: String? = null,
+    val placeRefJson: String? = null,
+    val sourceType: String? = null,
+    val sourceRecordId: String? = null,
+    val sourceMediaPath: String? = null,
+    val sourceSha256: String? = null,
+    val checklistJson: String = "[]",
+    val externalLinksJson: String = "{}",
+    val createdAt: String,
+    val updatedAt: String,
+    val deletedAt: String? = null,
+)

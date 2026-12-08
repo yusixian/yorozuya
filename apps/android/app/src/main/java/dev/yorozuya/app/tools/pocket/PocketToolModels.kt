@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
  * 便携小工具统一 ID 常量（同时涵盖 7 个离线原生工具、4 个快拍/同传直达与内置示范自定义工具）。
  */
 object PocketToolIds {
+    const val FACE_TO_FACE = "face_to_face"
     const val ASK_YOROZUYA = "ask_yorozuya"
     const val NEARBY_PLACES = "nearby_places"
     const val PHRASE_CARD = "phrase_card"
@@ -31,6 +32,7 @@ object PocketToolIds {
         PHRASE_CARD,
         TAX_FX,
         QUICK_AUDIO,
+        FACE_TO_FACE,
         ASK_YOROZUYA,
         NEARBY_PLACES,
         ADDRESS_CARD,
@@ -210,6 +212,7 @@ data class PocketToolsConfig(
     val customTools: List<CustomPocketTool> = emptyList(),
     val dismissedBuiltinCustomIds: List<String> = emptyList(),
     val seededPlacesToolsV1: Boolean = false,
+    val seededF2fToolV2: Boolean = false,
     val showCardFieldLabels: Boolean = true,
     val showCardLabelLang: String = "ja",
     val addressShowCardPurposeJa: String = "配送・受取人情報です。",

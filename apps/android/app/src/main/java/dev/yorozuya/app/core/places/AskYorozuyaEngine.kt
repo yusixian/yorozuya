@@ -7,6 +7,8 @@ import dev.yorozuya.app.core.data.repository.YorozuyaRepository
 import dev.yorozuya.app.core.model.AnalysisUsage
 import dev.yorozuya.app.core.model.FollowUpMessage
 import dev.yorozuya.app.core.model.FollowUpRole
+import dev.yorozuya.app.core.quickentry.QuickEntryKind
+import dev.yorozuya.app.core.quickentry.QuickEntryRepository
 import dev.yorozuya.app.core.search.WebSearchRepository
 import dev.yorozuya.app.core.search.WebSearchResult
 import dev.yorozuya.app.tools.pocket.AddressProfile
@@ -15,9 +17,11 @@ import dev.yorozuya.app.tools.vault.DocumentVaultStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
+import java.time.LocalDate
 import java.util.Locale
 
 enum class LocalContextKind(val tagLabel: String, val badgeTitle: String) {
+    OMNIBOOK("@手账待办", "万事记待办与账本"),
     ADDRESS_CARDS("@地址卡", "地址 & 片假名卡"),
     VAULT_DOCS("@证件夹", "重要证件保险箱"),
     RECENT_RECORDS("@历史记录", "识图 & 录音记录"),
@@ -50,6 +54,7 @@ class AskYorozuyaEngine(
     private val pocketConfigStore: PocketToolConfigStore,
     private val vaultStore: DocumentVaultStore,
     private val webSearchRepository: WebSearchRepository? = null,
+    private val quickEntryRepository: QuickEntryRepository? = null,
 ) {
     fun askStream(
         question: String,
@@ -74,6 +79,80 @@ class AskYorozuyaEngine(
         val contextBlocks = mutableListOf<String>()
         val resolvedPlaces = mutableListOf<PlaceSummary>()
         val resolvedWebResults = mutableListOf<WebSearchResult>()
+
+        // 0. 万事记（@手账待办：待办 / 记账 / 笔记 / 任意生活碎片）检索
+        val needsOmnibook = LocalContextKind.OMNIBOOK in selectedContexts ||
+            OMNIBOOK_HINTS.any { cleanQ.contains(it, ignoreCase = true) }
+        var omnibookPlaceHint: String? = null
+        if (needsOmnibook && quickEntryRepository != null) {
+            emit(AskStreamEvent.ToolProgress("正在翻阅本地万事记（待办 / 账本 / 碎片）…"))
+            val allEntries = runCatching { quickEntryRepository.getActiveEntriesOnce() }.getOrDefault(emptyList())
+            if (allEntries.isNotEmpty()) {
+                val tokens = cleanQ.split(' ', '，', '。', '？', '、').filter { it.length >= 2 }
+                val matchedEntries = allEntries.filter { e ->
+                    tokens.any { tok ->
+                        e.title.contains(tok, true) ||
+                            e.body.contains(tok, true) ||
+                            e.domain.contains(tok, true) ||
+                            e.attributes.entries.any { (k, v) -> k.contains(tok, true) || v.contains(tok, true) } ||
+                            (e.placeRef?.name?.contains(tok, true) == true)
+                    }
+                }.ifEmpty {
+                    allEntries.take(8)
+                }.take(10)
+
+                val nowDate = LocalDate.now()
+                val rate = pocketConfigStore.currentConfig().jpyToCnyRate
+                val monthly = QuickEntryRepository.computeMonthlyLedger(
+                    entries = allEntries,
+                    year = nowDate.year,
+                    month = nowDate.monthValue,
+                    jpyToCnyRate = rate,
+                )
+                val openTodos = allEntries.filter { it.kind == QuickEntryKind.TODO && !it.isCompleted }.take(6)
+
+                badges += "手账待办 · ${matchedEntries.size} 条"
+                contextBlocks += buildString {
+                    appendLine("【本地万事记（待办 / 账本 / 生活碎片）】")
+                    if (monthly.entries.isNotEmpty()) {
+                        appendLine(
+                            "- ${monthly.year}年${monthly.month}月累计支出：¥${String.format(Locale.US, "%,.0f", monthly.totalJpy)}（约 ¥${String.format(Locale.US, "%,.0f", monthly.totalCny)} CNY，共 ${monthly.entries.size} 笔）",
+                        )
+                        monthly.categories.take(4).forEach { cat ->
+                            appendLine("  · ${cat.category}: ¥${String.format(Locale.US, "%,.0f", cat.totalJpy)} (${cat.count}笔)")
+                        }
+                    }
+                    if (openTodos.isNotEmpty()) {
+                        appendLine("- 未完成待办 (${openTodos.size} 条)：")
+                        openTodos.forEach { t ->
+                            val due = t.dueAt?.let { " | 截止: $it" }.orEmpty()
+                            appendLine("  · [ ] ${t.title}（${t.domain}）$due")
+                        }
+                    }
+                    appendLine("- 匹配条目：")
+                    matchedEntries.forEach { e ->
+                        val amt = e.amount?.let { " | 金额: ${it.currency} ${it.value} (${it.category})" }.orEmpty()
+                        val attrs = if (e.attributes.isNotEmpty()) {
+                            " | 属性: " + e.attributes.entries.joinToString(", ") { "${it.key}=${it.value}" }
+                        } else {
+                            ""
+                        }
+                        val status = if (e.kind == QuickEntryKind.TODO) {
+                            if (e.isCompleted) "[已完成]" else "[未完成]"
+                        } else {
+                            "[${e.kind.label}]"
+                        }
+                        appendLine("  · $status ${e.title}（${e.domain}）$amt$attrs")
+                        if (e.body.isNotBlank() && e.body != e.title) {
+                            appendLine("    正文: ${e.body.take(120)}")
+                        }
+                        if (omnibookPlaceHint == null && !e.placeRef?.name.isNullOrBlank()) {
+                            omnibookPlaceHint = e.placeRef?.name
+                        }
+                    }
+                }
+            }
+        }
 
         // 1. 地址 & 片假名卡检索
         val pocketCfg = pocketConfigStore.currentConfig()
@@ -166,7 +245,7 @@ class AskYorozuyaEngine(
             emit(AskStreamEvent.ToolProgress("正在查询 Google Places 实况与营业状态…"))
             val anchorText = anchorProfile?.card?.addressJa?.takeIf { it.isNotBlank() }
                 ?: anchorProfile?.card?.buildingJa?.takeIf { it.isNotBlank() }
-            val placeQuery = buildPlaceQuery(cleanQ, anchorText, vaultPlaceHint ?: recordPlaceHint)
+            val placeQuery = buildPlaceQuery(cleanQ, anchorText, omnibookPlaceHint ?: vaultPlaceHint ?: recordPlaceHint)
             val openNowOnly = cleanQ.contains("开着") || cleanQ.contains("营业中") ||
                 cleanQ.contains("开门") || LocalContextKind.NEARBY_OPEN in selectedContexts
             val outcome = placeRepository.searchText(
@@ -320,6 +399,10 @@ class AskYorozuyaEngine(
     }
 
     companion object {
+        private val OMNIBOOK_HINTS = listOf(
+            "待办", "账单", "记账", "花了", "消费", "支出", "本月", "上月", "碎片",
+            "手账", "万事记", "猫", "宠物", "驱虫", "定休", "垃圾", "备忘", "日程", "提醒",
+        )
         private val ADDRESS_HINTS = listOf("我家", "地址", "住址", "公司", "片假名", "附近", "怎么走")
         private val VAULT_HINTS = listOf("在留卡", "医保", "保险", "护照", "酒店", "预订", "合同", "证件", "入住", "退房")
         private val RECORD_HINTS = listOf("上次", "昨天", "前天", "拍的", "录音", "纪要", "预约单", "菜单")

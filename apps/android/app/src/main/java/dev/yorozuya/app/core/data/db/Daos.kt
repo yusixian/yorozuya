@@ -155,3 +155,36 @@ interface RequestLogDao {
     @Query("DELETE FROM request_logs")
     suspend fun clearAll()
 }
+
+@Dao
+interface QuickEntryDao {
+    @Query("SELECT * FROM quick_entries WHERE deletedAt IS NULL ORDER BY updatedAt DESC")
+    fun observeAllActive(): Flow<List<QuickEntryEntity>>
+
+    @Query("SELECT * FROM quick_entries WHERE deletedAt IS NULL ORDER BY updatedAt DESC")
+    suspend fun getAllActive(): List<QuickEntryEntity>
+
+    @Query("SELECT * FROM quick_entries WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
+    fun observeAllDeleted(): Flow<List<QuickEntryEntity>>
+
+    @Query("SELECT * FROM quick_entries WHERE id = :id AND deletedAt IS NULL LIMIT 1")
+    suspend fun getById(id: String): QuickEntryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: QuickEntryEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entries: List<QuickEntryEntity>)
+
+    @Query("UPDATE quick_entries SET completedAt = :completedAt, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateCompletedAt(id: String, completedAt: String?, updatedAt: String)
+
+    @Query("UPDATE quick_entries SET deletedAt = :deletedAt, updatedAt = :deletedAt WHERE id = :id")
+    suspend fun softDelete(id: String, deletedAt: String)
+
+    @Query("UPDATE quick_entries SET deletedAt = NULL, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun restore(id: String, updatedAt: String)
+
+    @Query("DELETE FROM quick_entries WHERE id = :id")
+    suspend fun hardDelete(id: String)
+}

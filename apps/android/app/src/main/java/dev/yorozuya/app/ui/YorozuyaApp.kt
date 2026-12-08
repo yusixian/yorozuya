@@ -1,8 +1,13 @@
 package dev.yorozuya.app.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -86,6 +91,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -124,9 +130,27 @@ import dev.yorozuya.app.core.model.ProviderProfile
 import dev.yorozuya.app.core.model.ProviderProtocol
 import dev.yorozuya.app.core.model.RecordStatus
 import dev.yorozuya.app.core.model.RecordToolType
+import dev.yorozuya.app.core.places.LocalContextKind
+import dev.yorozuya.app.core.quickentry.QuickEntry
+import dev.yorozuya.app.core.quickentry.QuickEntryDraftCard
+import dev.yorozuya.app.core.quickentry.QuickEntryKind
+import dev.yorozuya.app.core.quickentry.QuickEntryRepository
+import dev.yorozuya.app.core.quickentry.QuickEntrySourceRef
+import dev.yorozuya.app.core.quickentry.QuickEntrySourceType
 import dev.yorozuya.app.core.theme.LocalYorozuyaColors
 import dev.yorozuya.app.core.theme.LocalYorozuyaSpacing
 import dev.yorozuya.app.core.theme.YorozuyaTheme
+import dev.yorozuya.app.ui.omnibook.MonthlyLedgerCard
+import dev.yorozuya.app.ui.omnibook.OmnibookEntryDetailPane
+import dev.yorozuya.app.ui.omnibook.OmnibookFeedBuilder
+import dev.yorozuya.app.ui.omnibook.OmnibookFeedItem
+import dev.yorozuya.app.ui.omnibook.OmnibookFilter
+import dev.yorozuya.app.ui.omnibook.OmnibookQuickCaptureBar
+import dev.yorozuya.app.ui.omnibook.OmnibookQuickEntryRow
+import dev.yorozuya.app.ui.omnibook.QuickCapturePreviewDialog
+import dev.yorozuya.app.ui.omnibook.QuickVoiceCaptureHelper
+import java.io.File
+import java.time.YearMonth
 import dev.yorozuya.app.core.util.RecordSummaryExtractor
 import dev.yorozuya.app.core.util.TimeUtil
 import dev.yorozuya.app.core.util.UuidV7
@@ -177,13 +201,6 @@ enum class ActiveSection(val label: String) {
     SETTINGS("设置"),
 }
 
-private enum class RecordFilter(val label: String) {
-    ALL("全部"),
-    VISION("图文"),
-    AUDIO("录音"),
-    PENDING("待办"),
-}
-
 @Composable
 fun YorozuyaApp(
     container: AppContainer,
@@ -199,6 +216,7 @@ fun YorozuyaApp(
     val context = LocalContext.current
     val prefs by container.userPreferences.preferencesFlow.collectAsState(initial = UserPreferences())
     val records by container.repository.observeRecords().collectAsState(initial = emptyList())
+    val quickEntries by container.quickEntryRepository.observeActiveEntries().collectAsState(initial = emptyList())
     val trashRecords by container.repository.observeTrashRecords().collectAsState(initial = emptyList())
     val providers by container.repository.observeProviders().collectAsState(initial = emptyList())
     val presets by container.repository.observePromptPresets().collectAsState(initial = container.repository.getBuiltinPresets())
@@ -226,17 +244,146 @@ fun YorozuyaApp(
     var showScreenLensHub by rememberSaveable { mutableStateOf(false) }
     var pendingVisionPresetId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingPocketToolId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingAskDraft by remember { mutableStateOf<String?>(null) }
+    var pendingAskContexts by remember { mutableStateOf<Set<LocalContextKind>>(emptySet()) }
     var toolsTabResetSignal by remember { mutableStateOf(0) }
     var selectedRecordId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedQuickEntryId by rememberSaveable { mutableStateOf<String?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var recordFilter by rememberSaveable { mutableStateOf(RecordFilter.ALL) }
+    var omnibookFilter by rememberSaveable { mutableStateOf(OmnibookFilter.ALL) }
     var sidebarExpanded by rememberSaveable { mutableStateOf(true) }
+
+    // 轻量月度账本状态
+    var ledgerYearMonth by remember { mutableStateOf(YearMonth.now()) }
+    var ledgerCurrency by rememberSaveable { mutableStateOf("JPY") }
+    var ledgerCategoryFilter by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // 一句话 AI 速记状态
+    var quickInputText by rememberSaveable { mutableStateOf("") }
+    var quickAttachedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var isVoiceQuickCapturing by remember { mutableStateOf(false) }
+    var isParsingQuickEntry by remember { mutableStateOf(false) }
+    var showQuickPreviewDialog by remember { mutableStateOf(false) }
+    var quickPreviewRawInput by remember { mutableStateOf("") }
+    var quickPreviewDrafts by remember { mutableStateOf<List<QuickEntryDraftCard>>(emptyList()) }
+    var quickPreviewUsedAi by remember { mutableStateOf(false) }
+    var quickPreviewNotice by remember { mutableStateOf<String?>(null) }
+    var quickPreviewSourceRef by remember { mutableStateOf(QuickEntrySourceRef(QuickEntrySourceType.QUICK)) }
+
+    val quickVoiceHelper = remember(container.speechModelManager) {
+        QuickVoiceCaptureHelper(
+            speechModelManager = container.speechModelManager,
+            activeAsrModelIdProvider = { prefs.activeAsrModelId },
+        )
+    }
+    DisposableEffect(quickVoiceHelper) {
+        onDispose { quickVoiceHelper.stop() }
+    }
+
+    val quickImagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents(),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            quickAttachedUris = (quickAttachedUris + uris).distinct().take(4)
+        }
+    }
+
+    val quickVoicePermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            isVoiceQuickCapturing = true
+            quickVoiceHelper.start(
+                scope = scope,
+                onTranscriptUpdate = { text -> quickInputText = text },
+                onError = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() },
+                onStopped = { isVoiceQuickCapturing = false },
+            )
+        } else {
+            Toast.makeText(context, "需要麦克风权限", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val toggleQuickVoice: () -> Unit = {
+        if (isVoiceQuickCapturing) {
+            quickVoiceHelper.stop()
+            isVoiceQuickCapturing = false
+        } else {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                isVoiceQuickCapturing = true
+                quickVoiceHelper.start(
+                    scope = scope,
+                    onTranscriptUpdate = { text -> quickInputText = text },
+                    onError = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() },
+                    onStopped = { isVoiceQuickCapturing = false },
+                )
+            } else {
+                quickVoicePermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
+
+    val launchQuickParse: (String, List<Uri>, QuickEntrySourceRef) -> Unit = { rawText, uris, sourceRef ->
+        val cleaned = rawText.trim()
+        if (cleaned.isNotEmpty() || uris.isNotEmpty()) {
+            if (isVoiceQuickCapturing) {
+                quickVoiceHelper.stop()
+                isVoiceQuickCapturing = false
+            }
+            quickPreviewRawInput = cleaned
+            quickPreviewDrafts = emptyList()
+            quickPreviewUsedAi = false
+            quickPreviewNotice = null
+            quickPreviewSourceRef = sourceRef
+            showQuickPreviewDialog = true
+            isParsingQuickEntry = true
+            scope.launch {
+                val attachments = if (uris.isNotEmpty()) {
+                    runCatching {
+                        val tempId = "quick_${UuidV7.generate()}"
+                        val items = container.imagePreprocessor.importAndCompress(
+                            recordId = tempId,
+                            sourceUris = uris,
+                            highResSmallText = true,
+                        )
+                        items.mapNotNull { item ->
+                            val f = File(container.mediaRootDir, item.relativePath)
+                            if (f.exists()) {
+                                AiMediaAttachment(
+                                    mimeType = item.mimeType,
+                                    bytes = f.readBytes(),
+                                    fileName = f.name,
+                                )
+                            } else {
+                                null
+                            }
+                        }
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+                val result = container.quickEntryAiParser.parseInput(
+                    rawText = cleaned,
+                    attachments = attachments,
+                )
+                quickPreviewDrafts = result.cards
+                quickPreviewUsedAi = result.usedAi
+                quickPreviewNotice = result.rawNotice
+                isParsingQuickEntry = false
+            }
+        }
+    }
 
     val navigateToSection: (ActiveSection, Boolean) -> Unit = { target, clearRecordOnSameTab ->
         val cur = activeSectionState.value
         if (target == cur) {
             if (clearRecordOnSameTab && target == ActiveSection.RECORDS) {
                 selectedRecordId = null
+                selectedQuickEntryId = null
             }
             if (clearRecordOnSameTab && target == ActiveSection.TOOLS) {
                 toolsTabResetSignal += 1
@@ -255,8 +402,22 @@ fun YorozuyaApp(
     }
 
     val openRecord: (String) -> Unit = { recordId ->
+        selectedQuickEntryId = null
         selectedRecordId = recordId
         navigateToSection(ActiveSection.RECORDS, false)
+    }
+
+    val openQuickEntry: (String) -> Unit = { entryId ->
+        selectedRecordId = null
+        selectedQuickEntryId = entryId
+        navigateToSection(ActiveSection.RECORDS, false)
+    }
+
+    val openAskWithOmnibook: (String) -> Unit = { draft ->
+        pendingAskDraft = draft
+        pendingAskContexts = setOf(LocalContextKind.OMNIBOOK)
+        pendingPocketToolId = PocketToolIds.ASK_YOROZUYA
+        navigateToSection(ActiveSection.TOOLS, false)
     }
 
     val isRecordingNow = recPhase == RecordingPhase.RECORDING || recPhase == RecordingPhase.PAUSED
@@ -307,29 +468,44 @@ fun YorozuyaApp(
         }
     }
 
-    val filteredRecords = remember(records, searchQuery, recordFilter) {
-        records.filter { rec ->
-            val matchesFilter = when (recordFilter) {
-                RecordFilter.ALL -> true
-                RecordFilter.VISION -> rec.toolType == RecordToolType.VISION || rec.toolType == RecordToolType.MIXED
-                RecordFilter.AUDIO -> rec.toolType == RecordToolType.AUDIO || rec.toolType == RecordToolType.MIXED
-                RecordFilter.PENDING -> rec.status in setOf(
-                    RecordStatus.PENDING,
-                    RecordStatus.PARTIAL_ERROR,
-                    RecordStatus.ERROR,
-                )
-            }
-            val q = searchQuery.trim()
-            val matchesQuery = q.isEmpty() ||
-                rec.title.contains(q, ignoreCase = true) ||
-                rec.tags.any { it.contains(q, ignoreCase = true) } ||
-                rec.analyses.any { it.markdown.contains(q, ignoreCase = true) }
-            matchesFilter && matchesQuery
+    val feedItems = remember(quickEntries, records, searchQuery, omnibookFilter, ledgerCategoryFilter) {
+        OmnibookFeedBuilder.buildFeed(
+            quickEntries = quickEntries,
+            records = records,
+            filter = omnibookFilter,
+            query = searchQuery,
+            expenseCategoryFilter = ledgerCategoryFilter,
+        )
+    }
+
+    val filteredRecords = remember(feedItems) {
+        feedItems.filterIsInstance<OmnibookFeedItem.Capture>().map { it.record }
+    }
+
+    val monthlyLedgerSummary = remember(quickEntries, ledgerYearMonth, pocketConfig.jpyToCnyRate) {
+        QuickEntryRepository.computeMonthlyLedger(
+            entries = quickEntries,
+            year = ledgerYearMonth.year,
+            month = ledgerYearMonth.monthValue,
+            jpyToCnyRate = pocketConfig.jpyToCnyRate,
+        )
+    }
+
+    val selectedQuickEntry = remember(quickEntries, selectedQuickEntryId, feedItems, selectedRecordId) {
+        when {
+            selectedQuickEntryId != null -> quickEntries.firstOrNull { it.id == selectedQuickEntryId }
+            selectedRecordId == null -> (feedItems.firstOrNull() as? OmnibookFeedItem.Quick)?.entry
+            else -> null
         }
     }
 
-    val selectedRecord = remember(filteredRecords, selectedRecordId) {
-        filteredRecords.firstOrNull { it.id == selectedRecordId } ?: filteredRecords.firstOrNull()
+    val selectedRecord = remember(filteredRecords, selectedRecordId, selectedQuickEntryId, feedItems) {
+        when {
+            selectedQuickEntryId != null -> null
+            selectedRecordId != null -> filteredRecords.firstOrNull { it.id == selectedRecordId }
+                ?: records.firstOrNull { it.id == selectedRecordId }
+            else -> (feedItems.firstOrNull() as? OmnibookFeedItem.Capture)?.record
+        }
     }
 
     YorozuyaTheme(
@@ -570,6 +746,27 @@ fun YorozuyaApp(
                                     mediaRootDir = container.mediaRootDir,
                                 ).map { Unit }
                             },
+                            onConvertToOmnibook = { rec ->
+                                val summaryBody = rec.analyses.firstOrNull()?.markdown.orEmpty().take(600)
+                                val marksText = rec.marks.mapNotNull { m ->
+                                    m.label?.takeIf { it.isNotBlank() }
+                                }.joinToString("\n")
+                                val payload = buildString {
+                                    appendLine(rec.title)
+                                    if (marksText.isNotBlank()) appendLine(marksText)
+                                    if (summaryBody.isNotBlank()) appendLine(summaryBody)
+                                }.trim()
+                                val srcType = if (rec.toolType == RecordToolType.AUDIO) {
+                                    QuickEntrySourceType.AUDIO
+                                } else {
+                                    QuickEntrySourceType.VISION
+                                }
+                                launchQuickParse(
+                                    payload,
+                                    emptyList(),
+                                    QuickEntrySourceRef(sourceType = srcType, recordId = rec.id),
+                                )
+                            },
                             onDeleteRecord = { recId ->
                                 scope.launch {
                                     container.repository.softDeleteRecord(recId)
@@ -580,6 +777,36 @@ fun YorozuyaApp(
                             audioPlaybackSlot = { rec ->
                                 AudioPlaybackBar(record = rec, mediaRootDir = container.mediaRootDir)
                             },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
+                val quickEntryDetailContent: @Composable (QuickEntry, (@Composable () -> Unit)?) -> Unit =
+                    { entry, leadingAction ->
+                        OmnibookEntryDetailPane(
+                            entry = entry,
+                            jpyToCnyRate = pocketConfig.jpyToCnyRate,
+                            placeRepository = container.placeRepository,
+                            leadingHeaderAction = leadingAction,
+                            onToggleTodo = { id ->
+                                scope.launch { container.quickEntryRepository.toggleTodoCompleted(id) }
+                            },
+                            onToggleChecklistItem = { entryId, itemId ->
+                                scope.launch { container.quickEntryRepository.toggleChecklistItem(entryId, itemId) }
+                            },
+                            onSaveUpdatedEntry = { updated ->
+                                scope.launch { container.quickEntryRepository.saveEntry(updated) }
+                            },
+                            onAttachPlace = { entryId, place ->
+                                scope.launch { container.quickEntryRepository.attachPlace(entryId, place) }
+                            },
+                            onDeleteEntry = { entryId ->
+                                scope.launch {
+                                    container.quickEntryRepository.softDelete(entryId)
+                                    if (selectedQuickEntryId == entryId) selectedQuickEntryId = null
+                                }
+                            },
+                            onAskWithOmnibook = openAskWithOmnibook,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -915,6 +1142,33 @@ fun YorozuyaApp(
                         modelCatalog = container.providerModelCatalog,
                         askYorozuyaEngine = container.askYorozuyaEngine,
                         placeRepository = container.placeRepository,
+                        liveSubtitleTranslator = container.liveSubtitleTranslator,
+                        speechModelManager = container.speechModelManager,
+                        activeAsrModelId = prefs.activeAsrModelId,
+                        isTabletop = posture.isTabletop,
+                        initialAskDraft = pendingAskDraft,
+                        initialAskContexts = pendingAskContexts,
+                        onSaveF2fTurnToOmnibook = { turn ->
+                            scope.launch {
+                                val now = TimeUtil.nowIsoUtc()
+                                container.quickEntryRepository.saveEntry(
+                                    QuickEntry(
+                                        id = UuidV7.generate(),
+                                        kind = QuickEntryKind.NOTE,
+                                        domain = "同传",
+                                        title = turn.displayTranslation.ifBlank { turn.sourceText }.take(48),
+                                        body = "${turn.sourceText}\n${turn.displayTranslation}".trim(),
+                                        attributes = mapOf(
+                                            "方向" to if (turn.sourceLang == "zh") "中→日" else "日→中",
+                                            "语气" to turn.tone.label,
+                                        ),
+                                        sourceRef = QuickEntrySourceRef(sourceType = QuickEntrySourceType.F2F),
+                                        createdAt = now,
+                                        updatedAt = now,
+                                    ),
+                                )
+                            }
+                        },
                         imagePreprocessor = container.imagePreprocessor,
                         hasAiProvider = providers.isNotEmpty(),
                         screenLensActive = lensFloatingVisible,
@@ -996,15 +1250,63 @@ fun YorozuyaApp(
                     layoutMode = layoutMode,
                     showScreenLensHub = showScreenLensHub,
                     activeSectionProvider = { activeSectionState.value },
-                    selectedRecordId = selectedRecordId,
+                    hasSelectedDetail = selectedRecordId != null || selectedQuickEntryId != null,
                     searchQuery = searchQuery,
-                    onClearSelectedRecord = { selectedRecordId = null },
+                    onClearSelectedDetail = {
+                        selectedRecordId = null
+                        selectedQuickEntryId = null
+                    },
                     onClearSearch = { searchQuery = "" },
                     onPopSection = {
                         val previous = sectionBackStack.removeLastOrNull() ?: ActiveSection.RECORDS
                         activeSectionState.value = previous
                     },
                 )
+
+                val quickCaptureBarSlot: @Composable () -> Unit = {
+                    OmnibookQuickCaptureBar(
+                        value = quickInputText,
+                        onValueChange = { quickInputText = it },
+                        isListeningVoice = isVoiceQuickCapturing,
+                        attachedImageCount = quickAttachedUris.size,
+                        isParsing = isParsingQuickEntry,
+                        onToggleVoice = toggleQuickVoice,
+                        onPickImage = { quickImagePicker.launch("image/*") },
+                        onClearAttachments = { quickAttachedUris = emptyList() },
+                        onSubmit = {
+                            val text = quickInputText
+                            val uris = quickAttachedUris
+                            launchQuickParse(
+                                text,
+                                uris,
+                                QuickEntrySourceRef(sourceType = QuickEntrySourceType.QUICK),
+                            )
+                        },
+                    )
+                }
+
+                val ledgerCardSlot: (@Composable () -> Unit)? = if (omnibookFilter == OmnibookFilter.EXPENSE) {
+                    {
+                        MonthlyLedgerCard(
+                            summary = monthlyLedgerSummary,
+                            primaryCurrency = ledgerCurrency,
+                            selectedCategory = ledgerCategoryFilter,
+                            onToggleCurrency = {
+                                ledgerCurrency = if (ledgerCurrency == "JPY") "CNY" else "JPY"
+                            },
+                            onShiftMonth = { delta ->
+                                ledgerYearMonth = ledgerYearMonth.plusMonths(delta.toLong())
+                            },
+                            onSelectCategory = { cat -> ledgerCategoryFilter = cat },
+                        )
+                    }
+                } else {
+                    null
+                }
+
+                val toggleQuickTodo: (String) -> Unit = { id ->
+                    scope.launch { container.quickEntryRepository.toggleTodoCompleted(id) }
+                }
 
                 when (layoutMode) {
                     FoldableLayoutMode.COMPACT -> {
@@ -1013,14 +1315,23 @@ fun YorozuyaApp(
                                 CompactShellBody(
                                     activeSectionProvider = { activeSectionState.value },
                                     selectedRecord = if (selectedRecordId != null) selectedRecord else null,
+                                    selectedQuickEntry = if (selectedQuickEntryId != null) selectedQuickEntry else null,
+                                    feedItems = feedItems,
+                                    allQuickEntries = quickEntries,
                                     records = filteredRecords,
                                     allRecords = records,
                                     searchQuery = searchQuery,
-                                    recordFilter = recordFilter,
+                                    omnibookFilter = omnibookFilter,
+                                    jpyToCnyRate = pocketConfig.jpyToCnyRate,
                                     providerCount = providers.size,
                                     onSearchChange = { searchQuery = it },
-                                    onFilterChange = { recordFilter = it },
+                                    onFilterChange = {
+                                        omnibookFilter = it
+                                        if (it != OmnibookFilter.EXPENSE) ledgerCategoryFilter = null
+                                    },
                                     onSelectRecord = { openRecord(it.id) },
+                                    onSelectQuickEntry = { openQuickEntry(it.id) },
+                                    onToggleQuickTodo = toggleQuickTodo,
                                     onBatchDeleteRecords = batchDeleteRecords,
                                     onAutoRenameRecord = autoRenameRecord,
                                     onManualRenameRecord = manualRenameRecord,
@@ -1031,12 +1342,18 @@ fun YorozuyaApp(
                                     pocketConfig = pocketConfig,
                                     onOpenPocketTool = openPocketTool,
                                     onOpenToolsTab = openToolsTab,
-                                    onCloseDetail = { selectedRecordId = null },
+                                    onCloseDetail = {
+                                        selectedRecordId = null
+                                        selectedQuickEntryId = null
+                                    },
+                                    ledgerCardSlot = ledgerCardSlot,
+                                    quickCaptureBarSlot = quickCaptureBarSlot,
                                     visionContent = visionContent,
                                     audioContent = audioContent,
                                     toolsContent = toolsContent,
                                     settingsContent = settingsContent,
                                     detailContent = { rec -> detailContent(rec, false, null) },
+                                    quickEntryDetailContent = { qe -> quickEntryDetailContent(qe, null) },
                                 )
                             }
                             HorizontalDivider(color = extColors.hairline)
@@ -1044,7 +1361,10 @@ fun YorozuyaApp(
                                 activeSectionProvider = { activeSectionState.value },
                                 isRecordingNow = isRecordingNow,
                                 onSelect = {
-                                    if (it != ActiveSection.RECORDS) selectedRecordId = null
+                                    if (it != ActiveSection.RECORDS) {
+                                        selectedRecordId = null
+                                        selectedQuickEntryId = null
+                                    }
                                     navigateToSection(it, true)
                                 },
                             )
@@ -1055,7 +1375,7 @@ fun YorozuyaApp(
                         val expandSidebarButton: (@Composable () -> Unit)? = if (!sidebarExpanded) {
                             {
                                 SidebarExpandButton(
-                                    count = filteredRecords.size,
+                                    count = feedItems.size,
                                     onClick = { sidebarExpanded = true },
                                 )
                             }
@@ -1084,15 +1404,24 @@ fun YorozuyaApp(
                                             onExternalCollapsedChange = { collapsed -> sidebarExpanded = !collapsed },
                                             leftContent = { onCollapse ->
                                                 RecordListPane(
+                                                    feedItems = feedItems,
+                                                    allQuickEntries = quickEntries,
                                                     records = filteredRecords,
                                                     allRecords = records,
                                                     selectedRecordId = selectedRecord?.id,
+                                                    selectedQuickEntryId = selectedQuickEntry?.id,
                                                     searchQuery = searchQuery,
-                                                    recordFilter = recordFilter,
+                                                    omnibookFilter = omnibookFilter,
+                                                    jpyToCnyRate = pocketConfig.jpyToCnyRate,
                                                     providerCount = providers.size,
                                                     onSearchChange = { searchQuery = it },
-                                                    onFilterChange = { recordFilter = it },
+                                                    onFilterChange = {
+                                                        omnibookFilter = it
+                                                        if (it != OmnibookFilter.EXPENSE) ledgerCategoryFilter = null
+                                                    },
                                                     onSelectRecord = { openRecord(it.id) },
+                                                    onSelectQuickEntry = { openQuickEntry(it.id) },
+                                                    onToggleQuickTodo = toggleQuickTodo,
                                                     onBatchDeleteRecords = batchDeleteRecords,
                                                     onAutoRenameRecord = autoRenameRecord,
                                                     onManualRenameRecord = manualRenameRecord,
@@ -1104,15 +1433,19 @@ fun YorozuyaApp(
                                                     onOpenPocketTool = openPocketTool,
                                                     onOpenToolsTab = openToolsTab,
                                                     onCollapseSidebar = onCollapse,
+                                                    ledgerCardSlot = ledgerCardSlot,
+                                                    quickCaptureBarSlot = quickCaptureBarSlot,
                                                     modifier = Modifier.fillMaxSize(),
                                                 )
                                             },
                                             rightContent = { _, _ ->
                                                 RecordDetailOrWelcome(
                                                     selectedRecord = selectedRecord,
+                                                    selectedQuickEntry = selectedQuickEntry,
                                                     isTabletop = posture.isTabletop,
                                                     expandSidebarButton = expandSidebarButton,
                                                     detailContent = { rec -> detailContent(rec, false, expandSidebarButton) },
+                                                    quickEntryDetailContent = { qe -> quickEntryDetailContent(qe, expandSidebarButton) },
                                                     onOpenVision = { navigateToSection(ActiveSection.VISION, false) },
                                                     onOpenAudio = { navigateToSection(ActiveSection.AUDIO, false) },
                                                 )
@@ -1166,15 +1499,24 @@ fun YorozuyaApp(
                                             onExternalCollapsedChange = { collapsed -> sidebarExpanded = !collapsed },
                                             leftContent = { onCollapse ->
                                                 RecordListPane(
+                                                    feedItems = feedItems,
+                                                    allQuickEntries = quickEntries,
                                                     records = filteredRecords,
                                                     allRecords = records,
                                                     selectedRecordId = selectedRecord?.id,
+                                                    selectedQuickEntryId = selectedQuickEntry?.id,
                                                     searchQuery = searchQuery,
-                                                    recordFilter = recordFilter,
+                                                    omnibookFilter = omnibookFilter,
+                                                    jpyToCnyRate = pocketConfig.jpyToCnyRate,
                                                     providerCount = providers.size,
                                                     onSearchChange = { searchQuery = it },
-                                                    onFilterChange = { recordFilter = it },
+                                                    onFilterChange = {
+                                                        omnibookFilter = it
+                                                        if (it != OmnibookFilter.EXPENSE) ledgerCategoryFilter = null
+                                                    },
                                                     onSelectRecord = { openRecord(it.id) },
+                                                    onSelectQuickEntry = { openQuickEntry(it.id) },
+                                                    onToggleQuickTodo = toggleQuickTodo,
                                                     onBatchDeleteRecords = batchDeleteRecords,
                                                     onAutoRenameRecord = autoRenameRecord,
                                                     onManualRenameRecord = manualRenameRecord,
@@ -1186,15 +1528,19 @@ fun YorozuyaApp(
                                                     onOpenPocketTool = openPocketTool,
                                                     onOpenToolsTab = openToolsTab,
                                                     onCollapseSidebar = onCollapse,
+                                                    ledgerCardSlot = ledgerCardSlot,
+                                                    quickCaptureBarSlot = quickCaptureBarSlot,
                                                     modifier = Modifier.fillMaxSize(),
                                                 )
                                             },
                                             rightContent = { _, _ ->
                                                 RecordDetailOrWelcome(
                                                     selectedRecord = selectedRecord,
+                                                    selectedQuickEntry = selectedQuickEntry,
                                                     isTabletop = posture.isTabletop,
                                                     expandSidebarButton = null,
                                                     detailContent = { rec -> detailContent(rec, true, null) },
+                                                    quickEntryDetailContent = { qe -> quickEntryDetailContent(qe, null) },
                                                     onOpenVision = { navigateToSection(ActiveSection.VISION, false) },
                                                     onOpenAudio = { navigateToSection(ActiveSection.AUDIO, false) },
                                                 )
@@ -1209,6 +1555,38 @@ fun YorozuyaApp(
                             }
                         }
                     }
+                }
+
+                if (showQuickPreviewDialog) {
+                    QuickCapturePreviewDialog(
+                        rawInput = quickPreviewRawInput,
+                        isParsing = isParsingQuickEntry,
+                        usedAi = quickPreviewUsedAi,
+                        notice = quickPreviewNotice,
+                        drafts = quickPreviewDrafts,
+                        onUpdateDraft = { updated ->
+                            quickPreviewDrafts = quickPreviewDrafts.map { if (it.id == updated.id) updated else it }
+                        },
+                        onDismiss = { showQuickPreviewDialog = false },
+                        onConfirmSave = {
+                            val toSave = quickPreviewDrafts
+                            val srcRef = quickPreviewSourceRef
+                            showQuickPreviewDialog = false
+                            quickInputText = ""
+                            quickAttachedUris = emptyList()
+                            scope.launch {
+                                val saved = container.quickEntryRepository.saveDrafts(
+                                    drafts = toSave,
+                                    jpyToCnyRate = pocketConfig.jpyToCnyRate,
+                                    sourceRef = srcRef,
+                                )
+                                if (saved.isNotEmpty()) {
+                                    openQuickEntry(saved.first().id)
+                                    Toast.makeText(context, "已写入 ${saved.size} 条万事记", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                    )
                 }
 
                 AnimatedVisibility(
@@ -1237,16 +1615,16 @@ private fun GlobalSectionBackHandler(
     layoutMode: FoldableLayoutMode,
     showScreenLensHub: Boolean,
     activeSectionProvider: () -> ActiveSection,
-    selectedRecordId: String?,
+    hasSelectedDetail: Boolean,
     searchQuery: String,
-    onClearSelectedRecord: () -> Unit,
+    onClearSelectedDetail: () -> Unit,
     onClearSearch: () -> Unit,
     onPopSection: () -> Unit,
 ) {
     val activeSection = activeSectionProvider()
     val canReturnFromCompactDetail = layoutMode == FoldableLayoutMode.COMPACT &&
         activeSection == ActiveSection.RECORDS &&
-        selectedRecordId != null
+        hasSelectedDetail
     val canClearSearchOnBack = activeSection == ActiveSection.RECORDS &&
         !canReturnFromCompactDetail &&
         searchQuery.isNotBlank()
@@ -1255,7 +1633,7 @@ private fun GlobalSectionBackHandler(
         enabled = !showScreenLensHub && (canReturnFromCompactDetail || canClearSearchOnBack || canPopSectionOnBack),
     ) {
         when {
-            canReturnFromCompactDetail -> onClearSelectedRecord()
+            canReturnFromCompactDetail -> onClearSelectedDetail()
             canClearSearchOnBack -> onClearSearch()
             canPopSectionOnBack -> onPopSection()
         }
@@ -1499,14 +1877,20 @@ private fun SidebarExpandButton(
 private fun CompactShellBody(
     activeSectionProvider: () -> ActiveSection,
     selectedRecord: CaptureRecord?,
+    selectedQuickEntry: QuickEntry?,
+    feedItems: List<OmnibookFeedItem>,
+    allQuickEntries: List<QuickEntry>,
     records: List<CaptureRecord>,
     allRecords: List<CaptureRecord>,
     searchQuery: String,
-    recordFilter: RecordFilter,
+    omnibookFilter: OmnibookFilter,
+    jpyToCnyRate: Double,
     providerCount: Int,
     onSearchChange: (String) -> Unit,
-    onFilterChange: (RecordFilter) -> Unit,
+    onFilterChange: (OmnibookFilter) -> Unit,
     onSelectRecord: (CaptureRecord) -> Unit,
+    onSelectQuickEntry: (QuickEntry) -> Unit,
+    onToggleQuickTodo: (String) -> Unit,
     onBatchDeleteRecords: (Set<String>) -> Unit,
     onAutoRenameRecord: suspend (String) -> Result<String>,
     onManualRenameRecord: (String, String) -> Unit,
@@ -1518,11 +1902,14 @@ private fun CompactShellBody(
     onOpenPocketTool: (String) -> Unit,
     onOpenToolsTab: () -> Unit,
     onCloseDetail: () -> Unit,
+    ledgerCardSlot: (@Composable () -> Unit)?,
+    quickCaptureBarSlot: @Composable () -> Unit,
     visionContent: @Composable () -> Unit,
     audioContent: @Composable () -> Unit,
     toolsContent: @Composable () -> Unit,
     settingsContent: @Composable () -> Unit,
     detailContent: @Composable (CaptureRecord) -> Unit,
+    quickEntryDetailContent: @Composable (QuickEntry) -> Unit,
 ) {
     YorozuyaKeepAliveTabHost(
         activeTabProvider = activeSectionProvider,
@@ -1534,7 +1921,11 @@ private fun CompactShellBody(
             ActiveSection.AUDIO -> audioContent()
             ActiveSection.TOOLS -> toolsContent()
             ActiveSection.RECORDS -> {
-                val detailKey = selectedRecord?.id
+                val detailKey = when {
+                    selectedQuickEntry != null -> "qe_${selectedQuickEntry.id}"
+                    selectedRecord != null -> "rec_${selectedRecord.id}"
+                    else -> null
+                }
                 AnimatedContent(
                     targetState = detailKey,
                     transitionSpec = {
@@ -1547,13 +1938,20 @@ private fun CompactShellBody(
                         }
                     },
                     label = "compactRecordsDrill",
-                ) { recId ->
-                    val slotRecord = if (recId != null) {
-                        allRecords.firstOrNull { it.id == recId } ?: selectedRecord
+                ) { activeKey ->
+                    val slotQuick = if (activeKey?.startsWith("qe_") == true) {
+                        val id = activeKey.removePrefix("qe_")
+                        allQuickEntries.firstOrNull { it.id == id } ?: selectedQuickEntry
                     } else {
                         null
                     }
-                    if (slotRecord != null) {
+                    val slotRecord = if (activeKey?.startsWith("rec_") == true) {
+                        val id = activeKey.removePrefix("rec_")
+                        allRecords.firstOrNull { it.id == id } ?: selectedRecord
+                    } else {
+                        null
+                    }
+                    if (slotQuick != null || slotRecord != null) {
                         Column(modifier = Modifier.fillMaxSize()) {
                             Row(
                                 modifier = Modifier
@@ -1583,19 +1981,31 @@ private fun CompactShellBody(
                                     )
                                 }
                             }
-                            Box(modifier = Modifier.weight(1f)) { detailContent(slotRecord) }
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (slotQuick != null) {
+                                    quickEntryDetailContent(slotQuick)
+                                } else if (slotRecord != null) {
+                                    detailContent(slotRecord)
+                                }
+                            }
                         }
                     } else {
                         RecordListPane(
+                            feedItems = feedItems,
+                            allQuickEntries = allQuickEntries,
                             records = records,
                             allRecords = allRecords,
                             selectedRecordId = null,
+                            selectedQuickEntryId = null,
                             searchQuery = searchQuery,
-                            recordFilter = recordFilter,
+                            omnibookFilter = omnibookFilter,
+                            jpyToCnyRate = jpyToCnyRate,
                             providerCount = providerCount,
                             onSearchChange = onSearchChange,
                             onFilterChange = onFilterChange,
                             onSelectRecord = onSelectRecord,
+                            onSelectQuickEntry = onSelectQuickEntry,
+                            onToggleQuickTodo = onToggleQuickTodo,
                             onBatchDeleteRecords = onBatchDeleteRecords,
                             onAutoRenameRecord = onAutoRenameRecord,
                             onManualRenameRecord = onManualRenameRecord,
@@ -1607,6 +2017,8 @@ private fun CompactShellBody(
                             onOpenPocketTool = onOpenPocketTool,
                             onOpenToolsTab = onOpenToolsTab,
                             onCollapseSidebar = null,
+                            ledgerCardSlot = ledgerCardSlot,
+                            quickCaptureBarSlot = quickCaptureBarSlot,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -1619,15 +2031,21 @@ private fun CompactShellBody(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RecordListPane(
+    feedItems: List<OmnibookFeedItem>,
+    allQuickEntries: List<QuickEntry>,
     records: List<CaptureRecord>,
     allRecords: List<CaptureRecord> = records,
     selectedRecordId: String?,
+    selectedQuickEntryId: String?,
     searchQuery: String,
-    recordFilter: RecordFilter,
+    omnibookFilter: OmnibookFilter,
+    jpyToCnyRate: Double,
     providerCount: Int,
     onSearchChange: (String) -> Unit,
-    onFilterChange: (RecordFilter) -> Unit,
+    onFilterChange: (OmnibookFilter) -> Unit,
     onSelectRecord: (CaptureRecord) -> Unit,
+    onSelectQuickEntry: (QuickEntry) -> Unit,
+    onToggleQuickTodo: (String) -> Unit,
     onBatchDeleteRecords: (Set<String>) -> Unit = {},
     onAutoRenameRecord: suspend (String) -> Result<String> = { Result.failure(UnsupportedOperationException()) },
     onManualRenameRecord: (String, String) -> Unit = { _, _ -> },
@@ -1639,6 +2057,8 @@ private fun RecordListPane(
     onOpenPocketTool: (String) -> Unit = {},
     onOpenToolsTab: () -> Unit = {},
     onCollapseSidebar: (() -> Unit)?,
+    ledgerCardSlot: (@Composable () -> Unit)? = null,
+    quickCaptureBarSlot: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val spacing = LocalYorozuyaSpacing.current
@@ -1654,9 +2074,18 @@ private fun RecordListPane(
     var isAiRenaming by remember { mutableStateOf(false) }
     var renameError by remember { mutableStateOf<String?>(null) }
 
+    val openTodoCount = remember(allQuickEntries) {
+        allQuickEntries.count { it.kind == QuickEntryKind.TODO && !it.isCompleted }
+    }
+    val expenseCount = remember(allQuickEntries) {
+        allQuickEntries.count { it.kind == QuickEntryKind.EXPENSE }
+    }
+    val noteCount = remember(allQuickEntries) {
+        allQuickEntries.count { it.kind == QuickEntryKind.NOTE || it.kind == QuickEntryKind.FRAGMENT }
+    }
     val audioCount = remember(allRecords) { allRecords.count { it.toolType == RecordToolType.AUDIO } }
     val visionCount = remember(allRecords) { allRecords.count { it.toolType == RecordToolType.VISION } }
-    val pendingCount = remember(allRecords) { allRecords.count { it.status != RecordStatus.READY } }
+    val totalCount = allRecords.size + allQuickEntries.size
 
     LaunchedEffect(records) {
         val validIds = records.map { it.id }.toSet()
@@ -1958,25 +2387,59 @@ private fun RecordListPane(
             }
         }
 
-        // 无边框胶囊筛选（对齐 fold-v2-workspace .tabs）
-        val filterEntries = RecordFilter.entries
-        val filterLabels = remember(allRecords.size, audioCount, visionCount, pendingCount) {
-            filterEntries.map { f ->
-                when (f) {
-                    RecordFilter.ALL -> "全部 ${allRecords.size}"
-                    RecordFilter.VISION -> "图文 $visionCount"
-                    RecordFilter.AUDIO -> "录音 $audioCount"
-                    RecordFilter.PENDING -> if (pendingCount > 0) "待办 $pendingCount" else "待办"
+        // 6 维横向可滑胶囊筛选（全部 / 待办 / 记账 / 笔记 / 图文 / 录音，单行防折断）
+        val filterEntries = OmnibookFilter.entries
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            filterEntries.forEach { f ->
+                val active = omnibookFilter == f
+                val count = when (f) {
+                    OmnibookFilter.ALL -> totalCount
+                    OmnibookFilter.TODO -> openTodoCount
+                    OmnibookFilter.EXPENSE -> expenseCount
+                    OmnibookFilter.NOTE -> noteCount
+                    OmnibookFilter.VISION -> visionCount
+                    OmnibookFilter.AUDIO -> audioCount
+                }
+                val label = if (count > 0) "${f.label} $count" else f.label
+                val bg by animateColorAsState(
+                    targetValue = if (active) extColors.brandWarm.copy(alpha = 0.16f) else extColors.inputSurface,
+                    animationSpec = tween(120),
+                    label = "omnibookFilterBg",
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(bg)
+                        .border(
+                            1.dp,
+                            if (active) extColors.brandWarm.copy(alpha = 0.42f) else extColors.hairline,
+                            RoundedCornerShape(999.dp),
+                        )
+                        .yorozuyaClickable(pressedScale = 0.95f, haptic = true) { onFilterChange(f) }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.5.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        color = if (active) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
                 }
             }
         }
-        YorozuyaPillTabs(
-            labels = filterLabels,
-            selectedIndex = filterEntries.indexOf(recordFilter).coerceAtLeast(0),
-            onSelect = { idx -> onFilterChange(filterEntries[idx]) },
-        )
 
-        if (records.isEmpty()) {
+        ledgerCardSlot?.invoke()
+
+        if (feedItems.isEmpty()) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -2004,251 +2467,294 @@ private fun RecordListPane(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                itemsIndexed(records, key = { _, it -> it.id }) { index, rec ->
-                    val isChecked = rec.id in selectedIds
-                    val isSelected = if (selectionMode) isChecked else rec.id == selectedRecordId
-                    val prevSelected = index > 0 && run {
-                        val prev = records[index - 1]
-                        if (selectionMode) prev.id in selectedIds else prev.id == selectedRecordId
+                itemsIndexed(feedItems, key = { _, it -> it.itemKey }) { index, feedItem ->
+                    val dayLabel = OmnibookFeedBuilder.dayGroupLabel(feedItem.updatedAt)
+                    val prevDayLabel = if (index > 0) {
+                        OmnibookFeedBuilder.dayGroupLabel(feedItems[index - 1].updatedAt)
+                    } else {
+                        null
                     }
-                    val rowBg by animateColorAsState(
-                        targetValue = if (isSelected) extColors.brandWarm.copy(alpha = 0.10f) else Color.Transparent,
-                        animationSpec = tween(160),
-                        label = "recordRowBg",
-                    )
-                    val rowBorder by animateColorAsState(
-                        targetValue = if (isSelected) extColors.brandWarm.copy(alpha = 0.28f) else Color.Transparent,
-                        animationSpec = tween(160),
-                        label = "recordRowBorder",
-                    )
-                    val dismissState = rememberSwipeToDismissBoxState(
-                        confirmValueChange = { target ->
-                            when (target) {
-                                SwipeToDismissBoxValue.EndToStart -> {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    pendingSwipeDeleteRecord = rec
-                                    false
-                                }
-                                SwipeToDismissBoxValue.StartToEnd -> {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    renameError = null
-                                    renamingRecord = rec
-                                    false
-                                }
-                                SwipeToDismissBoxValue.Settled -> false
-                            }
-                        },
-                    )
+                    val showDayHeader = index == 0 || dayLabel != prevDayLabel
 
-                    SwipeToDismissBox(
-                        state = dismissState,
-                        modifier = Modifier.animateItem(),
-                        enableDismissFromStartToEnd = !selectionMode,
-                        enableDismissFromEndToStart = !selectionMode,
-                        backgroundContent = {
-                            val dir = dismissState.dismissDirection
-                            val isRightSwipe = dir == SwipeToDismissBoxValue.StartToEnd
-                            val isLeftSwipe = dir == SwipeToDismissBoxValue.EndToStart
-                            val bgColor by animateColorAsState(
-                                targetValue = when {
-                                    isLeftSwipe -> extColors.recording.copy(alpha = 0.18f)
-                                    isRightSwipe -> extColors.brandWarm.copy(alpha = 0.16f)
-                                    else -> Color.Transparent
-                                },
-                                animationSpec = tween(140),
-                                label = "swipeBg",
+                    val prevSelected = index > 0 && when (val prev = feedItems[index - 1]) {
+                        is OmnibookFeedItem.Quick -> prev.entry.id == selectedQuickEntryId
+                        is OmnibookFeedItem.Capture -> if (selectionMode) prev.record.id in selectedIds else prev.record.id == selectedRecordId
+                    }
+
+                    Column(modifier = Modifier.animateItem()) {
+                        if (showDayHeader) {
+                            Text(
+                                text = dayLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                modifier = Modifier.padding(
+                                    start = 8.dp,
+                                    top = if (index == 0) 2.dp else 10.dp,
+                                    bottom = 4.dp,
+                                ),
                             )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(bgColor)
-                                    .padding(horizontal = 14.dp),
-                                contentAlignment = if (isLeftSwipe) Alignment.CenterEnd else Alignment.CenterStart,
-                            ) {
-                                if (isRightSwipe) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    ) {
-                                        Icon(Icons.Outlined.Edit, contentDescription = "重命名", tint = extColors.brandWarm, modifier = Modifier.size(15.dp))
-                                        Text("重命名", style = MaterialTheme.typography.labelSmall, color = extColors.brandWarm)
-                                    }
-                                } else if (isLeftSwipe) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    ) {
-                                        Text("回收站", style = MaterialTheme.typography.labelSmall, color = extColors.recording)
-                                        Icon(Icons.Outlined.Delete, contentDescription = "回收站", tint = extColors.recording, modifier = Modifier.size(15.dp))
-                                    }
-                                }
+                        }
+
+                        when (feedItem) {
+                            is OmnibookFeedItem.Quick -> {
+                                val entry = feedItem.entry
+                                OmnibookQuickEntryRow(
+                                    entry = entry,
+                                    selected = entry.id == selectedQuickEntryId,
+                                    showTopDivider = !showDayHeader && !prevSelected,
+                                    jpyToCnyRate = jpyToCnyRate,
+                                    onToggleTodo = { onToggleQuickTodo(entry.id) },
+                                    onClick = { onSelectQuickEntry(entry) },
+                                )
                             }
-                        },
-                    ) {
-                        val rowInteraction = remember { MutableInteractionSource() }
-                        val rowPressed by rowInteraction.collectIsPressedAsState()
-                        val pressOverlayAlpha by animateFloatAsState(
-                            targetValue = if (rowPressed) 0.08f else 0f,
-                            animationSpec = tween(if (rowPressed) 70 else 140),
-                            label = "recordRowPressOverlay",
-                        )
-                        val pressOverlayColor = if (extColors.isDark) Color(0xFFF4EFE6) else Color(0xFF1F1C19)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .yorozuyaPressScale(rowInteraction, pressedScale = 0.985f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(rowBg)
-                                .then(
-                                    if (isSelected) {
-                                        Modifier.border(1.dp, rowBorder, RoundedCornerShape(10.dp))
-                                    } else {
-                                        Modifier
+
+                            is OmnibookFeedItem.Capture -> {
+                                val rec = feedItem.record
+                                val isChecked = rec.id in selectedIds
+                                val isSelected = if (selectionMode) isChecked else rec.id == selectedRecordId
+                                val rowBg by animateColorAsState(
+                                    targetValue = if (isSelected) extColors.brandWarm.copy(alpha = 0.10f) else Color.Transparent,
+                                    animationSpec = tween(160),
+                                    label = "recordRowBg",
+                                )
+                                val rowBorder by animateColorAsState(
+                                    targetValue = if (isSelected) extColors.brandWarm.copy(alpha = 0.28f) else Color.Transparent,
+                                    animationSpec = tween(160),
+                                    label = "recordRowBorder",
+                                )
+                                val dismissState = rememberSwipeToDismissBoxState(
+                                    confirmValueChange = { target ->
+                                        when (target) {
+                                            SwipeToDismissBoxValue.EndToStart -> {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                pendingSwipeDeleteRecord = rec
+                                                false
+                                            }
+                                            SwipeToDismissBoxValue.StartToEnd -> {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                renameError = null
+                                                renamingRecord = rec
+                                                false
+                                            }
+                                            SwipeToDismissBoxValue.Settled -> false
+                                        }
                                     },
                                 )
-                                .drawWithContent {
-                                    drawContent()
-                                    if (pressOverlayAlpha > 0.002f) {
-                                        drawRect(pressOverlayColor.copy(alpha = pressOverlayAlpha))
-                                    }
-                                }
-                                .combinedClickable(
-                                    interactionSource = rowInteraction,
-                                    indication = null,
-                                    onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        if (selectionMode) {
-                                            selectedIds = if (isChecked) selectedIds - rec.id else selectedIds + rec.id
-                                        } else {
-                                            onSelectRecord(rec)
+
+                                SwipeToDismissBox(
+                                    state = dismissState,
+                                    enableDismissFromStartToEnd = !selectionMode,
+                                    enableDismissFromEndToStart = !selectionMode,
+                                    backgroundContent = {
+                                        val dir = dismissState.dismissDirection
+                                        val isRightSwipe = dir == SwipeToDismissBoxValue.StartToEnd
+                                        val isLeftSwipe = dir == SwipeToDismissBoxValue.EndToStart
+                                        val bgColor by animateColorAsState(
+                                            targetValue = when {
+                                                isLeftSwipe -> extColors.recording.copy(alpha = 0.18f)
+                                                isRightSwipe -> extColors.brandWarm.copy(alpha = 0.16f)
+                                                else -> Color.Transparent
+                                            },
+                                            animationSpec = tween(140),
+                                            label = "swipeBg",
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(bgColor)
+                                                .padding(horizontal = 14.dp),
+                                            contentAlignment = if (isLeftSwipe) Alignment.CenterEnd else Alignment.CenterStart,
+                                        ) {
+                                            if (isRightSwipe) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                ) {
+                                                    Icon(Icons.Outlined.Edit, contentDescription = "重命名", tint = extColors.brandWarm, modifier = Modifier.size(15.dp))
+                                                    Text("重命名", style = MaterialTheme.typography.labelSmall, color = extColors.brandWarm)
+                                                }
+                                            } else if (isLeftSwipe) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                ) {
+                                                    Text("回收站", style = MaterialTheme.typography.labelSmall, color = extColors.recording)
+                                                    Icon(Icons.Outlined.Delete, contentDescription = "回收站", tint = extColors.recording, modifier = Modifier.size(15.dp))
+                                                }
+                                            }
                                         }
                                     },
-                                    onLongClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        selectionMode = true
-                                        selectedIds = selectedIds + rec.id
-                                    },
-                                ),
-                        ) {
-                            if (!isSelected && index > 0 && !prevSelected) {
-                                HorizontalDivider(color = extColors.hairline)
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.Top,
-                                horizontalArrangement = Arrangement.spacedBy(9.dp),
-                            ) {
-                                AnimatedVisibility(
-                                    visible = selectionMode,
-                                    enter = expandHorizontally(animationSpec = tween(160)) + fadeIn(animationSpec = tween(140)),
-                                    exit = shrinkHorizontally(animationSpec = tween(140)) + fadeOut(animationSpec = tween(100)),
                                 ) {
-                                    YorozuyaCheckbox(
-                                        checked = isChecked,
-                                        onCheckedChange = { checked ->
-                                            selectedIds = if (checked) selectedIds + rec.id else selectedIds - rec.id
-                                        },
-                                        modifier = Modifier.padding(top = 2.dp),
+                                    val rowInteraction = remember { MutableInteractionSource() }
+                                    val rowPressed by rowInteraction.collectIsPressedAsState()
+                                    val pressOverlayAlpha by animateFloatAsState(
+                                        targetValue = if (rowPressed) 0.08f else 0f,
+                                        animationSpec = tween(if (rowPressed) 70 else 140),
+                                        label = "recordRowPressOverlay",
                                     )
-                                }
-                                if (!selectionMode) {
-                                    Box(
+                                    val pressOverlayColor = if (extColors.isDark) Color(0xFFF4EFE6) else Color(0xFF1F1C19)
+                                    Column(
                                         modifier = Modifier
-                                            .padding(top = 1.dp)
-                                            .size(26.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(
+                                            .fillMaxWidth()
+                                            .yorozuyaPressScale(rowInteraction, pressedScale = 0.985f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(rowBg)
+                                            .then(
                                                 if (isSelected) {
-                                                    extColors.brandWarm.copy(alpha = 0.18f)
-                                                } else if (extColors.isDark) {
-                                                    Color(0x0DF4EFE6)
+                                                    Modifier.border(1.dp, rowBorder, RoundedCornerShape(10.dp))
                                                 } else {
-                                                    Color(0x0D1F1C19)
+                                                    Modifier
+                                                },
+                                            )
+                                            .drawWithContent {
+                                                drawContent()
+                                                if (pressOverlayAlpha > 0.002f) {
+                                                    drawRect(pressOverlayColor.copy(alpha = pressOverlayAlpha))
+                                                }
+                                            }
+                                            .combinedClickable(
+                                                interactionSource = rowInteraction,
+                                                indication = null,
+                                                onClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    if (selectionMode) {
+                                                        selectedIds = if (isChecked) selectedIds - rec.id else selectedIds + rec.id
+                                                    } else {
+                                                        onSelectRecord(rec)
+                                                    }
+                                                },
+                                                onLongClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    selectionMode = true
+                                                    selectedIds = selectedIds + rec.id
                                                 },
                                             ),
-                                        contentAlignment = Alignment.Center,
                                     ) {
-                                        Icon(
-                                            imageVector = if (rec.toolType == RecordToolType.AUDIO) {
-                                                Icons.Outlined.MicNone
-                                            } else {
-                                                Icons.Outlined.Description
-                                            },
-                                            contentDescription = null,
-                                            tint = if (isSelected) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(14.dp),
-                                        )
-                                    }
-                                }
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = rec.title,
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = RecordSummaryExtractor.formatCompactDateOrTime(rec.updatedAt),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                                        )
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = remember(rec.id, rec.updatedAt, rec.analyses.size) {
-                                                RecordSummaryExtractor.extractOneLineSummary(rec)
-                                            },
-                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        if (rec.status != RecordStatus.READY) {
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                text = statusBadgeText(rec.status),
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                                color = statusBadgeColor(rec.status),
-                                            )
+                                        if (!isSelected && !showDayHeader && !prevSelected) {
+                                            HorizontalDivider(color = extColors.hairline)
                                         }
-                                    }
-                                    if (rec.marks.isNotEmpty()) {
-                                        Text(
-                                            text = "⚑ ${rec.marks.size} 个重点标记",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                            color = extColors.brandWarm,
-                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.Top,
+                                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.size(28.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                if (selectionMode) {
+                                                    YorozuyaCheckbox(
+                                                        checked = isChecked,
+                                                        onCheckedChange = { checked ->
+                                                            selectedIds = if (checked) selectedIds + rec.id else selectedIds - rec.id
+                                                        },
+                                                    )
+                                                } else {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(26.dp)
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .background(
+                                                                if (isSelected) {
+                                                                    extColors.brandWarm.copy(alpha = 0.18f)
+                                                                } else if (extColors.isDark) {
+                                                                    Color(0x0DF4EFE6)
+                                                                } else {
+                                                                    Color(0x0D1F1C19)
+                                                                },
+                                                            ),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (rec.toolType == RecordToolType.AUDIO) {
+                                                                Icons.Outlined.MicNone
+                                                            } else {
+                                                                Icons.Outlined.Description
+                                                            },
+                                                            contentDescription = null,
+                                                            tint = if (isSelected) extColors.brandWarm else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(14.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Text(
+                                                        text = rec.title,
+                                                        style = MaterialTheme.typography.titleSmall.copy(
+                                                            fontSize = 13.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                        ),
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text(
+                                                        text = RecordSummaryExtractor.formatCompactDateOrTime(rec.updatedAt),
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                                    )
+                                                }
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Text(
+                                                        text = remember(rec.id, rec.updatedAt, rec.analyses.size) {
+                                                            RecordSummaryExtractor.extractOneLineSummary(rec)
+                                                        },
+                                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                    if (rec.status != RecordStatus.READY) {
+                                                        Spacer(Modifier.width(6.dp))
+                                                        Text(
+                                                            text = statusBadgeText(rec.status),
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                            color = statusBadgeColor(rec.status),
+                                                        )
+                                                    }
+                                                }
+                                                if (rec.marks.isNotEmpty()) {
+                                                    Text(
+                                                        text = "⚑ ${rec.marks.size} 个重点标记",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                        color = extColors.brandWarm,
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-                item { Spacer(modifier = Modifier.height(8.dp)) }
+                item { Spacer(modifier = Modifier.height(6.dp)) }
             }
         }
+
+        quickCaptureBarSlot?.invoke()
     }
 
     renamingRecord?.let { target ->
@@ -2380,14 +2886,20 @@ private fun RecordListPane(
 @Composable
 private fun RecordDetailOrWelcome(
     selectedRecord: CaptureRecord?,
+    selectedQuickEntry: QuickEntry?,
     isTabletop: Boolean,
     expandSidebarButton: (@Composable () -> Unit)?,
     detailContent: @Composable (CaptureRecord) -> Unit,
+    quickEntryDetailContent: @Composable (QuickEntry) -> Unit,
     onOpenVision: () -> Unit,
     onOpenAudio: () -> Unit,
 ) {
-    if (selectedRecord != null) {
-        androidx.compose.runtime.key(selectedRecord.id) {
+    if (selectedQuickEntry != null) {
+        androidx.compose.runtime.key("qe_${selectedQuickEntry.id}") {
+            quickEntryDetailContent(selectedQuickEntry)
+        }
+    } else if (selectedRecord != null) {
+        androidx.compose.runtime.key("rec_${selectedRecord.id}") {
             detailContent(selectedRecord)
         }
     } else {

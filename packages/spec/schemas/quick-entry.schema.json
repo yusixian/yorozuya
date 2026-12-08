@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yorozuya.local/spec/schemas/quick-entry.schema.json",
+  "title": "QuickEntry",
+  "description": "Local-first structured life hub entry supporting Todo, Expense, Note, and arbitrary dynamic-attribute life fragments.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "kind",
+    "domain",
+    "title",
+    "body",
+    "attributes",
+    "checklist",
+    "externalLinks",
+    "createdAt",
+    "updatedAt",
+    "deletedAt"
+  ],
+  "$defs": {
+    "uuidV7": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "amountSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "currency"],
+      "properties": {
+        "value": { "type": "number", "minimum": 0 },
+        "currency": { "type": "string", "enum": ["JPY", "CNY"] },
+        "category": { "type": "string", "maxLength": 24 },
+        "jpyEquivalent": { "type": ["number", "null"], "minimum": 0 }
+      }
+    },
+    "placeRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "placeId": { "type": ["string", "null"] },
+        "name": { "type": "string", "minLength": 1 },
+        "address": { "type": "string" },
+        "phoneNumber": { "type": ["string", "null"] },
+        "rating": { "type": ["number", "null"] },
+        "userRatingCount": { "type": ["integer", "null"] },
+        "openNow": { "type": ["boolean", "null"] },
+        "weekdayDescriptions": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "latitude": { "type": ["number", "null"] },
+        "longitude": { "type": ["number", "null"] },
+        "googleMapsUri": { "type": ["string", "null"] }
+      }
+    },
+    "sourceRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sourceType"],
+      "properties": {
+        "sourceType": {
+          "type": "string",
+          "enum": ["quick", "vision", "audio", "lens", "f2f"]
+        },
+        "recordId": { "type": ["string", "null"] },
+        "mediaRelativePath": { "type": ["string", "null"] },
+        "sha256": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "checklistItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "text", "done"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "text": { "type": "string", "minLength": 1 },
+        "done": { "type": "boolean" }
+      }
+    }
+  },
+  "properties": {
+    "id": { "$ref": "#/$defs/uuidV7" },
+    "kind": {
+      "type": "string",
+      "enum": ["todo", "expense", "note", "fragment"]
+    },
+    "domain": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "description": "AI-inferred or user-defined domain tag, e.g. general, pet, cafe, household, medical, bureaucracy."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "body": {
+      "type": "string"
+    },
+    "attributes": {
+      "type": "object",
+      "additionalProperties": { "type": "string" },
+      "description": "Arbitrary structured key-value micro-chips extracted for life fragments."
+    },
+    "amount": {
+      "oneOf": [
+        { "$ref": "#/$defs/amountSpec" },
+        { "type": "null" }
+      ]
+    },
+    "dueAt": {
+      "type": ["string", "null"],
+      "description": "Optional display/ISO due timestamp for Todo entries."
+    },
+    "completedAt": {
+      "type": ["string", "null"],
+      "format": "date-time"
+    },
+    "placeRef": {
+      "oneOf": [
+        { "$ref": "#/$defs/placeRef" },
+        { "type": "null" }
+      ]
+    },
+    "sourceRef": {
+      "oneOf": [
+        { "$ref": "#/$defs/sourceRef" },
+        { "type": "null" }
+      ]
+    },
+    "checklist": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/checklistItem" }
+    },
+    "externalLinks": {
+      "type": "object",
+      "additionalProperties": { "type": "string" },
+      "description": "Reserved extension slots for system calendar event IDs, widget reminders, and Portal/external sync IDs."
+    },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "updatedAt": { "type": "string", "format": "date-time" },
+    "deletedAt": { "type": ["string", "null"], "format": "date-time" }
+  }
+}

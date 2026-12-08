@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yorozuya.local/spec/schemas/f2f-session.schema.json",
+  "title": "F2fTurn",
+  "description": "Face-to-face bilingual (ZH <-> JA) conversation turn with offline-draft to AI-refinement lifecycle.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "direction",
+    "sourceText",
+    "translatedText",
+    "stage",
+    "tone",
+    "savedToHub",
+    "createdAt"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "direction": {
+      "type": "string",
+      "enum": ["ja_to_zh", "zh_to_ja"]
+    },
+    "sourceText": { "type": "string", "minLength": 1 },
+    "translatedText": { "type": "string" },
+    "stage": {
+      "type": "string",
+      "enum": ["offline_ready", "ai_streaming", "ai_done"]
+    },
+    "tone": {
+      "type": "string",
+      "enum": ["polite", "casual"]
+    },
+    "savedToHub": { "type": "boolean" },
+    "createdAt": { "type": "string", "format": "date-time" }
+  }
+}

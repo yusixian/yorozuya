@@ -133,6 +133,7 @@ fun RecordDetailPane(
     onAutoRename: suspend (String) -> Result<String> = { Result.failure(UnsupportedOperationException()) },
     onManualRename: (String, String) -> Unit = { _, _ -> },
     onArchiveToVault: (suspend (CaptureRecord) -> Result<Unit>)? = null,
+    onConvertToOmnibook: ((CaptureRecord) -> Unit)? = null,
     onDeleteRecord: (String) -> Unit,
     leadingHeaderAction: (@Composable () -> Unit)? = null,
     audioPlaybackSlot: (@Composable (CaptureRecord) -> Unit)? = null,
@@ -282,6 +283,16 @@ fun RecordDetailPane(
                         expanded = moreMenuExpanded,
                         onDismissRequest = { moreMenuExpanded = false },
                     ) {
+                        if (onConvertToOmnibook != null) {
+                            DropdownMenuItem(
+                                text = { Text("提取到万事记") },
+                                leadingIcon = { Icon(Icons.Outlined.BookmarkBorder, contentDescription = null) },
+                                onClick = {
+                                    moreMenuExpanded = false
+                                    onConvertToOmnibook(record)
+                                },
+                            )
+                        }
                         if (onArchiveToVault != null && images.isNotEmpty()) {
                             DropdownMenuItem(
                                 text = { Text("存进证件夹") },

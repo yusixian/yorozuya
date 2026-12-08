@@ -13,6 +13,8 @@ import dev.yorozuya.app.core.cloud.CloudSessionManager
 import dev.yorozuya.app.core.data.db.YorozuyaDatabase
 import dev.yorozuya.app.core.data.prefs.UserPreferencesRepository
 import dev.yorozuya.app.core.data.repository.YorozuyaRepository
+import dev.yorozuya.app.core.quickentry.QuickEntryAiParser
+import dev.yorozuya.app.core.quickentry.QuickEntryRepository
 import dev.yorozuya.app.core.security.KeystoreSecretStore
 import dev.yorozuya.app.core.security.SecretStore
 import dev.yorozuya.app.core.spec.SpecAssetLoader
@@ -204,6 +206,17 @@ class AppContainer(context: Context) {
         )
     }
 
+    val quickEntryRepository: QuickEntryRepository by lazy {
+        QuickEntryRepository(dao = database.quickEntryDao())
+    }
+
+    val quickEntryAiParser: QuickEntryAiParser by lazy {
+        QuickEntryAiParser(
+            repository = repository,
+            aiClient = aiClient,
+        )
+    }
+
     val askYorozuyaEngine: dev.yorozuya.app.core.places.AskYorozuyaEngine by lazy {
         dev.yorozuya.app.core.places.AskYorozuyaEngine(
             repository = repository,
@@ -212,6 +225,7 @@ class AppContainer(context: Context) {
             pocketConfigStore = pocketToolConfigStore,
             vaultStore = documentVaultStore,
             webSearchRepository = webSearchRepository,
+            quickEntryRepository = quickEntryRepository,
         )
     }
 

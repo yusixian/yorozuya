@@ -12,6 +12,11 @@ import dev.yorozuya.app.core.translate.OfflineTextTranslator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+enum class TranslationTone(val label: String) {
+    POLITE("敬语"),
+    CASUAL("口语"),
+}
+
 enum class LiveTranslationStage {
     OFFLINE_READY,
     AI_STREAMING,
@@ -53,6 +58,7 @@ class LiveSubtitleTranslator(
     suspend fun translatePartialOffline(
         partialText: String,
         sourceLangHint: String? = null,
+        targetLanguage: String = TARGET_LANGUAGE_ZH,
     ): String? = withContext(Dispatchers.Default) {
         val cleaned = partialText.trim()
         if (cleaned.length < MIN_PARTIAL_TRANSLATE_CHARS) return@withContext null
@@ -60,12 +66,13 @@ class LiveSubtitleTranslator(
 
         val hint = sourceLangHint?.takeIf { it.isNotBlank() } ?: "auto"
         val resolvedLang = LocalTranslateEngine.resolveMlKitSourceLanguage(cleaned, hint)
-        if (resolvedLang == TranslateLanguage.CHINESE) return@withContext null
+        val targetMlKit = LocalTranslateEngine.mapTargetLanguage(targetLanguage)
+        if (resolvedLang == targetMlKit) return@withContext null
 
         val out = engine.translateOffline(
             sourceText = cleaned,
             sourceLangHint = hint,
-            targetLanguage = TARGET_LANGUAGE_ZH,
+            targetLanguage = targetLanguage,
             autoDownloadIfMissing = false,
         ).getOrNull()?.trim().orEmpty()
 
@@ -77,6 +84,8 @@ class LiveSubtitleTranslator(
         recentContext: List<Pair<String, String>>,
         mode: LiveTranslateMode = LiveTranslateMode.OFFLINE_FIRST_THEN_AI,
         sourceLangHint: String? = null,
+        targetLanguage: String = TARGET_LANGUAGE_ZH,
+        tone: TranslationTone = TranslationTone.POLITE,
         onUpdate: (LiveTranslationUpdate) -> Unit,
     ): Result<LiveTranslationUpdate> = withContext(Dispatchers.IO) {
         val cleaned = sourceText.trim()
@@ -88,9 +97,10 @@ class LiveSubtitleTranslator(
 
         val hint = sourceLangHint?.takeIf { it.isNotBlank() } ?: "auto"
         val resolvedLang = LocalTranslateEngine.resolveMlKitSourceLanguage(cleaned, hint)
+        val targetMlKit = LocalTranslateEngine.mapTargetLanguage(targetLanguage)
 
-        // 源语种已是中文时，离线与端云双轨直接跳过翻译，避免把中文当作日语误翻或重复展示同一句话
-        if (resolvedLang == TranslateLanguage.CHINESE && mode != LiveTranslateMode.AI_ONLY) {
+        // 源语种与目标语种一致时，离线与端云双轨直接跳过翻译，避免重复输出或误翻
+        if (resolvedLang == targetMlKit && mode != LiveTranslateMode.AI_ONLY) {
             return@withContext Result.success(
                 LiveTranslationUpdate(text = "", stage = LiveTranslationStage.SKIPPED_SAME_LANGUAGE),
             )
@@ -103,7 +113,7 @@ class LiveSubtitleTranslator(
             val localRes = engine.translateOffline(
                 sourceText = cleaned,
                 sourceLangHint = hint,
-                targetLanguage = TARGET_LANGUAGE_ZH,
+                targetLanguage = targetLanguage,
                 autoDownloadIfMissing = false,
             )
             return@withContext localRes.map { rawOut ->
@@ -124,7 +134,7 @@ class LiveSubtitleTranslator(
             val localTry = localTranslateEngine.translateOffline(
                 sourceText = cleaned,
                 sourceLangHint = hint,
-                targetLanguage = TARGET_LANGUAGE_ZH,
+                targetLanguage = targetLanguage,
                 autoDownloadIfMissing = false,
             )
             localTry.getOrNull()?.trim()
@@ -139,18 +149,20 @@ class LiveSubtitleTranslator(
         val aiRes = translateWithAiStream(
             cleaned = cleaned,
             recentContext = recentContext,
+            targetLanguage = targetLanguage,
+            tone = tone,
             failOnMidStreamError = !localFallback.isNullOrBlank(),
-            onDelta = { partialZh ->
-                if (partialZh.isNotBlank()) {
-                    onUpdate(LiveTranslationUpdate(text = partialZh, stage = LiveTranslationStage.AI_STREAMING))
+            onDelta = { partial ->
+                if (partial.isNotBlank()) {
+                    onUpdate(LiveTranslationUpdate(text = partial, stage = LiveTranslationStage.AI_STREAMING))
                 }
             },
         )
 
         aiRes.fold(
-            onSuccess = { finalZh ->
-                if (finalZh.isNotBlank()) {
-                    val done = LiveTranslationUpdate(text = finalZh, stage = LiveTranslationStage.AI_DONE)
+            onSuccess = { finalText ->
+                if (finalText.isNotBlank()) {
+                    val done = LiveTranslationUpdate(text = finalText, stage = LiveTranslationStage.AI_DONE)
                     onUpdate(done)
                     Result.success(done)
                 } else if (!localFallback.isNullOrBlank()) {
@@ -178,6 +190,8 @@ class LiveSubtitleTranslator(
     private suspend fun translateWithAiStream(
         cleaned: String,
         recentContext: List<Pair<String, String>>,
+        targetLanguage: String,
+        tone: TranslationTone,
         failOnMidStreamError: Boolean,
         onDelta: (String) -> Unit,
     ): Result<String> {
@@ -188,18 +202,31 @@ class LiveSubtitleTranslator(
         val contextBlock = if (recentContext.isEmpty()) {
             ""
         } else {
-            val lines = recentContext.takeLast(3).joinToString("\n") { (src, zh) ->
-                if (zh.isNotBlank()) "原文：$src\n译文：$zh" else "原文：$src"
+            val lines = recentContext.takeLast(3).joinToString("\n") { (src, dst) ->
+                if (dst.isNotBlank()) "原文：$src\n译文：$dst" else "原文：$src"
             }
             "【前文参考（仅用于保持语义连贯，不要重复翻译前文）】\n$lines\n\n"
         }
 
+        val isToJa = targetLanguage.equals(TARGET_LANGUAGE_JA, ignoreCase = true)
+        val systemPrompt = when {
+            isToJa && tone == TranslationTone.POLITE -> SYSTEM_PROMPT_TO_JA_POLITE
+            isToJa && tone == TranslationTone.CASUAL -> SYSTEM_PROMPT_TO_JA_CASUAL
+            else -> SYSTEM_PROMPT
+        }
+        val userPrompt = if (isToJa) {
+            val toneDesc = if (tone == TranslationTone.POLITE) "自然礼貌的日语（です・ます体）" else "自然亲切的日常口语日语"
+            "${contextBlock}请将下面这句话翻译为${toneDesc}：\n$cleaned"
+        } else {
+            "${contextBlock}请将下面这句话翻译为自然简洁的简体中文：\n$cleaned"
+        }
+
         val req = AiRequest(
             profile = provider,
-            systemPrompt = SYSTEM_PROMPT,
-            userPrompt = "${contextBlock}请将下面这句话翻译为自然简洁的简体中文：\n$cleaned",
+            systemPrompt = systemPrompt,
+            userPrompt = userPrompt,
             attachments = emptyList(),
-            scene = "subtitle",
+            scene = if (isToJa) "f2f_zh_ja" else "subtitle",
         )
 
         val sb = StringBuilder()
@@ -235,9 +262,32 @@ class LiveSubtitleTranslator(
 
     companion object {
         const val MIN_PARTIAL_TRANSLATE_CHARS = 4
-        private const val TARGET_LANGUAGE_ZH = "zh-Hans"
+        const val TARGET_LANGUAGE_ZH = "zh-Hans"
+        const val TARGET_LANGUAGE_JA = "ja"
         private val WHITESPACE_REGEX = Regex("\\s+")
         private const val SYSTEM_PROMPT =
             "你是专业日语→简体中文同声传译字幕助手。只输出当前句子的简体中文译文，保留关键数字、日期、金额与专有名词；如果输入本身已是简体中文，则仅做轻度顺句整理。严禁输出任何解释、括号备注、前缀或引号。"
+        private const val SYSTEM_PROMPT_TO_JA_POLITE =
+            "你是专业中文→日语面对面同传译员。将中文翻译为自然地道的礼貌日语（です・ます体），适合在日本店铺、医院、窗口等日常沟通直接外放朗读。只输出日文译文，严禁任何解释、假名注音括号、前缀或引号。"
+        private const val SYSTEM_PROMPT_TO_JA_CASUAL =
+            "你是专业中文→日语面对面同传译员。将中文翻译为自然亲切的日常口语日语，适合和朋友、熟人面对面沟通直接外放朗读。只输出日文译文，严禁任何解释、假名注音括号、前缀或引号。"
+
+        /**
+         * 面对面双语自动判定翻译方向：
+         * - 中文输入 → 译为日语 ("zh" to "ja")
+         * - 日语/其他输入 → 译为简体中文 ("ja" to "zh-Hans")
+         */
+        fun resolveBidirectionalTarget(
+            sourceText: String,
+            detectedLangHint: String? = null,
+        ): Pair<String, String> {
+            val hint = detectedLangHint?.trim()?.takeIf { it.isNotEmpty() } ?: "auto"
+            val resolved = LocalTranslateEngine.resolveMlKitSourceLanguage(sourceText, hint)
+            return if (resolved == TranslateLanguage.CHINESE) {
+                "zh" to TARGET_LANGUAGE_JA
+            } else {
+                "ja" to TARGET_LANGUAGE_ZH
+            }
+        }
     }
 }
