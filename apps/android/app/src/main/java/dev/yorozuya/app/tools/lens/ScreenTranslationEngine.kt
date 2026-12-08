@@ -28,6 +28,7 @@ data class ScreenTranslationOutcome(
     val furiganaLine: String? = null,
     val fromCache: Boolean = false,
     val engineTag: String = "AI 译文",
+    val backTranslation: String? = null,
 )
 
 /**
@@ -170,11 +171,7 @@ class ScreenTranslationEngine(
         val apiKey = repository.getProviderApiKey(provider)
             ?: return@withContext Result.failure(IllegalStateException("接口「${provider.name}」缺少 API Key"))
 
-        val targetLabel = when (targetLanguage) {
-            "ja" -> "自然地道的日语"
-            "en" -> "自然简洁的英文"
-            else -> "自然简洁的简体中文"
-        }
+        val targetLabel = resolveTargetLanguageLabel(targetLanguage)
 
         val ocrToleranceRule = if (isFromOcr) {
             "\n注意：以下文字来自屏幕截图识字，可能含少量日文浊点、形近字或断行误差（如 は/ば/ぱ、シ/ツ、ソ/ン、ー/一），请先结合上下文默默纠偏再输出准确译文。"
@@ -310,11 +307,7 @@ class ScreenTranslationEngine(
             return@withContext Result.failure(IllegalStateException("请先配置 AI 接口或下载离线语言包"))
         }
 
-        val targetLabel = when (config.targetLanguage) {
-            "ja" -> "自然地道的日语"
-            "en" -> "自然简洁的英文"
-            else -> "自然简洁的简体中文"
-        }
+        val targetLabel = resolveTargetLanguageLabel(config.targetLanguage)
         val batchPrompt = buildString {
             appendLine("请将以下编号段落逐条翻译为$targetLabel。")
             appendLine("严格按 [1] 译文、[2] 译文... 的格式逐行输出，每条保留原编号且不要合并或漏条，严禁额外开场白。")
@@ -504,6 +497,232 @@ class ScreenTranslationEngine(
         }
     }
 
+    /**
+     * 面向「悬浮快译输入窗」的交互式双向翻译：
+     * - 支持任意语种互译（中/日/英/韩/繁中/法/德/西）；
+     * - 支持语气改写（自然 / 敬语 / 口语 / 极简）；
+     * - 本地优先模式下先 ~60ms 出离线初译，再用 AI 流式润色并附带中文回译校对（翻外文时）与日语假名注音。
+     */
+    suspend fun translateForComposer(
+        sourceText: String,
+        targetLanguage: String,
+        tone: ComposerTone,
+        config: ScreenLensConfig,
+        onProgress: (translation: String, furiganaLine: String?, backTranslation: String?, engineTag: String) -> Unit,
+    ): Result<ScreenTranslationOutcome> = withContext(Dispatchers.IO) {
+        val cleaned = sourceText.trim()
+        if (cleaned.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("请输入要翻译的内容"))
+        }
+
+        if (config.translationMode == LensTranslationMode.LOCAL_ONLY) {
+            val localRes = localTranslateEngine.translateOffline(
+                sourceText = cleaned,
+                sourceLangHint = "auto",
+                targetLanguage = targetLanguage,
+                autoDownloadIfMissing = false,
+            )
+            return@withContext localRes.map { out ->
+                onProgress(out, null, null, "离线译文")
+                ScreenTranslationOutcome(translation = out, engineTag = "离线译文")
+            }
+        }
+
+        var localFallback: String? = null
+        if (config.translationMode == LensTranslationMode.LOCAL_FIRST_THEN_AI) {
+            val localTry = localTranslateEngine.translateOffline(
+                sourceText = cleaned,
+                sourceLangHint = "auto",
+                targetLanguage = targetLanguage,
+                autoDownloadIfMissing = false,
+            )
+            localTry.getOrNull()?.takeIf { it.isNotBlank() }?.let { instant ->
+                localFallback = instant
+                onProgress(instant, null, null, "离线先出 · AI 润色中")
+            }
+        }
+
+        val provider = resolveTargetProvider(config.providerIdOverride)
+        val apiKey = provider?.let { repository.getProviderApiKey(it) }
+        if (provider == null || apiKey.isNullOrBlank()) {
+            return@withContext if (!localFallback.isNullOrBlank()) {
+                onProgress(localFallback!!, null, null, "离线译文（AI 未连）")
+                Result.success(ScreenTranslationOutcome(translation = localFallback!!, engineTag = "离线译文"))
+            } else {
+                Result.failure(IllegalStateException("请先在「设置 → 接口」配置 AI 接口或下载离线语言包"))
+            }
+        }
+
+        val targetLabel = resolveTargetLanguageLabel(targetLanguage)
+        val writingForeign = !targetLanguage.startsWith("zh")
+        val systemPrompt = buildString {
+            appendLine("你是专业随身双向翻译与沟通助手。")
+            appendLine("1. 请将用户输入翻译为$targetLabel，语气风格要求：${tone.promptHint}。")
+            appendLine("2. 直接输出译文正文，不要加任何开场白、编号或引号。")
+            if (targetLanguage == "ja") {
+                appendLine("3. 如果译文包含日文难读汉字，空一行后追加一行以「读音：」开头的重点假名注音（最多 4 词，格式如「读音：予約(よやく) · 変更(へんこう)」）。")
+            }
+            if (writingForeign) {
+                appendLine("4. 在最末另起一行以「回译：」开头，用一句简短简体中文回译你的译文含义，便于用户确认没有跑偏。")
+            }
+        }.trim()
+
+        val req = AiRequest(
+            profile = provider,
+            systemPrompt = systemPrompt,
+            userPrompt = cleaned,
+            attachments = emptyList(),
+            modelOverride = config.fastModelOverride.trim().takeIf { it.isNotEmpty() },
+            scene = "lens",
+        )
+
+        val sb = StringBuilder()
+        var errMsg: String? = null
+        val engineLabel = if (tone == ComposerTone.NATURAL) "AI 精译" else "AI ${tone.label}润色"
+        runCatching {
+            aiClient.streamAnalyze(req, apiKey).collect { event ->
+                when (event) {
+                    is AiStreamEvent.Delta -> {
+                        sb.append(event.text)
+                        val parsed = parseComposerOutput(sb.toString())
+                        onProgress(parsed.translation, parsed.furiganaLine, parsed.backTranslation, engineLabel)
+                    }
+                    is AiStreamEvent.Error -> errMsg = event.message
+                    is AiStreamEvent.Completed -> Unit
+                }
+            }
+        }.onFailure { err ->
+            errMsg = err.message ?: "翻译请求失败"
+        }
+
+        val raw = sb.toString().trim()
+        if (raw.isEmpty()) {
+            return@withContext if (!localFallback.isNullOrBlank()) {
+                onProgress(localFallback!!, null, null, "离线译文")
+                Result.success(ScreenTranslationOutcome(translation = localFallback!!, engineTag = "离线译文"))
+            } else {
+                Result.failure(IllegalStateException(errMsg ?: "未收到译文"))
+            }
+        }
+
+        val parsed = parseComposerOutput(raw)
+        onProgress(parsed.translation, parsed.furiganaLine, parsed.backTranslation, engineLabel)
+        Result.success(parsed.copy(engineTag = engineLabel))
+    }
+
+    /**
+     * 面向「智能读屏抽屉」的一句话本屏摘要。
+     */
+    suspend fun summarizeFullScreenBlocks(
+        blocks: List<String>,
+        config: ScreenLensConfig,
+        onDelta: (String) -> Unit,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val cleaned = blocks.map { it.trim() }.filter { it.isNotEmpty() }
+        if (cleaned.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("当前屏无可摘要的外文内容"))
+        }
+        val provider = resolveTargetProvider(config.providerIdOverride)
+            ?: return@withContext Result.failure(IllegalStateException("配置 AI 接口后即可生成本屏一句话摘要"))
+        val apiKey = repository.getProviderApiKey(provider)
+            ?: return@withContext Result.failure(IllegalStateException("接口「${provider.name}」缺少 API Key"))
+
+        val payload = cleaned.take(14).mapIndexed { i, text -> "${i + 1}. $text" }.joinToString("\n")
+        val req = AiRequest(
+            profile = provider,
+            systemPrompt = "用 1~2 句极其精炼的简体中文总结以下屏幕内容的核心意思，保留金额、时间、截止点或必须采取的行动，不要写开场白或列表标题。",
+            userPrompt = payload,
+            attachments = emptyList(),
+            modelOverride = config.fastModelOverride.trim().takeIf { it.isNotEmpty() },
+            scene = "lens",
+        )
+
+        val sb = StringBuilder()
+        var errMsg: String? = null
+        runCatching {
+            aiClient.streamAnalyze(req, apiKey).collect { event ->
+                when (event) {
+                    is AiStreamEvent.Delta -> {
+                        sb.append(event.text)
+                        onDelta(sb.toString().trim())
+                    }
+                    is AiStreamEvent.Error -> errMsg = event.message
+                    is AiStreamEvent.Completed -> Unit
+                }
+            }
+        }.onFailure { err ->
+            errMsg = err.message ?: "摘要生成失败"
+        }
+
+        val finalSummary = sb.toString().trim()
+        if (finalSummary.isEmpty()) {
+            Result.failure(IllegalStateException(errMsg ?: "未生成摘要"))
+        } else {
+            Result.success(finalSummary)
+        }
+    }
+
+    /**
+     * 面向悬浮「速记 & 待办」浮卡：将结构化笔记/待办直接写入万事屋记录本。
+     */
+    suspend fun saveQuickNoteRecord(
+        title: String,
+        isTodo: Boolean,
+        timeHint: String,
+        amountHint: String,
+        noteBody: String,
+        tags: List<String>,
+    ): Result<CaptureRecord> = withContext(Dispatchers.IO) {
+        runCatching {
+            val now = TimeUtil.nowIsoUtc()
+            val recordId = UuidV7.generate()
+            val cleanTitle = title.trim().ifBlank { if (isTodo) "悬浮速记待办" else "悬浮速记" }
+            val markdown = buildString {
+                appendLine(if (isTodo) "## 待办事项" else "## 速记要点")
+                appendLine("- **内容**：$cleanTitle")
+                if (timeHint.isNotBlank()) appendLine("- **时间**：${timeHint.trim()}")
+                if (amountHint.isNotBlank()) appendLine("- **金额**：${amountHint.trim()}")
+                if (noteBody.isNotBlank()) {
+                    appendLine()
+                    appendLine("## 备注与原句")
+                    appendLine(noteBody.trim())
+                }
+            }.trim()
+
+            val provider = repository.getDefaultProvider()
+            val mergedTags = buildList {
+                add(if (isTodo) "待办" else "速记")
+                addAll(tags.map { it.trim() }.filter { it.isNotEmpty() })
+            }.distinct()
+
+            val record = CaptureRecord(
+                id = recordId,
+                toolType = RecordToolType.VISION,
+                title = cleanTitle.take(28),
+                tags = mergedTags,
+                status = if (isTodo) RecordStatus.PENDING else RecordStatus.READY,
+                mediaItems = emptyList(),
+                analyses = listOf(
+                    AnalysisResult(
+                        id = UuidV7.generate(),
+                        providerProfileId = provider?.id ?: "floating_quick_note",
+                        model = provider?.defaultModel ?: "floating_quick_note",
+                        promptPresetId = "floating_quick_note",
+                        promptSnapshot = "悬浮速记写入",
+                        status = AnalysisStatus.COMPLETED,
+                        markdown = markdown,
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                ),
+                createdAt = now,
+                updatedAt = now,
+            )
+            repository.saveRecord(record)
+            record
+        }
+    }
+
     suspend fun hasConfiguredAiProvider(providerIdOverride: String?): Boolean = withContext(Dispatchers.IO) {
         val provider = resolveTargetProvider(providerIdOverride) ?: return@withContext false
         !repository.getProviderApiKey(provider).isNullOrBlank()
@@ -556,6 +775,44 @@ class ScreenTranslationEngine(
                 }
             }
             return out
+        }
+
+        internal fun resolveTargetLanguageLabel(targetLanguage: String): String = when (targetLanguage) {
+            "ja" -> "自然地道的日语"
+            "en" -> "自然简洁的英文"
+            "ko" -> "自然地道的韩语"
+            "zh-Hant" -> "自然簡潔的繁體中文"
+            "fr" -> "自然地道的法语"
+            "de" -> "自然地道的德语"
+            "es" -> "自然地道的西班牙语"
+            else -> "自然简洁的简体中文"
+        }
+
+        internal fun parseComposerOutput(raw: String): ScreenTranslationOutcome {
+            val lines = raw.trim().lines()
+            var furigana: String? = null
+            var backTranslation: String? = null
+            val bodyLines = mutableListOf<String>()
+
+            for (line in lines) {
+                val t = line.trim()
+                when {
+                    t.startsWith("读音：") || t.startsWith("读音:") -> {
+                        furigana = t
+                    }
+                    t.startsWith("回译：") || t.startsWith("回译:") -> {
+                        backTranslation = t.removePrefix("回译：").removePrefix("回译:").trim().ifEmpty { null }
+                    }
+                    else -> bodyLines += line
+                }
+            }
+            val main = bodyLines.joinToString("\n").trim()
+            return ScreenTranslationOutcome(
+                translation = main,
+                furiganaLine = furigana,
+                backTranslation = backTranslation,
+                engineTag = "AI 精译",
+            )
         }
 
         internal fun parseTranslationOutput(raw: String): Pair<String, String?> {

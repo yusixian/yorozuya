@@ -414,4 +414,76 @@ class ScreenLensAlgorithmsTest {
         assertEquals("因未能确认在家，无法完成配送。", parsed[1])
         assertEquals("未送达", parsed[2])
     }
+
+    @Test
+    fun `strict language gate skips Chinese UI and tech identifiers while keeping foreign sentences`() {
+        assertFalse(FullScreenBlockSelector.isLikelyTranslatable("今天想做点什么？", "zh-Hans"))
+        assertFalse(FullScreenBlockSelector.isLikelyTranslatable("dev-host-64g.local", "zh-Hans"))
+        assertFalse(FullScreenBlockSelector.isLikelyTranslatable("yorozuya", "zh-Hans"))
+        assertFalse(FullScreenBlockSelector.isLikelyTranslatable("设计 anjian 待办 #48", "zh-Hans"))
+        assertFalse(FullScreenBlockSelector.isLikelyTranslatable("148,798行", "zh-Hans"))
+        assertFalse(FullScreenBlockSelector.isLikelyTranslatable("已使用 5%", "zh-Hans"))
+
+        assertTrue(FullScreenBlockSelector.isLikelyTranslatable("当日は完全予約制のため、10分前までにお越しください。", "zh-Hans"))
+        assertTrue(FullScreenBlockSelector.isLikelyTranslatable("完全予約制", "zh-Hans"))
+        assertTrue(FullScreenBlockSelector.isLikelyTranslatable("Tickets purchased online will be refunded automatically.", "zh-Hans"))
+    }
+
+    @Test
+    fun `full screen mainPaneOnly skips left sidebar on expanded foldable screen`() {
+        val blocks = listOf(
+            ScreenTextNode(ScreenRect(40, 320, 560, 420), "Sidebar English notification item here"),
+            ScreenTextNode(ScreenRect(820, 320, 1900, 460), "当日は完全予約制のため、10分前までにお越しください。"),
+        )
+        val filtered = FullScreenBlockSelector.selectTranslatableBlocks(
+            accessibilityBlocks = blocks,
+            ocrBlocks = emptyList(),
+            screenBounds = foldScreen,
+            safeTopPx = 100,
+            safeBottomPx = 120,
+            targetLanguage = "zh-Hans",
+            mainPaneOnly = true,
+        )
+        assertEquals(1, filtered.size)
+        assertTrue(filtered[0].text.contains("完全予約制"))
+    }
+
+    @Test
+    fun `screen language detector resolves collision guard automatically`() {
+        assertEquals("ja", ScreenLanguageDetector.detectCode("予約を変更できますか"))
+        assertEquals("zh-Hans", ScreenLanguageDetector.detectCode("我对虾和螃蟹过敏"))
+        assertEquals("en", ScreenLanguageDetector.detectCode("Please reschedule redelivery"))
+
+        val res = ScreenLanguageDetector.resolveTargetWithCollisionGuard(
+            text = "我对虾和螃蟹过敏",
+            currentTargetCode = "zh-Hans",
+            favoriteTargetCodes = listOf("zh-Hans", "ja", "en"),
+        )
+        assertEquals("zh-Hans", res.detectedSourceCode)
+        assertEquals("ja", res.resolvedTargetCode)
+        assertTrue(res.autoSwitched)
+    }
+
+    @Test
+    fun `screen entity extractor parses jpy amount and date hints cleanly`() {
+        val entities = ScreenEntityExtractor.extract("季節の和菓子コース 合計 ¥7,600（税込） · 12月10日(木) 19:00〜")
+        assertNotNull(entities.primaryAmount)
+        assertEquals("JPY", entities.primaryAmount?.currencyCode)
+        assertEquals(7600.0, entities.primaryAmount?.amount ?: 0.0, 0.01)
+        assertNotNull(entities.dateOrTimeHint)
+    }
+
+    @Test
+    fun `parseComposerOutput splits translation furigana and back translation lines`() {
+        val raw = """
+            明日の予約を19時に変更可能でしょうか。
+
+            读音：予約(よやく) · 変更(へんこう)
+            回译：请问可以把明天的预约改到 19 点吗？
+        """.trimIndent()
+        val parsed = ScreenTranslationEngine.parseComposerOutput(raw)
+        assertEquals("明日の予約を19時に変更可能でしょうか。", parsed.translation)
+        assertEquals("读音：予約(よやく) · 変更(へんこう)", parsed.furiganaLine)
+        assertEquals("请问可以把明天的预约改到 19 点吗？", parsed.backTranslation)
+    }
 }

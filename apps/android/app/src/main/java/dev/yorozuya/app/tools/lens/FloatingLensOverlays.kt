@@ -55,22 +55,28 @@ import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.outlined.CenterFocusWeak
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Translate
@@ -139,19 +145,19 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private val LensDarkBg = Color(0xF5181512)
-private val LensCardBg = Color(0xFF1F1C18)
-private val LensWarnAmber = Color(0xFFE59A52)
-private val LensVisualViolet = Color(0xFFC6A7FF)
-private val LensRecessed = Color(0xFF13110F)
-private val LensAmber = Color(0xFFD9A773)
-private val LensIvory = Color(0xFFEFE9DE)
-private val LensInk = Color(0xFF161412)
-private val LensTextPrimary = Color(0xFFF4EFE6)
-private val LensTextSecondary = Color(0xFFA89E92)
-private val LensSuccess = Color(0xFF88B397)
-private val LensHairline = Color(0x22F4EFE6)
-private val LensError = Color(0xFFE07A6B)
+internal val LensDarkBg = Color(0xF5181512)
+internal val LensCardBg = Color(0xFF1F1C18)
+internal val LensWarnAmber = Color(0xFFE59A52)
+internal val LensVisualViolet = Color(0xFFC6A7FF)
+internal val LensRecessed = Color(0xFF13110F)
+internal val LensAmber = Color(0xFFD9A773)
+internal val LensIvory = Color(0xFFEFE9DE)
+internal val LensInk = Color(0xFF161412)
+internal val LensTextPrimary = Color(0xFFF4EFE6)
+internal val LensTextSecondary = Color(0xFFA89E92)
+internal val LensSuccess = Color(0xFF88B397)
+internal val LensHairline = Color(0x22F4EFE6)
+internal val LensError = Color(0xFFE07A6B)
 
 internal val LocalLensHapticEnabled = staticCompositionLocalOf { true }
 
@@ -563,7 +569,10 @@ internal fun DragHighlightOverlay(
 }
 
 /**
- * 轻点耳标展开的 5 键扇形轮盘 + 快速直达完整设置入口（与原耳标像素级重合、彻底消除双耳标重叠）。
+ * 轻点耳标展开的改良 5 槽弧形轮盘（支持原地翻转二级「万事屋工具弧」+ 顶部剪贴板快译轻胶囊）：
+ * - 主弧 5 槽：圈选截译 / 智能读屏 / 快译输入（中心黄金位）/ 万事屋工具 / 即时语种快切；
+ * - 二级工具弧：问万事屋 / 汇率算税 / 出示短语卡 / 速记待办 / 返回翻译；
+ * - 底部紧凑双微胶囊：学习模式开关 + 快捷设置（折叠屏额外提供直达「悬浮副屏」胶囊）。
  */
 @Composable
 internal fun RadialArcMenuOverlay(
@@ -572,15 +581,27 @@ internal fun RadialArcMenuOverlay(
     projectionActive: Boolean,
     readingMode: LensReadingMode,
     modeShortLabel: String,
+    targetLanguageCode: String = "zh-Hans",
+    clipboardPreview: String? = null,
+    isFoldExpanded: Boolean = false,
     onSelectCrop: () -> Unit,
     onSelectFullScreen: () -> Unit,
-    onSelectWordPicker: () -> Unit,
+    onSelectQuickComposer: () -> Unit = {},
+    onSelectWordPicker: () -> Unit = {},
+    onCycleTargetLanguage: () -> Unit = {},
+    onSelectClipboardTranslate: (String) -> Unit = {},
+    onSelectWorkbenchTool: (FloatingWorkbenchTool) -> Unit = {},
+    onOpenFoldableWorkbench: () -> Unit = {},
     onToggleReadingMode: () -> Unit,
     onOpenQuickSettings: () -> Unit,
     onOpenFullSettings: () -> Unit,
     onToggleProjection: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val view = LocalView.current
+    val hapticEnabled = LocalLensHapticEnabled.current
+    var showingToolsRing by remember { mutableStateOf(false) }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -593,65 +614,146 @@ internal fun RadialArcMenuOverlay(
     ) {
         val density = LocalDensity.current
         val maxHPx = with(density) { maxHeight.toPx() }
-        val safeMarginPx = with(density) { 188.dp.toPx() }
+        val safeMarginPx = with(density) { 196.dp.toPx() }
         val centerYPx = anchorCenterYPx.coerceIn(safeMarginPx, (maxHPx - safeMarginPx).coerceAtLeast(safeMarginPx))
 
-        val items = listOf(
-            Triple("圈选截译", Icons.Outlined.Crop, onSelectCrop),
-            Triple("全屏双语", Icons.Outlined.Translate, onSelectFullScreen),
-            Triple(
-                if (readingMode == LensReadingMode.LEARNING) "学习模式 · 开" else "正常模式",
-                Icons.Outlined.School,
-                onToggleReadingMode,
-            ),
-            Triple("屏幕取字", Icons.Outlined.TextFields, onSelectWordPicker),
-            Triple("快捷设置 · $modeShortLabel", Icons.Outlined.Tune, onOpenQuickSettings),
-        )
+        // 顶部剪贴板快译轻胶囊（仅在主弧且剪贴板有非空文本时轻盈浮现）
+        val clipSnippet = clipboardPreview?.trim()?.takeIf { it.length >= 2 }
+        if (!showingToolsRing && clipSnippet != null) {
+            Row(
+                modifier = Modifier
+                    .align(if (dockOnRight) Alignment.TopEnd else Alignment.TopStart)
+                    .offset {
+                        val xPx = with(density) { 18.dp.roundToPx() }
+                        val yPx = (centerYPx - with(density) { 182.dp.toPx() })
+                            .coerceAtLeast(with(density) { 42.dp.toPx() })
+                        IntOffset(if (dockOnRight) -xPx else xPx, yPx.roundToInt())
+                    }
+                    .widthIn(max = 248.dp)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(LensDarkBg)
+                    .border(1.dp, LensAmber.copy(alpha = 0.48f), RoundedCornerShape(999.dp))
+                    .clickable {
+                        performOverlayHaptic(view, hapticEnabled)
+                        onSelectClipboardTranslate(clipSnippet)
+                    }
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ContentCopy,
+                    contentDescription = null,
+                    tint = LensAmber,
+                    modifier = Modifier.size(13.dp),
+                )
+                Text(
+                    text = "译剪贴板",
+                    color = LensAmber,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+                Text(
+                    text = clipSnippet.replace('\n', ' ').take(14),
+                    color = LensTextPrimary,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        val targetLangShort = LensSupportedLanguages.shortLabel(targetLanguageCode)
+        val items: List<Triple<String, ImageVector, () -> Unit>> = if (!showingToolsRing) {
+            listOf(
+                Triple("圈选截译", Icons.Outlined.Crop, onSelectCrop),
+                Triple("智能读屏", Icons.Outlined.Subtitles, onSelectFullScreen),
+                Triple("快译输入", Icons.Outlined.Edit, onSelectQuickComposer),
+                Triple(
+                    "万事屋工具",
+                    Icons.Outlined.GridView,
+                    {
+                        performOverlayHaptic(view, hapticEnabled)
+                        showingToolsRing = true
+                    },
+                ),
+                Triple(
+                    "目标 · $targetLangShort",
+                    Icons.Outlined.SwapHoriz,
+                    {
+                        performOverlayHaptic(view, hapticEnabled)
+                        onCycleTargetLanguage()
+                    },
+                ),
+            )
+        } else {
+            listOf(
+                Triple("问万事屋", Icons.Outlined.AutoAwesome, { onSelectWorkbenchTool(FloatingWorkbenchTool.ASK_YOROZUYA) }),
+                Triple("汇率算税", Icons.Outlined.Calculate, { onSelectWorkbenchTool(FloatingWorkbenchTool.FX_TAX) }),
+                Triple("出示短语卡", Icons.Outlined.Badge, { onSelectWorkbenchTool(FloatingWorkbenchTool.SHOW_CARD) }),
+                Triple("速记待办", Icons.Outlined.Checklist, { onSelectWorkbenchTool(FloatingWorkbenchTool.QUICK_NOTE) }),
+                Triple(
+                    "返回翻译",
+                    Icons.Outlined.ChevronLeft,
+                    {
+                        performOverlayHaptic(view, hapticEnabled)
+                        showingToolsRing = false
+                    },
+                ),
+            )
+        }
         val yOffsetsDp = listOf((-124).dp, (-62).dp, 0.dp, 62.dp, 124.dp)
         val xOffsetsDp = listOf(56.dp, 100.dp, 116.dp, 100.dp, 56.dp)
 
         items.forEachIndexed { idx, (label, icon, action) ->
             val yPx = centerYPx + with(density) { yOffsetsDp[idx].toPx() }
             val xOff = xOffsetsDp[idx]
-            val highlightLearning = idx == 2 && readingMode == LensReadingMode.LEARNING
+            val isHero = !showingToolsRing && idx == 2
+            val isBackItem = showingToolsRing && idx == 4
             Row(
                 modifier = Modifier
                     .align(if (dockOnRight) Alignment.TopEnd else Alignment.TopStart)
                     .offset {
                         val xPx = with(density) { xOff.roundToPx() }
-                        IntOffset(if (dockOnRight) -xPx else xPx, (yPx - with(density) { 20.dp.toPx() }).roundToInt())
+                        IntOffset(if (dockOnRight) -xPx else xPx, (yPx - with(density) { 21.dp.toPx() }).roundToInt())
                     }
-                    .height(40.dp)
-                    .widthIn(min = 122.dp)
+                    .height(42.dp)
+                    .widthIn(min = 126.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(if (highlightLearning) Color(0xF52A2118) else LensDarkBg)
+                    .background(if (isHero) Color(0xF52A2118) else LensDarkBg)
                     .border(
                         1.dp,
-                        if (highlightLearning) LensAmber.copy(alpha = 0.85f) else LensAmber.copy(alpha = 0.45f),
+                        when {
+                            isHero -> LensAmber.copy(alpha = 0.88f)
+                            isBackItem -> LensHairline
+                            else -> LensAmber.copy(alpha = 0.46f)
+                        },
                         RoundedCornerShape(999.dp),
                     )
                     .clickable(onClick = action)
-                    .padding(horizontal = 14.dp),
+                    .padding(horizontal = 15.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (highlightLearning) LensSuccess else LensAmber,
+                    tint = if (isBackItem) LensTextSecondary else LensAmber,
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
                     text = label,
-                    color = LensTextPrimary,
-                    fontSize = 12.5.sp,
+                    color = if (isBackItem) LensTextSecondary else LensTextPrimary,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                 )
             }
         }
 
-        // 轮盘下方紧跟两个高频直达微胶囊：「打开完整设置」与「投影模式」，一眼直达不绕路
+        // 轮盘下方紧凑微胶囊：学习模式 + 快捷设置（折叠屏额外提供「悬浮副屏」一键展开）
         Row(
             modifier = Modifier
                 .align(if (dockOnRight) Alignment.TopEnd else Alignment.TopStart)
@@ -661,59 +763,101 @@ internal fun RadialArcMenuOverlay(
                         .coerceAtMost(maxHPx - with(density) { 64.dp.toPx() })
                     IntOffset(if (dockOnRight) -xPx else xPx, yPx.roundToInt())
                 },
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
+            if (isFoldExpanded) {
+                Row(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xF52A2118))
+                        .border(1.dp, LensAmber.copy(alpha = 0.72f), RoundedCornerShape(999.dp))
+                        .clickable {
+                            performOverlayHaptic(view, hapticEnabled)
+                            onOpenFoldableWorkbench()
+                        }
+                        .padding(horizontal = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.GridView,
+                        contentDescription = null,
+                        tint = LensAmber,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = "悬浮副屏",
+                        color = LensIvory,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
+            val learningOn = readingMode == LensReadingMode.LEARNING
             Row(
                 modifier = Modifier
                     .height(34.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(LensDarkBg)
-                    .border(1.dp, LensHairline, RoundedCornerShape(999.dp))
-                    .clickable(onClick = onToggleProjection)
-                    .padding(horizontal = 12.dp),
+                    .background(if (learningOn) Color(0xF51E2822) else LensDarkBg)
+                    .border(
+                        1.dp,
+                        if (learningOn) LensSuccess.copy(alpha = 0.65f) else LensHairline,
+                        RoundedCornerShape(999.dp),
+                    )
+                    .clickable {
+                        performOverlayHaptic(view, hapticEnabled)
+                        onToggleReadingMode()
+                    }
+                    .padding(horizontal = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Cast,
+                    imageVector = Icons.Outlined.School,
                     contentDescription = null,
-                    tint = if (projectionActive) LensSuccess else LensTextSecondary,
+                    tint = if (learningOn) LensSuccess else LensTextSecondary,
                     modifier = Modifier.size(14.dp),
                 )
                 Text(
-                    text = if (projectionActive) "停投影" else "投影",
-                    color = if (projectionActive) LensSuccess else LensTextSecondary,
-                    fontSize = 12.sp,
+                    text = if (learningOn) "学习 · 开" else "学习模式",
+                    color = if (learningOn) LensSuccess else LensTextSecondary,
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium,
                 )
             }
+
             Row(
                 modifier = Modifier
                     .height(34.dp)
                     .clip(RoundedCornerShape(999.dp))
                     .background(LensDarkBg)
                     .border(1.dp, LensAmber.copy(alpha = 0.42f), RoundedCornerShape(999.dp))
-                    .clickable(onClick = onOpenFullSettings)
-                    .padding(horizontal = 12.dp),
+                    .clickable {
+                        performOverlayHaptic(view, hapticEnabled)
+                        onOpenQuickSettings()
+                    }
+                    .padding(horizontal = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                    imageVector = Icons.Outlined.Tune,
                     contentDescription = null,
                     tint = LensAmber,
                     modifier = Modifier.size(13.dp),
                 )
                 Text(
-                    text = "完整设置",
+                    text = if (projectionActive) "设置 · 投影中" else "设置 · $modeShortLabel",
                     color = LensIvory,
-                    fontSize = 11.sp,
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
         }
 
-        // 中心关闭耳标（精确对准原耳标中心坐标）
+        // 中心关闭/返回耳标（精确对准原耳标中心坐标）
         val hubShape = if (dockOnRight) {
             RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp)
         } else {
@@ -728,12 +872,15 @@ internal fun RadialArcMenuOverlay(
                 .clip(hubShape)
                 .background(LensCardBg)
                 .border(1.2.dp, LensAmber.copy(alpha = 0.65f), hubShape)
-                .clickable(onClick = onDismiss),
+                .clickable {
+                    performOverlayHaptic(view, hapticEnabled)
+                    if (showingToolsRing) showingToolsRing = false else onDismiss()
+                },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Outlined.Close,
-                contentDescription = "关闭轮盘",
+                imageVector = if (showingToolsRing) Icons.Outlined.ChevronLeft else Icons.Outlined.Close,
+                contentDescription = if (showingToolsRing) "返回主轮盘" else "关闭轮盘",
                 tint = LensAmber,
                 modifier = Modifier.size(18.dp),
             )
@@ -777,6 +924,8 @@ data class FloatingResultUiState(
     val ocrConfidence: Float? = null,
     val lowConfidenceTokens: List<String> = emptyList(),
     val showPaddleOcrDownloadNudge: Boolean = false,
+    val targetLanguageCode: String = "zh-Hans",
+    val jpyToCnyRate: Double = 0.048,
 )
 
 /**
@@ -808,6 +957,10 @@ internal fun FloatingResultCardOverlay(
     onSaveRecord: () -> Unit,
     onRecrop: () -> Unit = {},
     onDownloadPaddleOcr: () -> Unit = {},
+    onSwitchTargetLanguage: (String) -> Unit = {},
+    onOpenFxWithAmount: (Double) -> Unit = {},
+    onAskWithContext: (String) -> Unit = {},
+    onReplyInComposer: (String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val view = LocalView.current
@@ -1393,6 +1546,134 @@ internal fun FloatingResultCardOverlay(
                         }
                     }
 
+                    // 译卡 2.0：目标语种即切 + 智能实体联动轻胶囊（识别日元算汇率 / 问万事屋 / 去回复）
+                    val smartEntities = remember(state.sourceText, state.translatedText) {
+                        ScreenEntityExtractor.extract("${state.sourceText}\n${state.translatedText}")
+                    }
+                    if (!state.loading && state.translatedText.isNotBlank() && !editingSource) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf("zh-Hans" to "中", "ja" to "日", "en" to "EN").forEach { (code, short) ->
+                                val active = state.targetLanguageCode == code
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (active) LensAmber.copy(alpha = 0.22f) else Color(0x14F4EFE6))
+                                        .border(
+                                            1.dp,
+                                            if (active) LensAmber.copy(alpha = 0.65f) else LensHairline,
+                                            RoundedCornerShape(999.dp),
+                                        )
+                                        .clickable {
+                                            if (!active) {
+                                                performOverlayHaptic(view, hapticEnabled)
+                                                onSwitchTargetLanguage(code)
+                                            }
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                ) {
+                                    Text(
+                                        text = short,
+                                        color = if (active) LensAmber else LensTextSecondary,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    )
+                                }
+                            }
+
+                            val jpyAmt = smartEntities.primaryAmount?.takeIf { it.currencyCode == "JPY" }
+                            if (jpyAmt != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(LensSuccess.copy(alpha = 0.16f))
+                                        .border(1.dp, LensSuccess.copy(alpha = 0.48f), RoundedCornerShape(999.dp))
+                                        .clickable {
+                                            performOverlayHaptic(view, hapticEnabled)
+                                            onOpenFxWithAmount(jpyAmt.amount)
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Calculate,
+                                        contentDescription = null,
+                                        tint = LensSuccess,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                    Text(
+                                        text = ScreenEntityExtractor.formatJpyToCnyBadge(jpyAmt.amount, state.jpyToCnyRate),
+                                        color = LensIvory,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0x14F4EFE6))
+                                    .border(1.dp, LensHairline, RoundedCornerShape(999.dp))
+                                    .clickable {
+                                        performOverlayHaptic(view, hapticEnabled)
+                                        onReplyInComposer(state.sourceText.ifBlank { state.translatedText })
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Edit,
+                                    contentDescription = null,
+                                    tint = LensAmber,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                                Text(
+                                    text = "去回复",
+                                    color = LensIvory,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0x14F4EFE6))
+                                    .border(1.dp, LensHairline, RoundedCornerShape(999.dp))
+                                    .clickable {
+                                        performOverlayHaptic(view, hapticEnabled)
+                                        val ctxSnippet = buildString {
+                                            if (state.sourceText.isNotBlank()) appendLine(state.sourceText.take(260))
+                                            if (state.translatedText.isNotBlank()) append(state.translatedText.take(260))
+                                        }.trim()
+                                        onAskWithContext(ctxSnippet)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = LensVisualViolet,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                                Text(
+                                    text = "问万事屋",
+                                    color = LensIvory,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                    }
+
                     // B1 极简单底栏：纯 3 键等宽黄金比例（复制 / 钉住 / 精读或收藏），其余低频操作收进顶栏右上「⋯」
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1504,8 +1785,8 @@ internal fun FloatingResultCardOverlay(
                                 )
                             }
                             CardMoreMenuItem(
-                                label = "屏幕取字",
-                                icon = Icons.Outlined.TextFields,
+                                label = "带入快译编辑",
+                                icon = Icons.Outlined.Edit,
                                 onClick = {
                                     showMoreMenu = false
                                     onWordPick()
@@ -2042,7 +2323,7 @@ internal fun FloatingResultCardOverlay(
 }
 
 @Composable
-private fun HeaderMiniChip(
+internal fun HeaderMiniChip(
     label: String,
     active: Boolean,
     onClick: () -> Unit,
@@ -2674,8 +2955,18 @@ internal fun FullScreenBilingualOverlay(
     blocks: List<FullScreenTranslatedBlock>,
     scanning: Boolean,
     readingMode: LensReadingMode,
+    displayMode: FullScreenDisplayMode = FullScreenDisplayMode.READER_DRAWER,
+    mainPaneOnly: Boolean = true,
+    screenSummary: String = "",
+    summaryLoading: Boolean = false,
     fontSizeSp: Float,
     onRescan: () -> Unit,
+    onToggleDisplayMode: (FullScreenDisplayMode) -> Unit = {},
+    onToggleMainPaneOnly: () -> Unit = {},
+    onRequestSummary: () -> Unit = {},
+    onEditBlockInComposer: (String) -> Unit = {},
+    onCopySingle: (String) -> Unit = {},
+    onAskScreen: (String) -> Unit = {},
     onCopyAll: () -> Unit,
     onSpeakText: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -2683,9 +2974,11 @@ internal fun FullScreenBilingualOverlay(
     val density = LocalDensity.current
     val view = LocalView.current
     val hapticEnabled = LocalLensHapticEnabled.current
-    var showBilingualSheet by remember(readingMode) {
-        mutableStateOf(readingMode == LensReadingMode.LEARNING)
-    }
+    var activeDisplayMode by remember(displayMode) { mutableStateOf(displayMode) }
+    // 0: 双语对照, 1: 仅看译文, 2: AI 摘要
+    var drawerTab by remember { mutableStateOf(0) }
+    var activeBlockIndex by remember(blocks.size) { mutableStateOf(0) }
+    var selectedOverlayIdx by remember(blocks.size) { mutableStateOf<Int?>(null) }
     val ttsState by JapaneseTtsPlayer.playbackState.collectAsState()
     var peekingOriginal by remember { mutableStateOf(false) }
     var copiedAll by remember { mutableStateOf(false) }
@@ -2698,7 +2991,6 @@ internal fun FullScreenBilingualOverlay(
     DisposableEffect(Unit) {
         onDispose { peekingOriginal = false }
     }
-    // 全屏透视时彻底隐藏译文覆盖层（0f），避免残影干扰看原图
     val overlayAlpha by animateFloatAsState(
         targetValue = if (peekingOriginal) 0f else 1f,
         animationSpec = tween(100),
@@ -2742,32 +3034,65 @@ internal fun FullScreenBilingualOverlay(
                     color = LensAmber,
                 )
                 Text(
-                    text = "正在扫描整屏文字并批量翻译...",
+                    text = "正在扫描本屏外文段落…",
                     color = LensIvory,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                 )
             }
-        } else if (showBilingualSheet) {
-            // 逐段双语对照清单一览卡（学日语友好，可滚动/点段朗读/一键复制）
+        } else if (activeDisplayMode == FullScreenDisplayMode.READER_DRAWER) {
+            // 方案 A（推荐）：原屏仅打极轻编号锚点（不糊屏），底部拉起精读抽屉（双语对照 / 仅译文 / AI 摘要）
+            blocks.forEachIndexed { idx, item ->
+                val rect = item.node.rect
+                val badgeX = (rect.left - with(density) { 4.dp.toPx() })
+                    .coerceIn(marginPx, (maxWPx - with(density) { 30.dp.toPx() }).coerceAtLeast(marginPx))
+                val badgeY = (rect.top - with(density) { 2.dp.toPx() })
+                    .coerceIn(safeTopPx, (maxHPx * 0.44f).coerceAtLeast(safeTopPx))
+                val isSelected = idx == activeBlockIndex
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(badgeX.roundToInt(), badgeY.roundToInt()) }
+                        .size(22.dp)
+                        .graphicsLayer { alpha = overlayAlpha }
+                        .clip(CircleShape)
+                        .background(if (isSelected) LensIvory else LensAmber)
+                        .border(1.dp, LensInk.copy(alpha = 0.4f), CircleShape)
+                        .clickable {
+                            performOverlayHaptic(view, hapticEnabled)
+                            activeBlockIndex = idx
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "${idx + 1}",
+                        color = LensInk,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                }
+            }
+
             Surface(
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(start = 16.dp, end = 16.dp, top = 52.dp, bottom = 104.dp)
-                    .widthIn(max = 520.dp)
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .widthIn(max = 580.dp)
+                    .heightIn(min = 240.dp, max = maxHeight * 0.56f)
+                    .padding(horizontal = 10.dp)
+                    .padding(bottom = 14.dp)
                     .graphicsLayer { alpha = overlayAlpha }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {},
                     ),
-                shape = RoundedCornerShape(18.dp),
-                color = Color(0xF5181512),
-                border = BorderStroke(1.2.dp, LensAmber.copy(alpha = 0.48f)),
-                shadowElevation = 18.dp,
+                shape = RoundedCornerShape(22.dp),
+                color = Color(0xF7181512),
+                border = BorderStroke(1.1.dp, LensAmber.copy(alpha = 0.48f)),
+                shadowElevation = 20.dp,
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(
@@ -2775,24 +3100,48 @@ internal fun FullScreenBilingualOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(
-                            text = "全屏逐段双语对照 · 共 ${blocks.size} 段",
-                            color = LensAmber,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            HeaderMiniChip(
-                                label = if (copiedAll) "已复制 ✓" else "复制全部",
-                                active = copiedAll,
-                                onClick = {
-                                    copiedAll = true
-                                    onCopyAll()
-                                },
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf("双语对照", "仅看译文", "AI 摘要").forEachIndexed { tabIdx, label ->
+                                val active = drawerTab == tabIdx
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(if (active) LensCardBg else Color.Transparent)
+                                        .border(
+                                            1.dp,
+                                            if (active) LensAmber.copy(alpha = 0.52f) else Color.Transparent,
+                                            RoundedCornerShape(9.dp),
+                                        )
+                                        .clickable {
+                                            performOverlayHaptic(view, hapticEnabled)
+                                            drawerTab = tabIdx
+                                            if (tabIdx == 2 && screenSummary.isBlank() && !summaryLoading) {
+                                                onRequestSummary()
+                                            }
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (active) LensAmber else LensTextSecondary,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    )
+                                }
+                            }
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "共 ${blocks.size} 段",
+                                color = LensTextSecondary,
+                                fontSize = 11.sp,
                             )
                             Box(
                                 modifier = Modifier
-                                    .size(24.dp)
+                                    .size(26.dp)
                                     .clip(CircleShape)
                                     .background(Color(0x1AF4EFE6))
                                     .clickable {
@@ -2811,250 +3160,323 @@ internal fun FullScreenBilingualOverlay(
                         }
                     }
 
-                    Column(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        blocks.forEachIndexed { idx, item ->
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0x0CF4EFE6))
-                                    .border(1.dp, LensHairline, RoundedCornerShape(12.dp))
-                                    .clickable { onSpeakText(item.node.text) }
-                                    .padding(horizontal = 11.dp, vertical = 9.dp),
-                                verticalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
+                    if (drawerTab == 2) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(LensAmber.copy(alpha = 0.10f))
+                                .border(1.dp, LensAmber.copy(alpha = 0.42f), RoundedCornerShape(14.dp))
+                                .padding(13.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "AI 本屏一句话摘要",
+                                color = LensAmber,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            if (summaryLoading && screenSummary.isBlank()) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.Top,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Text(
-                                        text = item.node.text,
-                                        color = Color(0xFFB8AEA1),
-                                        fontSize = (fontSizeSp - 2f).coerceAtLeast(11.5f).sp,
-                                        lineHeight = ((fontSizeSp - 2f).coerceAtLeast(11.5f) * 1.48f).sp,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    val isPlayingThis = ttsState.isSpeaking && ttsState.activeText == item.node.text.trim()
-                                    Icon(
-                                        imageVector = if (isPlayingThis) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp,
-                                        contentDescription = if (isPlayingThis) "停止朗读" else "朗读第 ${idx + 1} 段",
-                                        tint = if (isPlayingThis) LensIvory else LensAmber.copy(alpha = 0.8f),
-                                        modifier = Modifier
-                                            .padding(start = 8.dp, top = 2.dp)
-                                            .size(14.dp),
-                                    )
-                                }
-                                if (item.translated.isBlank() && item.loading) {
-                                    Text(
-                                        text = "翻译中...",
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 1.8.dp,
                                         color = LensAmber,
-                                        fontSize = 12.sp,
                                     )
-                                } else {
-                                    Text(
-                                        text = item.translated,
-                                        color = LensTextPrimary,
-                                        fontSize = fontSizeSp.sp,
-                                        lineHeight = (fontSizeSp * 1.50f).sp,
-                                        fontWeight = FontWeight.Medium,
-                                    )
+                                    Text("正在提炼本屏核心要点…", color = LensTextSecondary, fontSize = 12.5.sp)
+                                }
+                            } else {
+                                Text(
+                                    text = screenSummary.ifBlank { "点击「重扫」或配置 AI 接口即可生成本屏摘要。" },
+                                    color = LensTextPrimary,
+                                    fontSize = fontSizeSp.sp,
+                                    lineHeight = (fontSizeSp * 1.56f).sp,
+                                )
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            blocks.forEachIndexed { idx, item ->
+                                val highlighted = idx == activeBlockIndex
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (highlighted) LensAmber.copy(alpha = 0.09f) else Color(0x0CF4EFE6))
+                                        .border(
+                                            1.dp,
+                                            if (highlighted) LensAmber.copy(alpha = 0.52f) else LensHairline,
+                                            RoundedCornerShape(12.dp),
+                                        )
+                                        .clickable { activeBlockIndex = idx }
+                                        .padding(horizontal = 11.dp, vertical = 9.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = "段落 ${idx + 1}",
+                                            color = LensAmber,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            val isPlayingThis = ttsState.isSpeaking && ttsState.activeText == item.node.text.trim()
+                                            HeaderMiniChip(
+                                                label = if (isPlayingThis) "停读" else "朗读",
+                                                active = isPlayingThis,
+                                                onClick = {
+                                                    if (isPlayingThis) JapaneseTtsPlayer.stop()
+                                                    else onSpeakText(item.node.text)
+                                                },
+                                            )
+                                            HeaderMiniChip(
+                                                label = "改译",
+                                                active = false,
+                                                onClick = { onEditBlockInComposer(item.node.text) },
+                                            )
+                                            HeaderMiniChip(
+                                                label = "复制",
+                                                active = false,
+                                                onClick = { onCopySingle(item.translated.ifBlank { item.node.text }) },
+                                            )
+                                        }
+                                    }
+                                    if (drawerTab == 0) {
+                                        Text(
+                                            text = item.node.text,
+                                            color = Color(0xFFB8AEA1),
+                                            fontSize = (fontSizeSp - 2f).coerceAtLeast(11.5f).sp,
+                                            lineHeight = ((fontSizeSp - 2f).coerceAtLeast(11.5f) * 1.46f).sp,
+                                        )
+                                    }
+                                    if (item.translated.isBlank() && item.loading) {
+                                        Text("翻译中…", color = LensAmber, fontSize = 12.sp)
+                                    } else {
+                                        Text(
+                                            text = item.translated,
+                                            color = LensTextPrimary,
+                                            fontSize = fontSizeSp.sp,
+                                            lineHeight = (fontSizeSp * 1.50f).sp,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
+
+                    // 底部精简操作行：追问本屏 / 切原位贴译 / 重扫 / 复制全部
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        HeaderMiniChip(
+                            label = "追问本屏",
+                            active = false,
+                            onClick = {
+                                val ctxText = blocks.take(8).joinToString("\n") {
+                                    if (it.translated.isNotBlank()) "${it.node.text} -> ${it.translated}" else it.node.text
+                                }
+                                onAskScreen(ctxText)
+                            },
+                        )
+                        HeaderMiniChip(
+                            label = "原位贴译",
+                            active = false,
+                            onClick = {
+                                activeDisplayMode = FullScreenDisplayMode.CLEAN_OVERLAY
+                                onToggleDisplayMode(FullScreenDisplayMode.CLEAN_OVERLAY)
+                            },
+                        )
+                        HeaderMiniChip(
+                            label = "重扫",
+                            active = false,
+                            onClick = onRescan,
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
+                        HeaderMiniChip(
+                            label = if (copiedAll) "已复制 ✓" else "复制全部",
+                            active = copiedAll,
+                            onClick = {
+                                copiedAll = true
+                                onCopyAll()
+                            },
+                        )
+                    }
                 }
             }
         } else {
-            // 原位贴译覆盖模式：每段直接覆盖在原气泡 rect.top 处，避免向下踩踏下一条消息
-            blocks.forEach { item ->
+            // 方案 B：净版原位贴译 2.0（严格跳过中文/代码，点击单块可精修/朗读/复制/问 AI）
+            blocks.forEachIndexed { idx, item ->
                 val rect = item.node.rect
-                val minW = with(density) { 108.dp.toPx() }
-                val targetW = (rect.width + with(density) { 16.dp.toPx() })
+                val minW = with(density) { 84.dp.toPx() }
+                val targetW = (rect.width + with(density) { 12.dp.toPx() })
                     .coerceIn(minW, (maxWPx - marginPx * 2).coerceAtLeast(minW))
-                val x = (rect.left - with(density) { 6.dp.toPx() })
+                val x = (rect.left - with(density) { 4.dp.toPx() })
                     .coerceIn(marginPx, (maxWPx - marginPx - targetW).coerceAtLeast(marginPx))
-                val y = (rect.top - with(density) { 4.dp.toPx() })
-                    .coerceIn(safeTopPx, (maxHPx - safeBottomReservePx - with(density) { 44.dp.toPx() }).coerceAtLeast(safeTopPx))
-                val maxBoxH = (rect.height + with(density) { 36.dp.toPx() })
-                    .coerceIn(with(density) { 36.dp.toPx() }, with(density) { 210.dp.toPx() })
+                val y = (rect.top - with(density) { 3.dp.toPx() })
+                    .coerceIn(safeTopPx, (maxHPx - safeBottomReservePx - with(density) { 40.dp.toPx() }).coerceAtLeast(safeTopPx))
+                val maxBoxH = (rect.height + with(density) { 28.dp.toPx() })
+                    .coerceIn(with(density) { 34.dp.toPx() }, with(density) { 200.dp.toPx() })
+                val isSelected = selectedOverlayIdx == idx
 
                 Box(
                     modifier = Modifier
                         .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
                         .width(with(density) { targetW.toDp() })
-                        .heightIn(min = with(density) { rect.height.toDp() }.coerceAtMost(140.dp), max = with(density) { maxBoxH.toDp() })
+                        .heightIn(min = with(density) { rect.height.toDp() }.coerceAtMost(130.dp), max = with(density) { maxBoxH.toDp() })
                         .graphicsLayer { alpha = overlayAlpha }
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xF51A1612))
-                        .border(1.dp, LensAmber.copy(alpha = 0.52f), RoundedCornerShape(12.dp))
-                        .clickable { onSpeakText(item.node.text) }
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                        .background(Color(0xF21A1612))
+                        .border(
+                            if (isSelected) 1.5.dp else 1.dp,
+                            if (isSelected) LensAmber else LensAmber.copy(alpha = 0.42f),
+                            RoundedCornerShape(12.dp),
+                        )
+                        .clickable {
+                            performOverlayHaptic(view, hapticEnabled)
+                            selectedOverlayIdx = if (isSelected) null else idx
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                 ) {
                     Text(
-                        text = if (item.translated.isBlank() && item.loading) "翻译中..." else item.translated,
+                        text = if (item.translated.isBlank() && item.loading) "翻译中…" else item.translated,
                         color = LensTextPrimary,
                         fontSize = (fontSizeSp - 0.5f).coerceAtLeast(12.5f).sp,
-                        lineHeight = ((fontSizeSp - 0.5f).coerceAtLeast(12.5f) * 1.46f).sp,
+                        lineHeight = ((fontSizeSp - 0.5f).coerceAtLeast(12.5f) * 1.45f).sp,
                         fontWeight = FontWeight.Medium,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-        }
 
-        // 底部可控交互胶囊条：按住透视 / 切原位or逐段对照 / 重扫本屏 / 关闭
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 40.dp, start = 14.dp, end = 14.dp)
-                .graphicsLayer { alpha = barAlpha }
-                .clip(RoundedCornerShape(999.dp))
-                .background(LensDarkBg)
-                .border(1.2.dp, LensAmber.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                )
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(if (peekingOriginal) LensAmber.copy(alpha = 0.28f) else Color(0x16F4EFE6))
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            performOverlayHaptic(view, hapticEnabled)
-                            try {
-                                peekingOriginal = true
-                                waitForUpOrCancellation()
-                            } finally {
-                                peekingOriginal = false
-                            }
-                        }
-                    }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Visibility,
-                    contentDescription = null,
-                    tint = LensAmber,
-                    modifier = Modifier.size(13.dp),
-                )
-                Text(
-                    text = if (peekingOriginal) "松手恢复" else "按住透视",
-                    color = LensIvory,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
+            // 选中单个译块时浮出单块精修微条
+            val selBlock = selectedOverlayIdx?.let { blocks.getOrNull(it) }
+            if (selBlock != null && !peekingOriginal) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 92.dp, start = 14.dp, end = 14.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(LensDarkBg)
+                        .border(1.dp, LensAmber.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HeaderMiniChip(label = "改原文", active = false, onClick = { onEditBlockInComposer(selBlock.node.text) })
+                    HeaderMiniChip(label = "朗读", active = false, onClick = { onSpeakText(selBlock.node.text) })
+                    HeaderMiniChip(label = "复制", active = false, onClick = { onCopySingle(selBlock.translated.ifBlank { selBlock.node.text }) })
+                    HeaderMiniChip(label = "问万事屋", active = false, onClick = { onAskScreen("${selBlock.node.text}\n${selBlock.translated}") })
+                }
             }
 
-            if (ttsState.isSpeaking) {
+            // 净版原位贴译底部可控胶囊条
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 36.dp, start = 14.dp, end = 14.dp)
+                    .graphicsLayer { alpha = barAlpha }
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(LensDarkBg)
+                    .border(1.2.dp, LensAmber.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(LensAmber.copy(alpha = 0.26f))
-                        .border(1.dp, LensAmber.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
-                        .clickable { JapaneseTtsPlayer.stop() }
+                        .background(if (peekingOriginal) LensAmber.copy(alpha = 0.28f) else Color(0x16F4EFE6))
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                performOverlayHaptic(view, hapticEnabled)
+                                try {
+                                    peekingOriginal = true
+                                    waitForUpOrCancellation()
+                                } finally {
+                                    peekingOriginal = false
+                                }
+                            }
+                        }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Stop,
-                        contentDescription = "停止朗读",
+                        imageVector = Icons.Outlined.Visibility,
+                        contentDescription = null,
                         tint = LensAmber,
                         modifier = Modifier.size(13.dp),
                     )
                     Text(
-                        text = "停读",
+                        text = if (peekingOriginal) "松手恢复" else "按住透视",
                         color = LensIvory,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-            }
 
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(if (showBilingualSheet) LensAmber.copy(alpha = 0.22f) else Color(0x16F4EFE6))
-                    .clickable {
-                        performOverlayHaptic(view, hapticEnabled)
-                        showBilingualSheet = !showBilingualSheet
-                    }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.SwapHoriz,
-                    contentDescription = null,
-                    tint = LensAmber,
-                    modifier = Modifier.size(13.dp),
-                )
-                Text(
-                    text = if (showBilingualSheet) "原位贴译" else "逐段对照",
-                    color = LensIvory,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0x16F4EFE6))
-                    .clickable {
-                        performOverlayHaptic(view, hapticEnabled)
-                        onRescan()
-                    }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Refresh,
-                    contentDescription = null,
-                    tint = LensTextPrimary,
-                    modifier = Modifier.size(13.dp),
-                )
-                Text(
-                    text = "重扫",
-                    color = LensTextPrimary,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(LensIvory)
-                    .clickable {
-                        performOverlayHaptic(view, hapticEnabled)
-                        onDismiss()
+                HeaderMiniChip(
+                    label = "阅读抽屉",
+                    active = false,
+                    onClick = {
+                        activeDisplayMode = FullScreenDisplayMode.READER_DRAWER
+                        onToggleDisplayMode(FullScreenDisplayMode.READER_DRAWER)
                     },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Close,
-                    contentDescription = "关闭全屏双语",
-                    tint = LensInk,
-                    modifier = Modifier.size(15.dp),
                 )
+
+                HeaderMiniChip(
+                    label = if (mainPaneOnly) "仅主区" else "整屏",
+                    active = mainPaneOnly,
+                    onClick = onToggleMainPaneOnly,
+                )
+
+                HeaderMiniChip(
+                    label = "重扫",
+                    active = false,
+                    onClick = onRescan,
+                )
+
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(LensIvory)
+                        .clickable {
+                            performOverlayHaptic(view, hapticEnabled)
+                            onDismiss()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "关闭智能读屏",
+                        tint = LensInk,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
             }
         }
     }
@@ -3070,6 +3492,8 @@ internal fun QuickSettingsOverlay(
     packStatus: OfflinePackStatus,
     ocrModelState: OcrModelInstallState = OcrModelInstallState.NotInstalled,
     cacheCount: Int,
+    projectionActive: Boolean = false,
+    onToggleProjection: (() -> Unit)? = null,
     onUpdateConfig: ((ScreenLensConfig) -> ScreenLensConfig) -> Unit,
     onDownloadPaddleOcr: () -> Unit = {},
     onCancelPaddleOcrDownload: () -> Unit = {},
@@ -3410,6 +3834,31 @@ internal fun QuickSettingsOverlay(
                     )
                 }
 
+                if (onToggleProjection != null) {
+                    QuickSectionLabel("智能读屏形态 / 投影通道")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(modifier = Modifier.weight(1.25f)) {
+                            QuickSegmentRow(
+                                options = FullScreenDisplayMode.entries.map { it.label },
+                                selectedIndex = FullScreenDisplayMode.entries.indexOf(config.fullScreenDisplayMode).coerceAtLeast(0),
+                                onSelect = { idx ->
+                                    onUpdateConfig { it.copy(fullScreenDisplayMode = FullScreenDisplayMode.entries[idx]) }
+                                },
+                            )
+                        }
+                        QuickToggleChip(
+                            label = if (projectionActive) "投影 · 开" else "开启投影",
+                            active = projectionActive,
+                            modifier = Modifier.weight(0.85f),
+                            onClick = onToggleProjection,
+                        )
+                    }
+                }
+
                 // 底部动作
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -3445,7 +3894,7 @@ private fun QuickSectionLabel(text: String) {
 }
 
 @Composable
-private fun QuickSegmentRow(
+internal fun QuickSegmentRow(
     options: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
@@ -3652,7 +4101,7 @@ internal fun WordPickerOverlay(
 }
 
 @Composable
-private fun CardActionPill(
+internal fun CardActionPill(
     label: String,
     icon: ImageVector,
     modifier: Modifier = Modifier,

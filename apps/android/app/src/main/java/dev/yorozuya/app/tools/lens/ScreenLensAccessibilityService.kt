@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.Display
 import android.view.WindowManager
@@ -238,6 +239,59 @@ class ScreenLensAccessibilityService : AccessibilityService(), AccessibilityCapt
                 tolerancePx = clampedTolerance,
             )
             // 最上层命中窗口一旦找到目标节点即返回，避免穿透弹窗/悬浮窗误读底层页面
+            if (hit != null) return hit
+        }
+        return null
+    }
+
+    override fun fillFocusedInputText(selfPackageName: String, text: String): Boolean {
+        val cleaned = text.trim()
+        if (cleaned.isEmpty()) return false
+        return runCatching {
+            val focused = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            if (focused != null && canWriteToEditableNode(focused, selfPackageName)) {
+                val args = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, cleaned)
+                }
+                if (focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+                    return@runCatching true
+                }
+            }
+            val orderedRoots = collectOrderedWindowRoots(
+                selfPackageName = selfPackageName,
+                preferApplicationFirst = true,
+            )
+            for (root in orderedRoots) {
+                val candidate = findFirstEditableNode(root, selfPackageName, depth = 0)
+                if (candidate != null) {
+                    val args = Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, cleaned)
+                    }
+                    if (candidate.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+                        return@runCatching true
+                    }
+                }
+            }
+            false
+        }.getOrDefault(false)
+    }
+
+    private fun canWriteToEditableNode(node: AccessibilityNodeInfo, selfPackageName: String): Boolean {
+        val pkg = node.packageName?.toString().orEmpty()
+        if (pkg == selfPackageName || ScreenLensPreferencesRepository.isSensitivePackage(pkg)) return false
+        return node.isEditable && !node.isPassword && node.isVisibleToUser && node.isEnabled
+    }
+
+    private fun findFirstEditableNode(
+        node: AccessibilityNodeInfo,
+        selfPackageName: String,
+        depth: Int,
+    ): AccessibilityNodeInfo? {
+        if (depth > 14) return null
+        if (canWriteToEditableNode(node, selfPackageName)) return node
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val hit = findFirstEditableNode(child, selfPackageName, depth + 1)
             if (hit != null) return hit
         }
         return null

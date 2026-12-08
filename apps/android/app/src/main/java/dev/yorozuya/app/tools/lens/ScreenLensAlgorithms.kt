@@ -628,14 +628,29 @@ object FuriganaChipParser {
 }
 
 /**
- * 全屏双语对照的文本块优选器：
- * 1. 自动剔除顶部状态栏、底部手势栏、纯数字/时间/电量/信号噪声与已为目标语言的文本；
- * 2. 融合无障碍节点与端侧 OCR 聚类段落：当页面主要是图片/截图/游戏（无障碍内容稀疏）时自动以 OCR 段落为主，
- *    确保「全屏双语」在微信/飞书看图、漫画、游戏与原生网页全场景都真正可用。
+ * 全屏双语对照的文本块优选器（StrictLanguageGate 2.0）：
+ * 1. 严格语种门控：目标为中文时跳过中文 UI 文本与技术标识（机器名/域名/路径/版本号/代码词/纯计数），
+ *    彻底杜绝中文界面与 *.local、#48、148,798行 等被误送去翻译；
+ * 2. 折叠屏分栏过滤：开启 mainPaneOnly 且为展开宽屏时，自动跳过左侧窄导航栏区域；
+ * 3. 容器去重与双通道融合：丢弃包裹多个已选子块的巨型父容器，无障碍直读与端侧 OCR 互补。
  */
 object FullScreenBlockSelector {
 
-    private val PURE_NOISE_REGEX = Regex("""^[\d\s:：.,/%+\-—~•·|()（）\[\]<>5G4GLTEWiFiAMPM]+$""", RegexOption.IGNORE_CASE)
+    private val PURE_NOISE_REGEX = Regex("""^[\d\s:：.,/%+\-—~•·|()（）\[\]<>#5G4GLTEWiFiAMPM]+$""", RegexOption.IGNORE_CASE)
+    private val TECH_TOKEN_REGEX = Regex(
+        """^(?:https?://\S+|[\w.-]+\.(?:local|com|net|org|io|dev|app|jp|cn|kt|kts|ts|tsx|js|json|xml|md|py|sh|apk)|v?\d+(?:\.\d+){1,3}|#\d+|@[\w.-]+|[a-z0-9]+(?:[-_/][a-z0-9]+)+)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val ZH_TIME_COUNT_REGEX = Regex(
+        """^(?:[\d,.\s]+(?:行|条|个|次|天|小时|分钟|秒|MB|GB|KB|%|前|内|项|页|字)|(?:刚刚|今天|昨天|最近\s*\d+\s*天|已使用\s*\d+%?|运行中|未读|全部|搜索|新对话|定时任务|每日笔记|切换侧边栏|归档会话))$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val ENGLISH_WORD_REGEX = Regex("""[A-Za-z]{2,}""")
+    private val SHORT_JA_KANJI_WHITELIST = setOf(
+        "未配達", "不在票", "再配達", "置き配", "完全予約制", "営業時間", "定休日", "税込", "税抜",
+        "免税", "受付終了", "満席", "禁煙", "会計", "領収書", "診察券", "処方箋", "振込", "契約書",
+        "解約", "更新料", "礼金", "敷金", "管理費", "共益費", "緊急連絡先", "到着予定", "発送済",
+    )
 
     fun selectTranslatableBlocks(
         accessibilityBlocks: List<ScreenTextNode>,
@@ -644,15 +659,15 @@ object FullScreenBlockSelector {
         safeTopPx: Int,
         safeBottomPx: Int,
         targetLanguage: String,
-        maxBlocks: Int = 28,
+        maxBlocks: Int = 24,
+        mainPaneOnly: Boolean = false,
     ): List<ScreenTextNode> {
-        val cleanA11y = filterBlocks(accessibilityBlocks, screenBounds, safeTopPx, safeBottomPx, targetLanguage)
-        val cleanOcr = filterBlocks(ocrBlocks, screenBounds, safeTopPx, safeBottomPx, targetLanguage)
+        val cleanA11y = filterBlocks(accessibilityBlocks, screenBounds, safeTopPx, safeBottomPx, targetLanguage, mainPaneOnly)
+        val cleanOcr = filterBlocks(ocrBlocks, screenBounds, safeTopPx, safeBottomPx, targetLanguage, mainPaneOnly)
 
         val a11yScore = cleanA11y.sumOf { it.text.length }
         val ocrScore = cleanOcr.sumOf { it.text.length }
 
-        // 空间融合：无障碍控件直读与 OCR 段落不再互斥二选一，而是以信息更全的一侧为主、用另一侧补齐未覆盖区域
         val (primary, secondary) = when {
             cleanOcr.isNotEmpty() && (cleanA11y.size <= 2 || ocrScore > a11yScore * 1.35) -> cleanOcr to cleanA11y
             cleanA11y.isNotEmpty() -> cleanA11y to cleanOcr
@@ -664,14 +679,23 @@ object FullScreenBlockSelector {
         for (candidate in secondary) {
             val overlapped = fused.any { existing ->
                 val ratio = rectOverlapRatio(existing.rect, candidate.rect)
-                ratio >= 0.35 || (ratio >= 0.18 && (existing.text.contains(candidate.text) || candidate.text.contains(existing.text)))
+                ratio >= 0.30 || (ratio >= 0.15 && (existing.text.contains(candidate.text) || candidate.text.contains(existing.text)))
             }
             if (!overlapped) {
                 fused += candidate
             }
         }
 
-        return fused
+        // 去掉包裹其他小块的巨型复合容器，防止列表容器整坨盖住子项
+        val nonContainer = fused.filterNot { node ->
+            fused.count { other ->
+                other !== node &&
+                    other.rect.area < node.rect.area * 0.7 &&
+                    rectOverlapRatio(node.rect, other.rect) > 0.72
+            } >= 2
+        }
+
+        return nonContainer
             .sortedWith(compareBy<ScreenTextNode> { it.rect.top / 28 }.thenBy { it.rect.left })
             .take(maxBlocks)
     }
@@ -686,23 +710,62 @@ object FullScreenBlockSelector {
         val trimmed = text.trim()
         if (trimmed.length < 2) return false
         if (PURE_NOISE_REGEX.matches(trimmed)) return false
-        val hasLetterOrCjk = trimmed.any { ch ->
-            ch.isLetter() || ch.code in 0x3040..0x30FF || ch.code in 0x4E00..0x9FFF || ch.code in 0xAC00..0xD7AF
-        }
-        if (!hasLetterOrCjk) return false
+        if (TECH_TOKEN_REGEX.matches(trimmed)) return false
+        if (ZH_TIME_COUNT_REGEX.matches(trimmed)) return false
 
-        // 目标是简体中文时，如果整段不含任何假名/英文/韩文且只有常见中文标点与简体字，则跳过免浪费翻译
-        if (targetLanguage == "zh-Hans") {
-            val hasKana = trimmed.any { it.code in 0x3040..0x30FF }
-            val hasLatinWord = Regex("[A-Za-z]{2,}").containsMatchIn(trimmed)
-            val hasHangul = trimmed.any { it.code in 0xAC00..0xD7AF }
-            val hasKanji = trimmed.any { it.code in 0x4E00..0x9FFF }
-            // 纯汉字短词（如「未配達」「完全予約制」）仍可能是日文，保留；仅对超长纯中文且无假名时跳过
-            if (!hasKana && !hasLatinWord && !hasHangul && hasKanji && trimmed.length >= 18) {
-                // 日文长句几乎必然带平/片假名，无假名超长纯汉字段大概率是中文界面/中文说明
+        var kanaCount = 0
+        var hangulCount = 0
+        var cjkCount = 0
+        var latinCount = 0
+        for (ch in trimmed) {
+            when (ch.code) {
+                in 0x3040..0x30FF, in 0x31F0..0x31FF -> kanaCount++
+                in 0xAC00..0xD7AF -> hangulCount++
+                in 0x4E00..0x9FFF, in 0x3400..0x4DBF -> cjkCount++
+                in 'A'.code..'Z'.code, in 'a'.code..'z'.code -> latinCount++
+            }
+        }
+        val meaningfulTotal = kanaCount + hangulCount + cjkCount + latinCount
+        if (meaningfulTotal == 0) return false
+
+        // 屏蔽纯小写技术标识符/单英文词/域名片段（如 yorozuya / worktree / MBP-64G.local）
+        if (kanaCount == 0 && hangulCount == 0 && cjkCount == 0) {
+            val words = ENGLISH_WORD_REGEX.findAll(trimmed).map { it.value }.toList()
+            if (words.size <= 1 && (trimmed.contains('.') || trimmed.contains('-') || trimmed.contains('_') || trimmed.length <= 12)) {
+                return false
+            }
+            if (trimmed.contains(".local", ignoreCase = true) || trimmed.contains("://")) {
                 return false
             }
         }
+
+        if (targetLanguage == "zh-Hans" || targetLanguage == "zh-Hant") {
+            // 含假名或韩文 -> 必然是外文，放行
+            if (kanaCount >= 1 || hangulCount >= 1) return true
+            // 常见纯汉字日语高频词（未配達 / 完全予約制 等）-> 放行
+            if (SHORT_JA_KANJI_WHITELIST.any { trimmed.contains(it) }) return true
+
+            val cjkRatio = cjkCount.toDouble() / meaningfulTotal.toDouble()
+            val englishWords = ENGLISH_WORD_REGEX.findAll(trimmed).count()
+
+            // 中文占比 >= 35% 且不含真正英文自然句（< 4 个英文词）-> 判定为中文/中英混排 UI，跳过不翻！
+            if (cjkCount >= 1 && cjkRatio >= 0.35 && englishWords < 4) {
+                return false
+            }
+            // 纯汉字且不在日语高频词表中，大概率是中文界面按钮/标题/列表项，跳过
+            if (cjkCount >= 2 && latinCount == 0) {
+                return false
+            }
+        } else if (targetLanguage == "en") {
+            if (kanaCount == 0 && hangulCount == 0 && cjkCount == 0 && latinCount >= 4) {
+                return false
+            }
+        } else if (targetLanguage == "ja") {
+            if (kanaCount >= 2 && latinCount < 4) {
+                return false
+            }
+        }
+
         return true
     }
 
@@ -712,12 +775,20 @@ object FullScreenBlockSelector {
         safeTopPx: Int,
         safeBottomPx: Int,
         targetLanguage: String,
+        mainPaneOnly: Boolean,
     ): List<ScreenTextNode> {
         val minY = screenBounds.top + safeTopPx
         val maxY = screenBounds.bottom - safeBottomPx
+        val isWidePane = screenBounds.width >= 1500 && screenBounds.width.toFloat() / screenBounds.height.coerceAtLeast(1) >= 0.62f
+        val leftSidebarCutoffX = if (mainPaneOnly && isWidePane) {
+            (screenBounds.width * 0.34f).roundToInt()
+        } else {
+            -1
+        }
         return blocks.filter { node ->
             node.rect.bottom > minY + 8 &&
                 node.rect.top < maxY - 8 &&
+                (leftSidebarCutoffX < 0 || node.rect.right > leftSidebarCutoffX) &&
                 isLikelyTranslatable(node.text, targetLanguage)
         }
     }

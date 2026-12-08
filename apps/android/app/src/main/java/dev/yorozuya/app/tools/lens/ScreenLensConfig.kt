@@ -63,9 +63,10 @@ enum class LensOcrQualityMode(val label: String, val shortLabel: String) {
 
 enum class LensQuickAction(val label: String) {
     RADIAL_MENU("展开轮盘"),
-    FULL_SCREEN_TRANSLATE("全屏双语"),
+    QUICK_COMPOSER("快译输入"),
+    FULL_SCREEN_TRANSLATE("智能读屏"),
     FREEZE_CROP("冻结框选"),
-    WORD_PICKER("屏幕取字"),
+    WORD_PICKER("点屏取字"),
     QUICK_SETTINGS("快捷设置"),
 }
 
@@ -114,8 +115,11 @@ data class ScreenLensConfig(
     val deepReadSystemPrompt: String = "",
     val readingMode: LensReadingMode = LensReadingMode.NORMAL,
     val resultStyle: LensResultStyle = LensResultStyle.IN_PLACE,
+    val fullScreenDisplayMode: FullScreenDisplayMode = FullScreenDisplayMode.READER_DRAWER,
+    val fullScreenMainPaneOnly: Boolean = true,
     val sourceLanguage: String = "auto",
     val targetLanguage: String = "zh-Hans",
+    val favoriteTargetLanguages: List<String> = LensSupportedLanguages.DEFAULT_FAVORITE_CODES,
     val providerIdOverride: String = "",
     val fastModelOverride: String = "",
     val edgeAutoHide: Boolean = true,
@@ -148,8 +152,11 @@ class ScreenLensPreferencesRepository(private val context: Context) {
         val DEEP_READ_PROMPT = stringPreferencesKey("deep_read_system_prompt")
         val READING_MODE = stringPreferencesKey("reading_mode")
         val RESULT_STYLE = stringPreferencesKey("result_style")
+        val FULL_SCREEN_DISPLAY_MODE = stringPreferencesKey("full_screen_display_mode")
+        val FULL_SCREEN_MAIN_PANE_ONLY = booleanPreferencesKey("full_screen_main_pane_only")
         val SOURCE_LANG = stringPreferencesKey("source_lang")
         val TARGET_LANG = stringPreferencesKey("target_lang")
+        val FAVORITE_TARGET_LANGS = stringPreferencesKey("favorite_target_langs")
         val PROVIDER_ID = stringPreferencesKey("provider_id_override")
         val FAST_MODEL = stringPreferencesKey("fast_model_override")
         val EDGE_AUTO_HIDE = booleanPreferencesKey("edge_auto_hide")
@@ -198,8 +205,18 @@ class ScreenLensPreferencesRepository(private val context: Context) {
             resultStyle = runCatching {
                 LensResultStyle.valueOf(p[Keys.RESULT_STYLE] ?: LensResultStyle.IN_PLACE.name)
             }.getOrDefault(LensResultStyle.IN_PLACE),
+            fullScreenDisplayMode = runCatching {
+                FullScreenDisplayMode.valueOf(p[Keys.FULL_SCREEN_DISPLAY_MODE] ?: FullScreenDisplayMode.READER_DRAWER.name)
+            }.getOrDefault(FullScreenDisplayMode.READER_DRAWER),
+            fullScreenMainPaneOnly = p[Keys.FULL_SCREEN_MAIN_PANE_ONLY] ?: true,
             sourceLanguage = p[Keys.SOURCE_LANG] ?: "auto",
             targetLanguage = p[Keys.TARGET_LANG] ?: "zh-Hans",
+            favoriteTargetLanguages = p[Keys.FAVORITE_TARGET_LANGS]
+                ?.split(',')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.takeIf { it.size >= 2 }
+                ?: LensSupportedLanguages.DEFAULT_FAVORITE_CODES,
             providerIdOverride = p[Keys.PROVIDER_ID].orEmpty(),
             fastModelOverride = p[Keys.FAST_MODEL].orEmpty(),
             edgeAutoHide = p[Keys.EDGE_AUTO_HIDE] ?: true,
@@ -247,8 +264,13 @@ class ScreenLensPreferencesRepository(private val context: Context) {
             p[Keys.DEEP_READ_PROMPT] = next.deepReadSystemPrompt.trim()
             p[Keys.READING_MODE] = next.readingMode.name
             p[Keys.RESULT_STYLE] = next.resultStyle.name
+            p[Keys.FULL_SCREEN_DISPLAY_MODE] = next.fullScreenDisplayMode.name
+            p[Keys.FULL_SCREEN_MAIN_PANE_ONLY] = next.fullScreenMainPaneOnly
             p[Keys.SOURCE_LANG] = next.sourceLanguage
             p[Keys.TARGET_LANG] = next.targetLanguage
+            p[Keys.FAVORITE_TARGET_LANGS] = next.favoriteTargetLanguages
+                .distinct()
+                .joinToString(",")
             p[Keys.PROVIDER_ID] = next.providerIdOverride.trim()
             p[Keys.FAST_MODEL] = next.fastModelOverride.trim()
             p[Keys.EDGE_AUTO_HIDE] = next.edgeAutoHide
