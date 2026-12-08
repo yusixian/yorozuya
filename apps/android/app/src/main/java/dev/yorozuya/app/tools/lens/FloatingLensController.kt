@@ -34,8 +34,11 @@ import androidx.compose.ui.platform.ComposeView
 import com.google.mlkit.nl.translate.TranslateLanguage
 import dev.yorozuya.app.MainActivity
 import dev.yorozuya.app.YorozuyaApplication
+import dev.yorozuya.app.core.places.AskStreamEvent
+import dev.yorozuya.app.core.places.LocalContextKind
 import dev.yorozuya.app.core.speech.JapaneseTtsPlayer
 import dev.yorozuya.app.core.translate.OfflinePackStatus
+import dev.yorozuya.app.tools.pocket.BuiltinPhraseCatalog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -59,6 +62,12 @@ private enum class OverlayMode {
     FROZEN_CROP,
     FULL_SCREEN_OVERLAY,
     WORD_PICKER,
+    QUICK_COMPOSER,
+    PARAGRAPH_PICKER,
+    ASK_TOOL,
+    FX_CARD_TOOL,
+    QUICK_NOTE_TOOL,
+    FOLDABLE_WORKBENCH,
     QUICK_SETTINGS,
 }
 
@@ -91,6 +100,9 @@ object FloatingLensController {
     private var configCollectJob: Job? = null
     private var idleHideJob: Job? = null
     private var activeTranslationJob: Job? = null
+    private var composerJob: Job? = null
+    private var askJob: Job? = null
+    private var summaryJob: Job? = null
     private var dragOcrJob: Job? = null
     private var dragPointHitJob: Job? = null
     private var lastPointHitAtMs: Long = 0L
@@ -140,7 +152,18 @@ object FloatingLensController {
     private val resultUiState = mutableStateOf<FloatingResultUiState?>(null)
     private val fullScreenBlocks = mutableStateListOf<FullScreenTranslatedBlock>()
     private val fullScreenScanningState = mutableStateOf(false)
+    private val fullScreenSummaryState = mutableStateOf("")
+    private val fullScreenSummaryLoadingState = mutableStateOf(false)
     private val wordPickerText = mutableStateOf("")
+    private val clipboardPreviewState = mutableStateOf<String?>(null)
+    private val paragraphPickerBlocksState = mutableStateOf<List<ScreenTextNode>>(emptyList())
+    private val composerUiState = mutableStateOf(QuickComposerUiState())
+    private val askUiState = mutableStateOf(FloatingAskUiState())
+    private val fxCardUiState = mutableStateOf(FloatingFxAndCardUiState())
+    private val quickNoteUiState = mutableStateOf(FloatingQuickNoteUiState())
+    private val foldableWorkbenchTabState = mutableStateOf(FoldableWorkbenchTab.COMPOSER)
+    private var cropIntoComposerPending: Boolean = false
+    private var cachedJpyToCnyRate: Double = 0.048
 
     private fun runOnMainSyncOrPost(block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -917,10 +940,34 @@ object FloatingLensController {
     private fun dispatchQuickAction(action: LensQuickAction) {
         when (action) {
             LensQuickAction.RADIAL_MENU -> openRadialMenu()
+            LensQuickAction.QUICK_COMPOSER -> openQuickComposer()
             LensQuickAction.FULL_SCREEN_TRANSLATE -> startFullScreenBilingual()
             LensQuickAction.FREEZE_CROP -> startFrozenCropMode()
-            LensQuickAction.WORD_PICKER -> startScreenWordPicker()
+            LensQuickAction.WORD_PICKER -> startParagraphPicker()
             LensQuickAction.QUICK_SETTINGS -> openQuickSettings()
+        }
+    }
+
+    private fun readClipboardText(context: Context): String? {
+        return runCatching {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun refreshCachedExchangeRate(context: Context) {
+        val container = (context.applicationContext as YorozuyaApplication).container
+        scope.launch {
+            val snap = runCatching { container.fxRateRepository.currentSnapshot() }.getOrNull()
+            val cfg = runCatching { container.pocketToolConfigStore.currentConfig() }.getOrNull()
+            val liveRate = snap?.takeIf { it.usdToJpy > 10.0 && it.usdToCny > 1.0 }
+                ?.let { it.usdToCny / it.usdToJpy }
+            cachedJpyToCnyRate = when {
+                cfg?.fxManualLockEnabled == true && cfg.fxManualJpyToCnyRate > 0.0 -> cfg.fxManualJpyToCnyRate
+                liveRate != null && liveRate > 0.0 -> liveRate
+                cfg != null && cfg.jpyToCnyRate > 0.0 -> cfg.jpyToCnyRate
+                else -> 0.048
+            }
         }
     }
 
@@ -930,11 +977,354 @@ object FloatingLensController {
         val curY = dockParams?.y ?: dpToPx(ctx, 320)
         // 精确同步原耳标像素中心，避免轮盘展开时错位
         radialAnchorCenterYPx.floatValue = (curY + dockH / 2f)
+        clipboardPreviewState.value = readClipboardText(ctx)
+        refreshCachedExchangeRate(ctx)
         mountStageWindow(
             mode = OverlayMode.RADIAL_MENU,
             touchable = true,
             hideDockWhileStageOpen = true,
         )
+    }
+
+    private fun openQuickComposer(
+        initialText: String = "",
+        preferredTargetCode: String? = null,
+        keepInFoldablePane: Boolean = false,
+    ) {
+        val ctx = hostContext ?: return
+        val favorites = latestConfig.favoriteTargetLanguages
+        val baseTarget = preferredTargetCode ?: latestConfig.targetLanguage
+        val guard = ScreenLanguageDetector.resolveTargetWithCollisionGuard(
+            text = initialText,
+            currentTargetCode = baseTarget,
+            favoriteTargetCodes = favorites,
+        )
+        composerUiState.value = QuickComposerUiState(
+            sourceText = initialText,
+            detectedSourceCode = guard.detectedSourceCode,
+            targetLanguageCode = guard.resolvedTargetCode,
+            tone = if (guard.resolvedTargetCode == "ja" && guard.detectedSourceCode.startsWith("zh")) {
+                ComposerTone.POLITE
+            } else {
+                ComposerTone.NATURAL
+            },
+            collisionHint = if (guard.autoSwitched) {
+                "同语种自动避让：已切换目标为「${LensSupportedLanguages.label(guard.resolvedTargetCode)}」"
+            } else {
+                null
+            },
+            favoriteTargetCodes = favorites,
+        )
+        if (!keepInFoldablePane) {
+            mountStageWindow(
+                mode = OverlayMode.QUICK_COMPOSER,
+                touchable = true,
+                hideDockWhileStageOpen = true,
+            )
+        }
+        if (initialText.isNotBlank()) {
+            scheduleComposerTranslate(debounceMs = 80L)
+        }
+    }
+
+    private fun updateComposerSource(newText: String) {
+        val prev = composerUiState.value
+        val guard = ScreenLanguageDetector.resolveTargetWithCollisionGuard(
+            text = newText,
+            currentTargetCode = prev.targetLanguageCode,
+            favoriteTargetCodes = prev.favoriteTargetCodes,
+        )
+        composerUiState.value = prev.copy(
+            sourceText = newText,
+            detectedSourceCode = guard.detectedSourceCode,
+            targetLanguageCode = guard.resolvedTargetCode,
+            collisionHint = if (guard.autoSwitched) {
+                "同语种自动避让：已切换目标为「${LensSupportedLanguages.label(guard.resolvedTargetCode)}」"
+            } else {
+                null
+            },
+            error = null,
+        )
+        if (newText.isBlank()) {
+            composerJob?.cancel()
+            composerUiState.value = composerUiState.value.copy(
+                translatedText = "",
+                furiganaLine = null,
+                backTranslation = null,
+                loading = false,
+            )
+        } else {
+            scheduleComposerTranslate(debounceMs = 340L)
+        }
+    }
+
+    private fun scheduleComposerTranslate(debounceMs: Long) {
+        val ctx = hostContext ?: return
+        val container = (ctx.applicationContext as YorozuyaApplication).container
+        composerJob?.cancel()
+        composerJob = scope.launch {
+            if (debounceMs > 0L) delay(debounceMs)
+            val snap = composerUiState.value
+            val text = snap.sourceText.trim()
+            if (text.isEmpty()) return@launch
+            composerUiState.value = snap.copy(loading = true, error = null)
+            val res = container.screenTranslationEngine.translateForComposer(
+                sourceText = text,
+                targetLanguage = snap.targetLanguageCode,
+                tone = snap.tone,
+                config = latestConfig,
+            ) { trans, furi, back, tag ->
+                mainHandler.post {
+                    composerUiState.value = composerUiState.value.copy(
+                        translatedText = trans,
+                        furiganaLine = furi,
+                        backTranslation = back,
+                        engineTag = tag,
+                    )
+                }
+            }
+            composerUiState.value = composerUiState.value.copy(
+                loading = false,
+                translatedText = res.getOrNull()?.translation ?: composerUiState.value.translatedText,
+                furiganaLine = res.getOrNull()?.furiganaLine ?: composerUiState.value.furiganaLine,
+                backTranslation = res.getOrNull()?.backTranslation ?: composerUiState.value.backTranslation,
+                engineTag = res.getOrNull()?.engineTag ?: composerUiState.value.engineTag,
+                error = res.exceptionOrNull()?.message,
+            )
+        }
+    }
+
+    private fun swapComposerLanguages() {
+        val cur = composerUiState.value
+        val prevSrc = cur.detectedSourceCode.takeIf { it != "auto" } ?: ScreenLanguageDetector.detectCode(cur.sourceText)
+        val nextTarget = if (prevSrc != "auto" && prevSrc != cur.targetLanguageCode) {
+            prevSrc
+        } else {
+            LensSupportedLanguages.nextFavoriteTarget(cur.targetLanguageCode, cur.favoriteTargetCodes)
+        }
+        val nextSource = cur.translatedText.trim().ifBlank { cur.sourceText }
+        composerUiState.value = cur.copy(
+            sourceText = nextSource,
+            detectedSourceCode = ScreenLanguageDetector.detectCode(nextSource),
+            targetLanguageCode = nextTarget,
+            collisionHint = null,
+        )
+        if (nextSource.isNotBlank()) {
+            scheduleComposerTranslate(debounceMs = 60L)
+        }
+    }
+
+    private fun fillBackTextToHostApp(text: String) {
+        val ctx = hostContext ?: return
+        val cleaned = text.trim()
+        if (cleaned.isEmpty()) return
+        copyToClipboard(ctx, cleaned)
+        val stayInFoldable = overlayModeState.value == OverlayMode.FOLDABLE_WORKBENCH
+        if (!stayInFoldable) {
+            dismissStage()
+        }
+        scope.launch {
+            delay(140L)
+            val filled = withContext(Dispatchers.Default) {
+                ScreenLensRuntime.fillFocusedInputText(ctx.packageName, cleaned)
+            }
+            Toast.makeText(
+                ctx,
+                if (filled) "已复制并回填至输入框" else "已复制译文，可直接粘贴",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
+    private fun collectCurrentScreenContextText(context: Context): String {
+        val (screenW, screenH) = getScreenSizePx(context)
+        val nodes = ScreenLensRuntime.snapshotAccessibilityNodes(context.packageName)
+        val blocks = NodeHitResolver.collectVisibleBlocks(
+            nodes = nodes,
+            screenBounds = ScreenRect(0, 0, screenW, screenH),
+            selfPackageName = context.packageName,
+            maxBlocks = 10,
+        )
+        return blocks.joinToString("\n") { it.text }.take(800)
+    }
+
+    private fun openWorkbenchTool(
+        tool: FloatingWorkbenchTool,
+        prefillContext: String? = null,
+        prefillJpyAmount: Double? = null,
+    ) {
+        val ctx = hostContext ?: return
+        val container = (ctx.applicationContext as YorozuyaApplication).container
+        refreshCachedExchangeRate(ctx)
+        scope.launch {
+            val screenText = prefillContext ?: withContext(Dispatchers.Default) {
+                collectCurrentScreenContextText(ctx)
+            }
+            val entities = ScreenEntityExtractor.extract(screenText)
+            when (tool) {
+                FloatingWorkbenchTool.ASK_YOROZUYA -> {
+                    askUiState.value = FloatingAskUiState(screenContext = screenText)
+                    mountStageWindow(OverlayMode.ASK_TOOL, touchable = true, hideDockWhileStageOpen = true)
+                }
+                FloatingWorkbenchTool.FX_TAX, FloatingWorkbenchTool.SHOW_CARD -> {
+                    val pocketCfg = runCatching { container.pocketToolConfigStore.currentConfig() }.getOrNull()
+                    val cards = buildList {
+                        val selfProfile = pocketCfg?.resolvedAddressProfiles()?.firstOrNull { it.isSelf }
+                            ?: pocketCfg?.resolvedAddressProfiles()?.firstOrNull()
+                        if (selfProfile != null) {
+                            val addrLine = listOf(
+                                selfProfile.card.postalCode.takeIf { it.isNotBlank() }?.let { "〒$it" }.orEmpty(),
+                                selfProfile.card.addressJa,
+                                selfProfile.card.buildingJa,
+                            ).filter { it.isNotBlank() }.joinToString(" ")
+                            if (addrLine.isNotBlank()) {
+                                add(FloatingShowCardItem("本人住址", "${selfProfile.name} · 快递/填表一键复制", addrLine))
+                            }
+                            if (selfProfile.card.bloodAndAllergy.isNotBlank()) {
+                                add(FloatingShowCardItem("过敏 / 血型", "点餐或就医时直接出示", selfProfile.card.bloodAndAllergy))
+                            }
+                        }
+                        val customPhrases = pocketCfg?.customPhraseCards.orEmpty()
+                        val phrases = (customPhrases + BuiltinPhraseCatalog.builtinPhrases).take(8)
+                        phrases.forEach { p ->
+                            add(FloatingShowCardItem(p.category, p.zhTitle, p.jaText))
+                        }
+                    }
+                    val amountNum = prefillJpyAmount ?: entities.primaryAmount?.takeIf { it.currencyCode == "JPY" }?.amount ?: 7600.0
+                    fxCardUiState.value = FloatingFxAndCardUiState(
+                        initialTab = if (tool == FloatingWorkbenchTool.SHOW_CARD) 1 else 0,
+                        jpyAmountText = amountNum.roundToInt().toString(),
+                        jpyToCnyRate = cachedJpyToCnyRate,
+                        showCardItems = cards,
+                    )
+                    mountStageWindow(OverlayMode.FX_CARD_TOOL, touchable = true, hideDockWhileStageOpen = true)
+                }
+                FloatingWorkbenchTool.QUICK_NOTE -> {
+                    val firstLine = screenText.lineSequence().map { it.trim() }.firstOrNull { it.length >= 2 }.orEmpty()
+                    quickNoteUiState.value = FloatingQuickNoteUiState(
+                        isTodo = true,
+                        title = firstLine.take(26),
+                        timeHint = entities.dateOrTimeHint.orEmpty(),
+                        amountHint = entities.primaryAmount?.let {
+                            if (it.currencyCode == "JPY") {
+                                ScreenEntityExtractor.formatJpyToCnyBadge(it.amount, cachedJpyToCnyRate)
+                            } else {
+                                it.rawDisplay
+                            }
+                        }.orEmpty(),
+                        noteBody = screenText.take(220),
+                        selectedTags = setOf("屏幕速记"),
+                    )
+                    mountStageWindow(OverlayMode.QUICK_NOTE_TOOL, touchable = true, hideDockWhileStageOpen = true)
+                }
+            }
+        }
+    }
+
+    private fun submitFloatingAsk(question: String) {
+        val ctx = hostContext ?: return
+        val container = (ctx.applicationContext as YorozuyaApplication).container
+        val q = question.trim()
+        if (q.isEmpty()) return
+        val screenCtx = askUiState.value.screenContext.trim()
+        val combinedQ = if (screenCtx.isNotEmpty()) {
+            "【当前屏幕内容参考】\n${screenCtx.take(500)}\n\n【用户提问】\n$q"
+        } else {
+            q
+        }
+        askJob?.cancel()
+        askUiState.value = askUiState.value.copy(
+            question = q,
+            answer = "",
+            toolProgress = "正在结合屏幕与本地工具思考…",
+            loading = true,
+            error = null,
+        )
+        askJob = scope.launch {
+            val sb = StringBuilder()
+            container.askYorozuyaEngine.askStream(
+                question = combinedQ,
+                selectedContexts = setOf(LocalContextKind.ADDRESS_CARDS, LocalContextKind.WEB_SEARCH),
+                history = emptyList(),
+            ).collect { ev ->
+                when (ev) {
+                    is AskStreamEvent.ToolProgress -> {
+                        askUiState.value = askUiState.value.copy(toolProgress = ev.label)
+                    }
+                    is AskStreamEvent.Delta -> {
+                        sb.append(ev.text)
+                        askUiState.value = askUiState.value.copy(answer = sb.toString(), toolProgress = null)
+                    }
+                    is AskStreamEvent.Error -> {
+                        askUiState.value = askUiState.value.copy(error = ev.message, loading = false, toolProgress = null)
+                    }
+                    is AskStreamEvent.Completed -> {
+                        askUiState.value = askUiState.value.copy(loading = false, toolProgress = null)
+                    }
+                    is AskStreamEvent.ToolEvidence -> Unit
+                }
+            }
+        }
+    }
+
+    private fun openFoldableWorkbench(initialTab: FoldableWorkbenchTab = FoldableWorkbenchTab.COMPOSER) {
+        val ctx = hostContext ?: return
+        val container = (ctx.applicationContext as YorozuyaApplication).container
+        foldableWorkbenchTabState.value = initialTab
+        composerUiState.value = composerUiState.value.copy(
+            favoriteTargetCodes = latestConfig.favoriteTargetLanguages,
+            targetLanguageCode = if (composerUiState.value.sourceText.isBlank()) {
+                latestConfig.targetLanguage
+            } else {
+                composerUiState.value.targetLanguageCode
+            },
+        )
+        refreshCachedExchangeRate(ctx)
+        scope.launch {
+            val screenText = withContext(Dispatchers.Default) { collectCurrentScreenContextText(ctx) }
+            val entities = ScreenEntityExtractor.extract(screenText)
+            if (askUiState.value.screenContext.isBlank() && screenText.isNotBlank()) {
+                askUiState.value = askUiState.value.copy(screenContext = screenText)
+            }
+            val pocketCfg = runCatching { container.pocketToolConfigStore.currentConfig() }.getOrNull()
+            val cards = buildList {
+                val selfProfile = pocketCfg?.resolvedAddressProfiles()?.firstOrNull { it.isSelf }
+                    ?: pocketCfg?.resolvedAddressProfiles()?.firstOrNull()
+                if (selfProfile != null) {
+                    val addrLine = listOf(
+                        selfProfile.card.postalCode.takeIf { it.isNotBlank() }?.let { "〒$it" }.orEmpty(),
+                        selfProfile.card.addressJa,
+                        selfProfile.card.buildingJa,
+                    ).filter { it.isNotBlank() }.joinToString(" ")
+                    if (addrLine.isNotBlank()) add(FloatingShowCardItem("本人住址", selfProfile.name, addrLine))
+                }
+                (pocketCfg?.customPhraseCards.orEmpty() + BuiltinPhraseCatalog.builtinPhrases).take(6).forEach { p ->
+                    add(FloatingShowCardItem(p.category, p.zhTitle, p.jaText))
+                }
+            }
+            fxCardUiState.value = FloatingFxAndCardUiState(
+                initialTab = 0,
+                jpyAmountText = (entities.primaryAmount?.takeIf { it.currencyCode == "JPY" }?.amount ?: 7600.0).roundToInt().toString(),
+                jpyToCnyRate = cachedJpyToCnyRate,
+                showCardItems = cards,
+            )
+            if (quickNoteUiState.value.title.isBlank()) {
+                quickNoteUiState.value = quickNoteUiState.value.copy(
+                    title = screenText.lineSequence().firstOrNull { it.isNotBlank() }?.take(26).orEmpty(),
+                    timeHint = entities.dateOrTimeHint.orEmpty(),
+                    amountHint = entities.primaryAmount?.rawDisplay.orEmpty(),
+                    noteBody = screenText.take(220),
+                )
+            }
+        }
+        mountStageWindow(
+            mode = OverlayMode.FOLDABLE_WORKBENCH,
+            touchable = true,
+            hideDockWhileStageOpen = true,
+        )
+        if (initialTab == FoldableWorkbenchTab.READER) {
+            startFullScreenBilingual(keepInFoldablePane = true)
+        }
     }
 
     private fun openQuickSettings() {
@@ -1231,7 +1621,7 @@ object FloatingLensController {
         }
     }
 
-    private fun startFullScreenBilingual() {
+    private fun startFullScreenBilingual(keepInFoldablePane: Boolean = false) {
         val ctx = hostContext ?: return
         val container = (ctx.applicationContext as YorozuyaApplication).container
         val (screenW, screenH) = getScreenSizePx(ctx)
@@ -1240,16 +1630,20 @@ object FloatingLensController {
         val safeBottomPx = dpToPx(ctx, 64)
 
         activeTranslationJob?.cancel()
+        summaryJob?.cancel()
         fullScreenBlocks.clear()
+        fullScreenSummaryState.value = ""
+        fullScreenSummaryLoadingState.value = false
         fullScreenScanningState.value = true
-        mountStageWindow(
-            mode = OverlayMode.FULL_SCREEN_OVERLAY,
-            touchable = true,
-            hideDockWhileStageOpen = true,
-        )
+        if (!keepInFoldablePane) {
+            mountStageWindow(
+                mode = OverlayMode.FULL_SCREEN_OVERLAY,
+                touchable = true,
+                hideDockWhileStageOpen = true,
+            )
+        }
 
         activeTranslationJob = scope.launch {
-            // 双通道并行采集（后台线程，零卡主线程）：视窗内无障碍直读 + 端侧 OCR 聚类
             val a11yNodes = withContext(Dispatchers.Default) {
                 ScreenLensRuntime.snapshotAccessibilityNodes(ctx.packageName)
             }
@@ -1287,13 +1681,14 @@ object FloatingLensController {
                 safeTopPx = safeTopPx,
                 safeBottomPx = safeBottomPx,
                 targetLanguage = latestConfig.targetLanguage,
-                maxBlocks = 28,
+                maxBlocks = 24,
+                mainPaneOnly = latestConfig.fullScreenMainPaneOnly && !keepInFoldablePane,
             )
 
             fullScreenScanningState.value = false
             if (selected.isEmpty()) {
-                Toast.makeText(ctx, "当前画面未检测到可翻译段落，可长按耳标自由框选", Toast.LENGTH_SHORT).show()
-                dismissStage()
+                Toast.makeText(ctx, "本屏未检测到需要翻译的外文段落（已自动跳过中文与代码）", Toast.LENGTH_SHORT).show()
+                if (!keepInFoldablePane) dismissStage()
                 return@launch
             }
 
@@ -1302,7 +1697,6 @@ object FloatingLensController {
                 fullScreenBlocks += FullScreenTranslatedBlock(node = node, translated = "", loading = true)
             }
 
-            // 单次批量流式翻译：速度快、上下文一致、避免并发限流
             val res = container.screenTranslationEngine.translateBatchWithConfig(
                 sources = selected.map { it.text },
                 config = latestConfig,
@@ -1326,10 +1720,33 @@ object FloatingLensController {
         }
     }
 
-    private fun startScreenWordPicker() {
+    private fun generateFullScreenSummary() {
+        val ctx = hostContext ?: return
+        val container = (ctx.applicationContext as YorozuyaApplication).container
+        val sources = fullScreenBlocks.map { it.translated.ifBlank { it.node.text } }.filter { it.isNotBlank() }
+        if (sources.isEmpty()) return
+        summaryJob?.cancel()
+        fullScreenSummaryState.value = ""
+        fullScreenSummaryLoadingState.value = true
+        summaryJob = scope.launch {
+            val res = container.screenTranslationEngine.summarizeFullScreenBlocks(
+                blocks = sources,
+                config = latestConfig,
+            ) { partial ->
+                mainHandler.post { fullScreenSummaryState.value = partial }
+            }
+            fullScreenSummaryLoadingState.value = false
+            res.onFailure { err ->
+                fullScreenSummaryState.value = err.message ?: "摘要生成失败"
+            }
+        }
+    }
+
+    private fun startParagraphPicker() {
         val ctx = hostContext ?: return
         val container = (ctx.applicationContext as YorozuyaApplication).container
         val (screenW, screenH) = getScreenSizePx(ctx)
+        val density = ctx.resources.displayMetrics.density
 
         scope.launch {
             val nodes = withContext(Dispatchers.Default) {
@@ -1339,11 +1756,11 @@ object FloatingLensController {
                 nodes = nodes,
                 screenBounds = ScreenRect(0, 0, screenW, screenH),
                 selfPackageName = ctx.packageName,
-                maxBlocks = 12,
+                maxBlocks = 16,
             )
             if (blocks.isNotEmpty()) {
-                wordPickerText.value = blocks.joinToString(" ") { it.text }
-                mountStageWindow(OverlayMode.WORD_PICKER, touchable = true, hideDockWhileStageOpen = true)
+                paragraphPickerBlocksState.value = blocks
+                mountStageWindow(OverlayMode.PARAGRAPH_PICKER, touchable = true, hideDockWhileStageOpen = true)
                 return@launch
             }
 
@@ -1359,12 +1776,15 @@ object FloatingLensController {
                 engineType = latestConfig.ocrEngineType,
                 enableTiling = true,
             ).getOrNull()
-            val text = ocr?.fullText.orEmpty()
-            if (text.isBlank()) {
+            val mapped = ocr?.blocks.orEmpty().map { b ->
+                b.copy(rect = scaleBitmapRectToScreen(b.rect, bmp.width, bmp.height, screenW, screenH))
+            }
+            val clusters = OcrParagraphClusterer.cluster(mapped, ScreenRect(0, 0, screenW, screenH), density)
+            if (clusters.isEmpty()) {
                 Toast.makeText(ctx, "当前画面未识别到文字", Toast.LENGTH_SHORT).show()
             } else {
-                wordPickerText.value = text
-                mountStageWindow(OverlayMode.WORD_PICKER, touchable = true, hideDockWhileStageOpen = true)
+                paragraphPickerBlocksState.value = clusters
+                mountStageWindow(OverlayMode.PARAGRAPH_PICKER, touchable = true, hideDockWhileStageOpen = true)
             }
         }
     }
@@ -1519,6 +1939,8 @@ object FloatingLensController {
         ocrConfidence = ocrConfidence,
         lowConfidenceTokens = lowConfidenceTokens,
         showPaddleOcrDownloadNudge = showPaddleOcrDownloadNudge,
+        targetLanguageCode = latestConfig.targetLanguage,
+        jpyToCnyRate = cachedJpyToCnyRate,
     )
 
     private fun showFrozenFeedback(message: String, isError: Boolean = false) {
@@ -1658,23 +2080,46 @@ object FloatingLensController {
             OverlayMode.RADIAL_MENU,
             OverlayMode.FROZEN_CROP,
             OverlayMode.WORD_PICKER,
+            OverlayMode.QUICK_COMPOSER,
+            OverlayMode.PARAGRAPH_PICKER,
+            OverlayMode.ASK_TOOL,
+            OverlayMode.FX_CARD_TOOL,
+            OverlayMode.QUICK_NOTE_TOOL,
+            OverlayMode.FOLDABLE_WORKBENCH,
             OverlayMode.QUICK_SETTINGS,
             OverlayMode.RESULT_CARD,
             OverlayMode.FULL_SCREEN_OVERLAY,
         )
+        val isFoldableNonModal = mode == OverlayMode.FOLDABLE_WORKBENCH
         var flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         if (!focusable) flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         if (!touchable) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        if (isFoldableNonModal) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+
+        val (screenW, screenH) = getScreenSizePx(ctx)
+        val paneMargin = dpToPx(ctx, 12)
+        val paneTop = dpToPx(ctx, 42)
+        val paneBottom = dpToPx(ctx, 24)
+        val foldPaneWidth = if (isFoldExpanded(ctx, screenW)) {
+            ((screenW / 2) - dpToPx(ctx, 22)).coerceIn(dpToPx(ctx, 320), dpToPx(ctx, 460))
+        } else {
+            (screenW - paneMargin * 2).coerceAtLeast(dpToPx(ctx, 300))
+        }
+        val targetWidth = if (isFoldableNonModal) foldPaneWidth else WindowManager.LayoutParams.MATCH_PARENT
+        val targetHeight = if (isFoldableNonModal) (screenH - paneTop - paneBottom).coerceAtLeast(dpToPx(ctx, 360)) else WindowManager.LayoutParams.MATCH_PARENT
+        val targetX = if (isFoldableNonModal) (screenW - foldPaneWidth - paneMargin).coerceAtLeast(paneMargin) else 0
+        val targetY = if (isFoldableNonModal) paneTop else 0
 
         val existing = stageView
         val existingParams = stageParams
         if (existing != null && existingParams != null) {
-            existingParams.width = WindowManager.LayoutParams.MATCH_PARENT
-            existingParams.height = WindowManager.LayoutParams.MATCH_PARENT
-            existingParams.x = 0
-            existingParams.y = 0
+            existingParams.width = targetWidth
+            existingParams.height = targetHeight
+            existingParams.x = targetX
+            existingParams.y = targetY
             existingParams.flags = flags
+            existingParams.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             runCatching { wm.updateViewLayout(existing, existingParams) }
             return
         }
@@ -1696,55 +2141,88 @@ object FloatingLensController {
                         dockTarget = dragDockTargetState.value,
                     )
 
-                    OverlayMode.RADIAL_MENU -> RadialArcMenuOverlay(
-                        dockOnRight = configState.value.dockOnRight,
-                        anchorCenterYPx = radialAnchorCenterYPx.floatValue,
-                        projectionActive = projectionActiveState.value,
-                        readingMode = configState.value.readingMode,
-                        modeShortLabel = configState.value.translationMode.shortLabel,
-                        onSelectCrop = {
-                            startFrozenCropMode()
-                        },
-                        onSelectFullScreen = {
-                            startFullScreenBilingual()
-                        },
-                        onSelectWordPicker = {
-                            dismissStage()
-                            startScreenWordPicker()
-                        },
-                        onToggleReadingMode = {
-                            val container = (ctx.applicationContext as YorozuyaApplication).container
-                            val next = if (configState.value.readingMode == LensReadingMode.LEARNING) {
-                                LensReadingMode.NORMAL
-                            } else {
-                                LensReadingMode.LEARNING
-                            }
-                            scope.launch {
-                                container.screenLensPreferences.update { it.copy(readingMode = next) }
-                            }
-                            Toast.makeText(
-                                ctx,
-                                if (next == LensReadingMode.LEARNING) "已开启学习模式：逐句双语对照 + 点词发音"
-                                else "已切回正常模式：原位极简速读",
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        },
-                        onToggleProjection = {
-                            dismissStage()
-                            if (projectionActiveState.value) {
-                                ScreenProjectionService.stop(ctx.applicationContext)
-                            } else {
-                                ScreenCaptureProxyActivity.launch(ctx.applicationContext)
-                            }
-                        },
-                        onOpenQuickSettings = {
-                            openQuickSettings()
-                        },
-                        onOpenFullSettings = {
-                            openFullLensHub(ctx)
-                        },
-                        onDismiss = { dismissStage() },
-                    )
+                    OverlayMode.RADIAL_MENU -> {
+                        val (sw, _) = getScreenSizePx(ctx)
+                        RadialArcMenuOverlay(
+                            dockOnRight = configState.value.dockOnRight,
+                            anchorCenterYPx = radialAnchorCenterYPx.floatValue,
+                            projectionActive = projectionActiveState.value,
+                            readingMode = configState.value.readingMode,
+                            modeShortLabel = configState.value.translationMode.shortLabel,
+                            targetLanguageCode = configState.value.targetLanguage,
+                            clipboardPreview = clipboardPreviewState.value,
+                            isFoldExpanded = isFoldExpanded(ctx, sw),
+                            onSelectCrop = {
+                                cropIntoComposerPending = false
+                                startFrozenCropMode()
+                            },
+                            onSelectFullScreen = {
+                                startFullScreenBilingual()
+                            },
+                            onSelectQuickComposer = {
+                                openQuickComposer()
+                            },
+                            onSelectWordPicker = {
+                                startParagraphPicker()
+                            },
+                            onCycleTargetLanguage = {
+                                val container = (ctx.applicationContext as YorozuyaApplication).container
+                                val nextCode = LensSupportedLanguages.nextFavoriteTarget(
+                                    currentTarget = configState.value.targetLanguage,
+                                    favorites = configState.value.favoriteTargetLanguages,
+                                )
+                                scope.launch {
+                                    container.screenLensPreferences.update { it.copy(targetLanguage = nextCode) }
+                                }
+                                Toast.makeText(
+                                    ctx,
+                                    "目标语言：${LensSupportedLanguages.label(nextCode)}",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                            onSelectClipboardTranslate = { clipText ->
+                                openQuickComposer(initialText = clipText)
+                            },
+                            onSelectWorkbenchTool = { tool ->
+                                openWorkbenchTool(tool)
+                            },
+                            onOpenFoldableWorkbench = {
+                                openFoldableWorkbench(FoldableWorkbenchTab.COMPOSER)
+                            },
+                            onToggleReadingMode = {
+                                val container = (ctx.applicationContext as YorozuyaApplication).container
+                                val next = if (configState.value.readingMode == LensReadingMode.LEARNING) {
+                                    LensReadingMode.NORMAL
+                                } else {
+                                    LensReadingMode.LEARNING
+                                }
+                                scope.launch {
+                                    container.screenLensPreferences.update { it.copy(readingMode = next) }
+                                }
+                                Toast.makeText(
+                                    ctx,
+                                    if (next == LensReadingMode.LEARNING) "已开启学习模式：逐句双语对照 + 点词发音"
+                                    else "已切回正常模式：原位极简速读",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                            onToggleProjection = {
+                                dismissStage()
+                                if (projectionActiveState.value) {
+                                    ScreenProjectionService.stop(ctx.applicationContext)
+                                } else {
+                                    ScreenCaptureProxyActivity.launch(ctx.applicationContext)
+                                }
+                            },
+                            onOpenQuickSettings = {
+                                openQuickSettings()
+                            },
+                            onOpenFullSettings = {
+                                openFullLensHub(ctx)
+                            },
+                            onDismiss = { dismissStage() },
+                        )
+                    }
 
                     OverlayMode.QUICK_SETTINGS -> {
                         val container = (ctx.applicationContext as YorozuyaApplication).container
@@ -1753,6 +2231,15 @@ object FloatingLensController {
                             packStatus = offlinePackState.value,
                             ocrModelState = ocrModelState.value,
                             cacheCount = cacheCountState.intValue,
+                            projectionActive = projectionActiveState.value,
+                            onToggleProjection = {
+                                dismissStage()
+                                if (projectionActiveState.value) {
+                                    ScreenProjectionService.stop(ctx.applicationContext)
+                                } else {
+                                    ScreenCaptureProxyActivity.launch(ctx.applicationContext)
+                                }
+                            },
                             onUpdateConfig = { transform ->
                                 scope.launch { container.screenLensPreferences.update(transform) }
                             },
@@ -1811,8 +2298,8 @@ object FloatingLensController {
                                 onWordPick = {
                                     val text = ui.sourceText.ifBlank { ui.translatedText }
                                     if (text.isNotBlank()) {
-                                        wordPickerText.value = text
-                                        mountStageWindow(OverlayMode.WORD_PICKER, touchable = true, hideDockWhileStageOpen = true)
+                                        if (ui.pinned) applyPinnedWindowMode(false, ui.placement)
+                                        openQuickComposer(initialText = text)
                                     }
                                 },
                                 onTogglePin = {
@@ -2019,6 +2506,42 @@ object FloatingLensController {
                                         }
                                     }
                                 },
+                                onSwitchTargetLanguage = { langCode ->
+                                    scope.launch {
+                                        container.screenLensPreferences.update { it.copy(targetLanguage = langCode) }
+                                    }
+                                    latestConfig = latestConfig.copy(targetLanguage = langCode)
+                                    if (ui.pinned) applyPinnedWindowMode(false, ui.placement)
+                                    showResultCardAndTranslate(
+                                        sourcePrefix = "切语种",
+                                        sourceText = ui.sourceText,
+                                        placement = ui.placement,
+                                        croppedBitmap = activeCroppedBitmap,
+                                        targetRect = ui.targetRect,
+                                        resultStyle = ui.resultStyle,
+                                        trustLevel = ui.trustLevel,
+                                        isFromOcr = false,
+                                    )
+                                },
+                                onOpenFxWithAmount = { amount ->
+                                    if (ui.pinned) applyPinnedWindowMode(false, ui.placement)
+                                    openWorkbenchTool(
+                                        tool = FloatingWorkbenchTool.FX_TAX,
+                                        prefillContext = "${ui.sourceText}\n${ui.translatedText}",
+                                        prefillJpyAmount = amount,
+                                    )
+                                },
+                                onAskWithContext = { ctxText ->
+                                    if (ui.pinned) applyPinnedWindowMode(false, ui.placement)
+                                    openWorkbenchTool(
+                                        tool = FloatingWorkbenchTool.ASK_YOROZUYA,
+                                        prefillContext = ctxText,
+                                    )
+                                },
+                                onReplyInComposer = { replySource ->
+                                    if (ui.pinned) applyPinnedWindowMode(false, ui.placement)
+                                    openQuickComposer(initialText = replySource)
+                                },
                                 onDismiss = { dismissStage() },
                             )
                         }
@@ -2046,18 +2569,36 @@ object FloatingLensController {
                                 onTranslateRect = { rect ->
                                     lastCropRectBitmapSpace = rect
                                     val cropped = cropBitmapDirect(frozen, rect)
-                                    val screenRect = scaleBitmapRectToScreen(rect, frozen.width, frozen.height, screenW, screenH)
-                                    val style = latestConfig.resultStyle
-                                    val placement = computeCardPlacement(ctx, screenRect, style)
-                                    activeTranslationJob?.cancel()
-                                    activeTranslationJob = scope.launch {
-                                        translateCroppedImageRegion(
-                                            cropped = cropped,
-                                            sourcePrefix = "选区",
-                                            placement = placement,
-                                            targetRect = screenRect,
-                                            resultStyle = style,
-                                        )
+                                    if (cropIntoComposerPending) {
+                                        cropIntoComposerPending = false
+                                        scope.launch {
+                                            val ocr = container.localOcrEngine.recognizeRegion(
+                                                bitmap = cropped,
+                                                qualityMode = latestConfig.ocrQualityMode,
+                                                engineType = latestConfig.ocrEngineType,
+                                            ).getOrNull()
+                                            val text = ocr?.fullText.orEmpty().trim()
+                                            if (text.isBlank()) {
+                                                Toast.makeText(ctx, "选区未识别到文字，已返回快译窗", Toast.LENGTH_SHORT).show()
+                                                openQuickComposer(initialText = composerUiState.value.sourceText)
+                                            } else {
+                                                openQuickComposer(initialText = text)
+                                            }
+                                        }
+                                    } else {
+                                        val screenRect = scaleBitmapRectToScreen(rect, frozen.width, frozen.height, screenW, screenH)
+                                        val style = latestConfig.resultStyle
+                                        val placement = computeCardPlacement(ctx, screenRect, style)
+                                        activeTranslationJob?.cancel()
+                                        activeTranslationJob = scope.launch {
+                                            translateCroppedImageRegion(
+                                                cropped = cropped,
+                                                sourcePrefix = "选区",
+                                                placement = placement,
+                                                targetRect = screenRect,
+                                                resultStyle = style,
+                                            )
+                                        }
                                     }
                                 },
                                 onSaveImageRect = { rect ->
@@ -2094,8 +2635,7 @@ object FloatingLensController {
                                                 showFrozenFeedback("选区内未识别到文字，可拖大选框或点「精读」", isError = true)
                                             } else {
                                                 if (latestConfig.hapticFeedback) LensHaptics.confirm(stageView)
-                                                wordPickerText.value = text
-                                                mountStageWindow(OverlayMode.WORD_PICKER, touchable = true, hideDockWhileStageOpen = true)
+                                                openQuickComposer(initialText = text)
                                             }
                                         } finally {
                                             frozenPickingWordsState.value = false
@@ -2129,23 +2669,300 @@ object FloatingLensController {
                         }
                     }
 
-                    OverlayMode.FULL_SCREEN_OVERLAY -> FullScreenBilingualOverlay(
-                        blocks = fullScreenBlocks,
-                        scanning = fullScreenScanningState.value,
-                        readingMode = configState.value.readingMode,
-                        fontSizeSp = configState.value.resultFontSize.sp,
-                        onRescan = { startFullScreenBilingual() },
-                        onCopyAll = {
-                            val combined = fullScreenBlocks.joinToString("\n\n") { item ->
-                                if (item.translated.isNotBlank()) "${item.node.text}\n${item.translated}"
-                                else item.node.text
-                            }
-                            copyToClipboard(ctx, combined)
-                            Toast.makeText(ctx, "已复制全屏双语内容", Toast.LENGTH_SHORT).show()
+                    OverlayMode.FULL_SCREEN_OVERLAY -> {
+                        val container = (ctx.applicationContext as YorozuyaApplication).container
+                        FullScreenBilingualOverlay(
+                            blocks = fullScreenBlocks,
+                            scanning = fullScreenScanningState.value,
+                            readingMode = configState.value.readingMode,
+                            displayMode = configState.value.fullScreenDisplayMode,
+                            mainPaneOnly = configState.value.fullScreenMainPaneOnly,
+                            screenSummary = fullScreenSummaryState.value,
+                            summaryLoading = fullScreenSummaryLoadingState.value,
+                            fontSizeSp = configState.value.resultFontSize.sp,
+                            onRescan = { startFullScreenBilingual() },
+                            onToggleDisplayMode = { nextMode ->
+                                scope.launch {
+                                    container.screenLensPreferences.update { it.copy(fullScreenDisplayMode = nextMode) }
+                                }
+                            },
+                            onToggleMainPaneOnly = {
+                                val nextVal = !latestConfig.fullScreenMainPaneOnly
+                                latestConfig = latestConfig.copy(fullScreenMainPaneOnly = nextVal)
+                                scope.launch {
+                                    container.screenLensPreferences.update { it.copy(fullScreenMainPaneOnly = nextVal) }
+                                }
+                                startFullScreenBilingual()
+                            },
+                            onRequestSummary = { generateFullScreenSummary() },
+                            onEditBlockInComposer = { srcText ->
+                                openQuickComposer(initialText = srcText)
+                            },
+                            onCopySingle = { text ->
+                                copyToClipboard(ctx, text)
+                                Toast.makeText(ctx, "已复制该段", Toast.LENGTH_SHORT).show()
+                            },
+                            onAskScreen = { screenCtx ->
+                                openWorkbenchTool(
+                                    tool = FloatingWorkbenchTool.ASK_YOROZUYA,
+                                    prefillContext = screenCtx,
+                                )
+                            },
+                            onCopyAll = {
+                                val combined = fullScreenBlocks.joinToString("\n\n") { item ->
+                                    if (item.translated.isNotBlank()) "${item.node.text}\n${item.translated}"
+                                    else item.node.text
+                                }
+                                copyToClipboard(ctx, combined)
+                                Toast.makeText(ctx, "已复制全屏双语内容", Toast.LENGTH_SHORT).show()
+                            },
+                            onSpeakText = { text -> speakJapanese(ctx, text) },
+                            onDismiss = { dismissStage() },
+                        )
+                    }
+
+                    OverlayMode.QUICK_COMPOSER -> {
+                        val container = (ctx.applicationContext as YorozuyaApplication).container
+                        QuickComposerOverlay(
+                            state = composerUiState.value,
+                            onSourceChanged = { updateComposerSource(it) },
+                            onSelectTargetLanguage = { code ->
+                                composerUiState.value = composerUiState.value.copy(
+                                    targetLanguageCode = code,
+                                    collisionHint = null,
+                                )
+                                scope.launch {
+                                    container.screenLensPreferences.update { it.copy(targetLanguage = code) }
+                                }
+                                scheduleComposerTranslate(debounceMs = 60L)
+                            },
+                            onToggleFavoriteLanguage = { code ->
+                                val curFavs = configState.value.favoriteTargetLanguages
+                                val nextFavs = if (code in curFavs && curFavs.size > 2) curFavs - code else (curFavs + code).distinct()
+                                composerUiState.value = composerUiState.value.copy(favoriteTargetCodes = nextFavs)
+                                scope.launch {
+                                    container.screenLensPreferences.update { it.copy(favoriteTargetLanguages = nextFavs) }
+                                }
+                            },
+                            onSwapLanguages = { swapComposerLanguages() },
+                            onSelectTone = { tone ->
+                                composerUiState.value = composerUiState.value.copy(tone = tone)
+                                scheduleComposerTranslate(debounceMs = 60L)
+                            },
+                            onOutputEdited = { edited ->
+                                composerUiState.value = composerUiState.value.copy(translatedText = edited)
+                            },
+                            onPasteClipboard = {
+                                val clip = readClipboardText(ctx)
+                                if (clip.isNullOrBlank()) {
+                                    Toast.makeText(ctx, "剪贴板暂无文本", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    updateComposerSource(clip)
+                                }
+                            },
+                            onPickScreenParagraphs = {
+                                startParagraphPicker()
+                            },
+                            onCropIntoComposer = {
+                                cropIntoComposerPending = true
+                                startFrozenCropMode()
+                            },
+                            onCopyOutput = { text ->
+                                copyToClipboard(ctx, text)
+                                Toast.makeText(ctx, "已复制译文", Toast.LENGTH_SHORT).show()
+                            },
+                            onFillBackOutput = { text ->
+                                fillBackTextToHostApp(text)
+                            },
+                            onSpeakText = { text -> speakJapanese(ctx, text) },
+                            onAskWithComposer = { text ->
+                                openWorkbenchTool(
+                                    tool = FloatingWorkbenchTool.ASK_YOROZUYA,
+                                    prefillContext = text,
+                                )
+                            },
+                            onDismiss = { dismissStage() },
+                        )
+                    }
+
+                    OverlayMode.PARAGRAPH_PICKER -> ScreenParagraphPickerOverlay(
+                        blocks = paragraphPickerBlocksState.value,
+                        onCopySelected = { text ->
+                            copyToClipboard(ctx, text)
+                            Toast.makeText(ctx, "已复制选中段落", Toast.LENGTH_SHORT).show()
+                            dismissStage()
                         },
-                        onSpeakText = { text -> speakJapanese(ctx, text) },
+                        onSendToComposer = { text ->
+                            openQuickComposer(initialText = text)
+                        },
                         onDismiss = { dismissStage() },
                     )
+
+                    OverlayMode.ASK_TOOL -> {
+                        val container = (ctx.applicationContext as YorozuyaApplication).container
+                        FloatingAskOverlay(
+                            state = askUiState.value,
+                            onQuestionChanged = { q -> askUiState.value = askUiState.value.copy(question = q) },
+                            onRemoveContext = { askUiState.value = askUiState.value.copy(screenContext = "") },
+                            onSubmitQuestion = { q -> submitFloatingAsk(q) },
+                            onCopyAnswer = { ans ->
+                                copyToClipboard(ctx, ans)
+                                Toast.makeText(ctx, "已复制回答", Toast.LENGTH_SHORT).show()
+                            },
+                            onSaveAnswer = { q, ans ->
+                                scope.launch {
+                                    val saved = container.screenTranslationEngine.saveToRecords(
+                                        sourceText = q.ifBlank { askUiState.value.screenContext },
+                                        translatedText = ans,
+                                        croppedBitmap = null,
+                                    )
+                                    Toast.makeText(
+                                        ctx,
+                                        if (saved.isSuccess) "已存入万事屋记录本" else "保存失败",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            },
+                            onReplyInComposer = { ans ->
+                                openQuickComposer(initialText = ans)
+                            },
+                            onDismiss = { dismissStage() },
+                        )
+                    }
+
+                    OverlayMode.FX_CARD_TOOL -> FloatingFxAndCardOverlay(
+                        state = fxCardUiState.value,
+                        onCopyText = { text ->
+                            copyToClipboard(ctx, text)
+                            Toast.makeText(ctx, "已复制", Toast.LENGTH_SHORT).show()
+                        },
+                        onDismiss = { dismissStage() },
+                    )
+
+                    OverlayMode.QUICK_NOTE_TOOL -> {
+                        val container = (ctx.applicationContext as YorozuyaApplication).container
+                        FloatingQuickNoteOverlay(
+                            state = quickNoteUiState.value,
+                            onUpdate = { transform -> quickNoteUiState.value = transform(quickNoteUiState.value) },
+                            onSave = {
+                                val st = quickNoteUiState.value
+                                quickNoteUiState.value = st.copy(saving = true)
+                                scope.launch {
+                                    val res = container.screenTranslationEngine.saveQuickNoteRecord(
+                                        title = st.title,
+                                        isTodo = st.isTodo,
+                                        timeHint = st.timeHint,
+                                        amountHint = st.amountHint,
+                                        noteBody = st.noteBody,
+                                        tags = st.selectedTags.toList(),
+                                    )
+                                    quickNoteUiState.value = quickNoteUiState.value.copy(
+                                        saving = false,
+                                        saved = res.isSuccess,
+                                    )
+                                    if (res.isSuccess) {
+                                        Toast.makeText(ctx, "已存入万事屋", Toast.LENGTH_SHORT).show()
+                                        delay(420L)
+                                        dismissStage()
+                                    } else {
+                                        Toast.makeText(ctx, "保存失败：${res.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            onDismiss = { dismissStage() },
+                        )
+                    }
+
+                    OverlayMode.FOLDABLE_WORKBENCH -> {
+                        val container = (ctx.applicationContext as YorozuyaApplication).container
+                        FoldableSideWorkbenchOverlay(
+                            activeTab = foldableWorkbenchTabState.value,
+                            onSelectTab = { tab ->
+                                foldableWorkbenchTabState.value = tab
+                                if (tab == FoldableWorkbenchTab.READER && fullScreenBlocks.isEmpty() && !fullScreenScanningState.value) {
+                                    startFullScreenBilingual(keepInFoldablePane = true)
+                                }
+                            },
+                            composerState = composerUiState.value,
+                            fullScreenBlocks = fullScreenBlocks,
+                            fullScreenScanning = fullScreenScanningState.value,
+                            screenSummary = fullScreenSummaryState.value,
+                            summaryLoading = fullScreenSummaryLoadingState.value,
+                            askState = askUiState.value,
+                            fxCardState = fxCardUiState.value,
+                            quickNoteState = quickNoteUiState.value,
+                            onComposerSourceChanged = { updateComposerSource(it) },
+                            onComposerTargetLanguage = { code ->
+                                composerUiState.value = composerUiState.value.copy(
+                                    targetLanguageCode = code,
+                                    collisionHint = null,
+                                )
+                                scope.launch { container.screenLensPreferences.update { it.copy(targetLanguage = code) } }
+                                scheduleComposerTranslate(debounceMs = 60L)
+                            },
+                            onComposerToggleFav = { code ->
+                                val curFavs = configState.value.favoriteTargetLanguages
+                                val nextFavs = if (code in curFavs && curFavs.size > 2) curFavs - code else (curFavs + code).distinct()
+                                composerUiState.value = composerUiState.value.copy(favoriteTargetCodes = nextFavs)
+                                scope.launch { container.screenLensPreferences.update { it.copy(favoriteTargetLanguages = nextFavs) } }
+                            },
+                            onComposerSwap = { swapComposerLanguages() },
+                            onComposerTone = { tone ->
+                                composerUiState.value = composerUiState.value.copy(tone = tone)
+                                scheduleComposerTranslate(debounceMs = 60L)
+                            },
+                            onComposerOutputEdited = { edited ->
+                                composerUiState.value = composerUiState.value.copy(translatedText = edited)
+                            },
+                            onPasteClipboard = {
+                                val clip = readClipboardText(ctx)
+                                if (!clip.isNullOrBlank()) updateComposerSource(clip)
+                                else Toast.makeText(ctx, "剪贴板暂无文本", Toast.LENGTH_SHORT).show()
+                            },
+                            onPickScreenParagraphs = { startParagraphPicker() },
+                            onCropIntoComposer = {
+                                cropIntoComposerPending = true
+                                startFrozenCropMode()
+                            },
+                            onCopyText = { text ->
+                                copyToClipboard(ctx, text)
+                                Toast.makeText(ctx, "已复制", Toast.LENGTH_SHORT).show()
+                            },
+                            onFillBackOutput = { text -> fillBackTextToHostApp(text) },
+                            onSpeakText = { text -> speakJapanese(ctx, text) },
+                            onRescanReader = { startFullScreenBilingual(keepInFoldablePane = true) },
+                            onRequestSummary = { generateFullScreenSummary() },
+                            onAskQuestionChanged = { q -> askUiState.value = askUiState.value.copy(question = q) },
+                            onAskWithContext = { c -> askUiState.value = askUiState.value.copy(screenContext = c) },
+                            onAskRemoveContext = { askUiState.value = askUiState.value.copy(screenContext = "") },
+                            onAskSubmit = { q -> submitFloatingAsk(q) },
+                            onSaveAskAnswer = { q, ans ->
+                                scope.launch {
+                                    val saved = container.screenTranslationEngine.saveToRecords(q, ans, null)
+                                    Toast.makeText(ctx, if (saved.isSuccess) "已存入记录本" else "保存失败", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onQuickNoteUpdate = { transform -> quickNoteUiState.value = transform(quickNoteUiState.value) },
+                            onQuickNoteSave = {
+                                val st = quickNoteUiState.value
+                                quickNoteUiState.value = st.copy(saving = true)
+                                scope.launch {
+                                    val res = container.screenTranslationEngine.saveQuickNoteRecord(
+                                        title = st.title,
+                                        isTodo = st.isTodo,
+                                        timeHint = st.timeHint,
+                                        amountHint = st.amountHint,
+                                        noteBody = st.noteBody,
+                                        tags = st.selectedTags.toList(),
+                                    )
+                                    quickNoteUiState.value = quickNoteUiState.value.copy(saving = false, saved = res.isSuccess)
+                                    Toast.makeText(ctx, if (res.isSuccess) "已写入万事屋" else "保存失败", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onBackToRadial = { openRadialMenu() },
+                            onDismiss = { dismissStage() },
+                        )
+                    }
 
                     OverlayMode.WORD_PICKER -> WordPickerOverlay(
                         rawText = wordPickerText.value,
@@ -2194,13 +3011,16 @@ object FloatingLensController {
         }
 
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
+            targetWidth,
+            targetHeight,
             overlayWindowType,
             flags,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
+            x = targetX
+            y = targetY
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 fitInsetsTypes = 0
             }
@@ -2218,6 +3038,10 @@ object FloatingLensController {
     private fun dismissStage() {
         JapaneseTtsPlayer.stop()
         activeTranslationJob?.cancel()
+        composerJob?.cancel()
+        askJob?.cancel()
+        summaryJob?.cancel()
+        cropIntoComposerPending = false
         dragOcrJob?.cancel()
         dragPointHitJob?.cancel()
         frozenCropOcrJob?.cancel()

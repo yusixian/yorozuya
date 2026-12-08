@@ -178,6 +178,10 @@ object ScreenLensRuntime {
             tolerancePx = tolerancePx,
         )
     }
+
+    fun fillFocusedInputText(selfPackageName: String, text: String): Boolean {
+        return accessibilityBridge?.fillFocusedInputText(selfPackageName, text) == true
+    }
 }
 
 interface AccessibilityCaptureBridge {
@@ -188,6 +192,7 @@ interface AccessibilityCaptureBridge {
         selfPackageName: String,
         tolerancePx: Int = 0,
     ): ScreenTextNode? = null
+    fun fillFocusedInputText(selfPackageName: String, text: String): Boolean = false
     suspend fun takeScreenshotSafe(): Result<Bitmap>
     fun getOverlayHostContext(): Context
 }
