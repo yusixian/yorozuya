@@ -18,10 +18,13 @@ import dev.yorozuya.app.core.model.MediaKind
 import dev.yorozuya.app.core.util.HashUtil
 import dev.yorozuya.app.core.util.TimeUtil
 import dev.yorozuya.app.core.util.UuidV7
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -47,8 +50,32 @@ class DocumentVaultStore(private val context: Context) {
     private val vaultRootDir: File = File(context.filesDir, "document_vault")
     private val manifestFile: File = File(vaultRootDir, "vault_manifest.json")
 
+    private val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     private val _state = MutableStateFlow(loadInitialState())
     val stateFlow: StateFlow<DocumentVaultState> = _state.asStateFlow()
+
+    private val _busyByItemId = MutableStateFlow<Map<String, String>>(emptyMap())
+    val busyByItemId: StateFlow<Map<String, String>> = _busyByItemId.asStateFlow()
+
+    /**
+     * 在仓库级协程作用域执行耗时 AI 任务（识别 / 条款速问），避免离开或刷新详情页时协程被取消而丢失结果。
+     */
+    fun launchItemTask(
+        itemId: String,
+        busyMessage: String,
+        block: suspend () -> Unit,
+    ) {
+        if (_busyByItemId.value.containsKey(itemId)) return
+        _busyByItemId.value = _busyByItemId.value + (itemId to busyMessage)
+        storeScope.launch {
+            try {
+                block()
+            } finally {
+                _busyByItemId.value = _busyByItemId.value - itemId
+            }
+        }
+    }
 
     fun resolvePageFile(page: VaultPageItem): File = File(vaultRootDir, page.relativePath)
 

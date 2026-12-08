@@ -100,8 +100,8 @@ android {
         applicationId = "dev.yorozuya.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 77
-        versionName = "0.1.76"
+        versionCode = 78
+        versionName = "0.1.77"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
         buildConfigField("String", "REPO_SLUG", "\"$gitRepoSlug\"")

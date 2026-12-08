@@ -359,7 +359,7 @@ fun VaultCardFace(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = item.subtitle.ifBlank { "本机原件" },
+                            text = item.subtitle.ifBlank { "证件" },
                             style = MaterialTheme.typography.labelSmall,
                             color = visual.fg.copy(alpha = 0.64f),
                             maxLines = 1,

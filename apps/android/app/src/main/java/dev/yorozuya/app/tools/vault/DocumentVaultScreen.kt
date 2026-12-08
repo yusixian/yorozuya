@@ -310,6 +310,7 @@ internal fun DocumentVaultPane(
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
                             .height(140.dp)
+                            .clip(RoundedCornerShape(16.dp))
                             .yorozuyaClickable(pressedScale = 0.98f) { showAddDialog = true },
                         shape = RoundedCornerShape(16.dp),
                         color = extColors.cardSurface,
@@ -658,9 +659,11 @@ private fun StackedFannedCardDeck(
                         }
                         .then(
                             if (slot == 0) {
-                                Modifier.yorozuyaClickable(pressedScale = 0.985f, haptic = true) {
-                                    onOpenCard(card)
-                                }
+                                Modifier
+                                    .clip(RoundedCornerShape(17.dp))
+                                    .yorozuyaClickable(pressedScale = 0.985f, haptic = true) {
+                                        onOpenCard(card)
+                                    }
                             } else {
                                 Modifier
                             },
@@ -706,6 +709,7 @@ private fun VaultFileArchiveRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
             .yorozuyaClickable(pressedScale = 0.99f) { onClick() }
             .padding(vertical = 12.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -796,9 +800,11 @@ private fun VaultItemDetailView(
     val density = LocalDensity.current
 
     val vaultState by vaultStore.stateFlow.collectAsState()
+    val busyMap by vaultStore.busyByItemId.collectAsState()
+    val busyText = busyMap[item.id]
+    val appContext = context.applicationContext
     var pageIndex by remember(item.id) { mutableIntStateOf(0) }
     var flipped by remember(item.id) { mutableStateOf(false) }
-    var busyText by remember(item.id) { mutableStateOf<String?>(null) }
     var copiedKey by remember(item.id) { mutableStateOf<String?>(null) }
     var showSyncConfirm by remember(item.id) { mutableStateOf(false) }
     var confirmDelete by remember(item.id) { mutableStateOf(false) }
@@ -894,8 +900,7 @@ private fun VaultItemDetailView(
             Toast.makeText(context, "AI 引擎未就绪", Toast.LENGTH_SHORT).show()
             return
         }
-        scope.launch {
-            busyText = "AI 正在识别字段…"
+        vaultStore.launchItemTask(item.id, "AI 正在识别字段…") {
             val mode = PocketToolAiAssistEngine.resolveAssistMode(rt.config)
             val useLocalOcr = mode == ToolAssistModelMode.ON_DEVICE_LOCAL && !rt.config.toolAssistLocalVision
             var ocrText = ""
@@ -908,7 +913,7 @@ private fun VaultItemDetailView(
                         item.pages.take(3).forEach { page ->
                             val f = vaultStore.resolvePageFile(page)
                             if (f.exists()) {
-                                val pagesBytes = readCompressedJpegPages(context, Uri.fromFile(f), maxPdfPages = 3)
+                                val pagesBytes = readCompressedJpegPages(appContext, Uri.fromFile(f), maxPdfPages = 3)
                                 pagesBytes.forEachIndexed { idx, bytes ->
                                     if (attachments.size < 4) {
                                         attachments += AiMediaAttachment("image/jpeg", bytes, "${f.nameWithoutExtension}_${idx + 1}.jpg")
@@ -921,16 +926,15 @@ private fun VaultItemDetailView(
             }
             val (sys, user) = DocumentVaultEngine.buildExtractPrompts(item, ocrText)
             val res = rt.onAskAssistAi(sys, user, attachments)
-            busyText = null
             res.onSuccess { raw ->
                 DocumentVaultEngine.parseExtractResponse(raw)
                     .onSuccess { extracted ->
                         vaultStore.applyAiExtraction(item.id, extracted)
-                        Toast.makeText(context, "已提取 ${extracted.fields.size} 项字段", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(appContext, "已提取 ${extracted.fields.size} 项字段", Toast.LENGTH_SHORT).show()
                     }
-                    .onFailure { err -> Toast.makeText(context, "解析失败：${err.message}", Toast.LENGTH_SHORT).show() }
+                    .onFailure { err -> Toast.makeText(appContext, "解析失败：${err.message}", Toast.LENGTH_SHORT).show() }
             }.onFailure { err ->
-                Toast.makeText(context, err.message ?: "AI 识别失败", Toast.LENGTH_SHORT).show()
+                Toast.makeText(appContext, err.message ?: "AI 识别失败", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1026,6 +1030,7 @@ private fun VaultItemDetailView(
                     rotationY = flipAngle
                     cameraDistance = 14f * density.density
                 }
+                .clip(RoundedCornerShape(16.dp))
                 .yorozuyaClickable(pressedScale = 0.99f) {
                     when {
                         canFlipTwoSides -> flipped = !flipped
@@ -1052,7 +1057,10 @@ private fun VaultItemDetailView(
                                     bitmap = pdfBmp.asImageBitmap(),
                                     contentDescription = pageToShow.label,
                                     contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxSize(),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(10.dp)
+                                        .clip(RoundedCornerShape(8.dp)),
                                 )
                             } else {
                                 Column(
@@ -1114,6 +1122,7 @@ private fun VaultItemDetailView(
                                 .align(Alignment.TopEnd)
                                 .padding(10.dp)
                                 .size(32.dp)
+                                .clip(CircleShape)
                                 .yorozuyaClickable(pressedScale = 0.92f, haptic = true) {
                                     lightboxStartIndex = activePageIdx.coerceIn(0, lightboxItems.lastIndex)
                                 },
@@ -1130,8 +1139,8 @@ private fun VaultItemDetailView(
                     } else {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = Color(0xD6141210),
-                            border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.45f)),
+                            color = Color(0xCC141210),
+                            border = BorderStroke(1.dp, extColors.brandWarm.copy(alpha = 0.35f)),
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .padding(10.dp),
@@ -1148,7 +1157,7 @@ private fun VaultItemDetailView(
                                     modifier = Modifier.size(12.dp),
                                 )
                                 Text(
-                                    text = if (isPdfStage) "点击查看 PDF (${lightboxItems.size} 页)" else "点击查看大图",
+                                    text = if (isPdfStage) "查看 PDF (${lightboxItems.size} 页)" else "查看大图",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = Color(0xFFEFE9DE),
                                 )
@@ -1165,8 +1174,14 @@ private fun VaultItemDetailView(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val stageMetaLabel = when {
+                item.pages.isEmpty() -> "示例"
+                isPdfStage && lightboxItems.size > 1 -> "PDF · 共 ${lightboxItems.size} 页"
+                isPdfStage -> "PDF"
+                else -> "共 ${item.pages.size} 页"
+            }
             Text(
-                text = if (item.pages.isEmpty()) "示例预览" else "${item.pages.size} 页原件 · 仅存本机",
+                text = stageMetaLabel,
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1440,7 +1455,7 @@ private fun VaultItemDetailView(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (item.qaHistory.isEmpty()) "条款速问" else "条款速问（${item.qaHistory.size} 条已存本机）",
+                        text = if (item.qaHistory.isEmpty()) "条款速问" else "条款速问 · ${item.qaHistory.size} 条",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1472,8 +1487,7 @@ private fun VaultItemDetailView(
                         enabled = busyText == null && qaQuestion.isNotBlank(),
                         onClick = {
                             val q = qaQuestion.trim()
-                            scope.launch {
-                                busyText = "正在查阅文件条款…"
+                            vaultStore.launchItemTask(item.id, "正在查阅文件条款…") {
                                 val mode = PocketToolAiAssistEngine.resolveAssistMode(assistRuntime.config)
                                 val useLocalOcr = mode == ToolAssistModelMode.ON_DEVICE_LOCAL && !assistRuntime.config.toolAssistLocalVision
                                 val ocr = extractOcrForItem()
@@ -1483,7 +1497,7 @@ private fun VaultItemDetailView(
                                         item.pages.take(3).forEach { page ->
                                             val f = vaultStore.resolvePageFile(page)
                                             if (f.exists()) {
-                                                val pagesBytes = readCompressedJpegPages(context, Uri.fromFile(f), maxPdfPages = 3)
+                                                val pagesBytes = readCompressedJpegPages(appContext, Uri.fromFile(f), maxPdfPages = 3)
                                                 pagesBytes.forEachIndexed { idx, bytes ->
                                                     if (attachments.size < 4) {
                                                         attachments += AiMediaAttachment(
@@ -1498,76 +1512,86 @@ private fun VaultItemDetailView(
                                     }
                                 }
                                 if (ocr.isBlank() && attachments.isEmpty() && item.pages.isNotEmpty()) {
-                                    busyText = null
-                                    Toast.makeText(context, "未能读取到该文件的文字或页面图片", Toast.LENGTH_SHORT).show()
-                                    return@launch
+                                    Toast.makeText(appContext, "未能读取到该文件的文字或页面图片", Toast.LENGTH_SHORT).show()
+                                    return@launchItemTask
                                 }
                                 val (sys, user) = DocumentVaultEngine.buildContractQaPrompts(item, q, ocr)
                                 val res = assistRuntime.onAskAssistAi(sys, user, attachments)
-                                busyText = null
                                 res.onSuccess { ans ->
                                     vaultStore.appendQaEntry(item.id, q, ans)
                                     qaQuestion = ""
                                 }.onFailure { err ->
-                                    Toast.makeText(context, err.message ?: "追问失败", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(appContext, err.message ?: "追问失败", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         },
                     )
                 }
-                item.qaHistory.forEach { entry ->
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = extColors.cardSurface,
-                        border = BorderStroke(1.dp, extColors.hairline),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                item.qaHistory.asReversed().forEach { entry ->
+                    androidx.compose.runtime.key(entry.id) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = extColors.cardSurface,
+                            border = BorderStroke(1.dp, extColors.hairline),
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(
-                                    text = "问：${entry.question}",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = extColors.brandWarm,
-                                    modifier = Modifier.weight(1f),
-                                )
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.ContentCopy,
-                                        contentDescription = "复制回答",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier
-                                            .size(15.dp)
-                                            .yorozuyaClickable {
-                                                copyPocketText(context, entry.answer, "已复制回答")
-                                            },
+                                    Text(
+                                        text = "问：${entry.question}",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = extColors.brandWarm,
+                                        modifier = Modifier.weight(1f),
                                     )
-                                    Icon(
-                                        imageVector = Icons.Outlined.Close,
-                                        contentDescription = "删除记录",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier
-                                            .size(15.dp)
-                                            .yorozuyaClickable {
-                                                scope.launch { vaultStore.deleteQaEntry(item.id, entry.id) }
-                                            },
-                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .yorozuyaClickable(pressedScale = 0.9f, haptic = true) {
+                                                    copyPocketText(context, entry.answer, "已复制回答")
+                                                }
+                                                .padding(4.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.ContentCopy,
+                                                contentDescription = "复制回答",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .yorozuyaClickable(pressedScale = 0.9f, haptic = true) {
+                                                    scope.launch { vaultStore.deleteQaEntry(item.id, entry.id) }
+                                                }
+                                                .padding(4.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Close,
+                                                contentDescription = "删除记录",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                        }
+                                    }
                                 }
+                                HorizontalDivider(color = extColors.hairline.copy(alpha = 0.6f))
+                                YorozuyaMarkdown(
+                                    markdown = entry.answer,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                             }
-                            HorizontalDivider(color = extColors.hairline.copy(alpha = 0.6f))
-                            YorozuyaMarkdown(
-                                markdown = entry.answer,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
                         }
                     }
                 }
@@ -1628,7 +1652,7 @@ private fun VaultItemDetailView(
             },
         ) {
             Text(
-                text = "将从本机证件夹列表中移除该条目。",
+                text = "确认从证件夹移除该条目？",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1907,7 +1931,7 @@ private fun AddVaultItemDialog(
             }
             if (selectedUris.isNotEmpty()) {
                 Text(
-                    text = "已选择 ${selectedUris.size} 份原件，将无损存入本机私有目录。",
+                    text = "已选择 ${selectedUris.size} 个文件",
                     style = MaterialTheme.typography.labelSmall,
                     color = extColors.brandWarm,
                 )
