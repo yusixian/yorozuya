@@ -352,6 +352,46 @@ CREATE TABLE IF NOT EXISTS "app_release_deltas" (
   "created_at" timestamp NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS "app_release_deltas_release_idx" ON "app_release_deltas" ("release_id");
+
+CREATE TABLE IF NOT EXISTS "encrypted_sync_items" (
+  "server_seq" bigserial PRIMARY KEY NOT NULL,
+  "user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+  "entity_id" text NOT NULL,
+  "entity_type" text NOT NULL,
+  "key_version" integer NOT NULL DEFAULT 1,
+  "iv_base64" text NOT NULL,
+  "ciphertext_base64" text NOT NULL,
+  "ciphertext_sha256" text NOT NULL,
+  "updated_at" timestamp NOT NULL,
+  "deleted_at" timestamp,
+  "created_at" timestamp NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "encrypted_sync_items_user_entity_uidx" ON "encrypted_sync_items" ("user_id", "entity_type", "entity_id");
+CREATE INDEX IF NOT EXISTS "encrypted_sync_items_user_seq_idx" ON "encrypted_sync_items" ("user_id", "server_seq");
+
+CREATE TABLE IF NOT EXISTS "encrypted_sync_blobs" (
+  "id" text PRIMARY KEY NOT NULL,
+  "user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+  "storage_object_id" text REFERENCES "storage_objects"("id") ON DELETE SET NULL,
+  "key_version" integer NOT NULL DEFAULT 1,
+  "iv_base64" text NOT NULL,
+  "ciphertext_sha256" text NOT NULL,
+  "size_bytes" bigint NOT NULL,
+  "created_at" timestamp NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS "encrypted_sync_blobs_user_idx" ON "encrypted_sync_blobs" ("user_id");
+
+CREATE TABLE IF NOT EXISTS "sync_key_handoffs" (
+  "code" text PRIMARY KEY NOT NULL,
+  "user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+  "sender_public_key_x963_base64" text NOT NULL,
+  "iv_base64" text NOT NULL,
+  "ciphertext_base64" text NOT NULL,
+  "expires_at" timestamp NOT NULL,
+  "consumed_at" timestamp,
+  "created_at" timestamp NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS "sync_key_handoffs_user_idx" ON "sync_key_handoffs" ("user_id");
 `;
 
 /**

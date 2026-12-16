@@ -1,0 +1,110 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="yoru-kissa"] {
+  --bg-canvas: #141210;
+  --bg-surface: #1d1a17;
+  --bg-elevated: #25211d;
+  --bg-subtle: #2e2924;
+  --border-hairline: #332d27;
+  --ink-primary: #f3ece1;
+  --ink-secondary: #b8ae9e;
+  --ink-muted: #847a6c;
+  --accent-primary: #e2a857;
+  --accent-primary-ink: #1b140a;
+  --accent-secondary: #d46a4c;
+  --status-ok: #78b382;
+  --status-warn: #e2a857;
+  --status-danger: #de6b5d;
+  color-scheme: dark;
+}
+
+[data-theme="kinari-washi"] {
+  --bg-canvas: #faf6ee;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f5efe3;
+  --bg-subtle: #ede5d6;
+  --border-hairline: #dfd5c5;
+  --ink-primary: #1f1d1a;
+  --ink-secondary: #5c554a;
+  --ink-muted: #8b8173;
+  --accent-primary: #2f4858;
+  --accent-primary-ink: #faf6ee;
+  --accent-secondary: #c84b31;
+  --status-ok: #2f7d4d;
+  --status-warn: #b87314;
+  --status-danger: #c0392b;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family:
+    "Inter",
+    "Hiragino Sans",
+    "Noto Sans SC",
+    "Noto Sans JP",
+    system-ui,
+    -apple-system,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.prose-yorozuya {
+  line-height: 1.72;
+  font-size: 0.94rem;
+}
+.prose-yorozuya h1,
+.prose-yorozuya h2,
+.prose-yorozuya h3 {
+  font-weight: 650;
+  margin-top: 1.15em;
+  margin-bottom: 0.5em;
+  color: var(--ink-primary);
+}
+.prose-yorozuya h2 {
+  font-size: 1.08rem;
+  border-bottom: 1px solid var(--border-hairline);
+  padding-bottom: 0.35rem;
+}
+.prose-yorozuya p {
+  margin: 0.55em 0;
+}
+.prose-yorozuya ul,
+.prose-yorozuya ol {
+  padding-left: 1.35rem;
+  margin: 0.5em 0;
+}
+.prose-yorozuya li {
+  margin: 0.25em 0;
+}
+.prose-yorozuya code {
+  background: var(--bg-subtle);
+  padding: 0.12rem 0.35rem;
+  border-radius: 0.3rem;
+  font-size: 0.85em;
+}
+.prose-yorozuya table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.75rem 0;
+  font-size: 0.88rem;
+}
+.prose-yorozuya th,
+.prose-yorozuya td {
+  border: 1px solid var(--border-hairline);
+  padding: 0.45rem 0.65rem;
+  text-align: left;
+}
+.prose-yorozuya th {
+  background: var(--bg-elevated);
+}

@@ -1,0 +1,6 @@
+Derived/
+*.xcodeproj/
+*.xcworkspace/
+.build/
+Tuist/.build/
+build/

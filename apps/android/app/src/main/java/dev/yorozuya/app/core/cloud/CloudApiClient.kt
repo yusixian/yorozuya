@@ -286,6 +286,85 @@ class CloudApiClient(
         }
     }
 
+    suspend fun pullEncryptedSync(
+        baseUrl: String,
+        token: String,
+        cursor: String = "0",
+        limit: Int = 200,
+    ): Result<CloudSyncPullResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanBase = normalizeBaseUrl(baseUrl)
+            val req = baseRequestBuilder(
+                "$cleanBase/api/v1/sync/pull?cursor=${cursor.trim()}&limit=$limit",
+                token,
+            ).get().build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (resp.code == 401) throw CloudUnauthorizedException("云端登录已失效，请重新登录或扫码配对")
+                if (!resp.isSuccessful) throw IOException(extractErrorMessage(raw, resp.code))
+                json.decodeFromString<CloudSyncPullResponse>(raw)
+            }
+        }
+    }
+
+    suspend fun pushEncryptedSync(
+        baseUrl: String,
+        token: String,
+        items: List<CloudEncryptedSyncEnvelopeDto>,
+    ): Result<CloudSyncPushResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanBase = normalizeBaseUrl(baseUrl)
+            val bodyJson = json.encodeToString(CloudSyncPushPayload(items = items))
+            val req = baseRequestBuilder("$cleanBase/api/v1/sync/push", token)
+                .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (resp.code == 401) throw CloudUnauthorizedException("云端登录已失效，请重新登录或扫码配对")
+                if (!resp.isSuccessful) throw IOException(extractErrorMessage(raw, resp.code))
+                json.decodeFromString<CloudSyncPushResponse>(raw)
+            }
+        }
+    }
+
+    suspend fun postSyncKeyHandoff(
+        baseUrl: String,
+        token: String,
+        payload: CloudKeyHandoffUploadPayload,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanBase = normalizeBaseUrl(baseUrl)
+            val bodyJson = json.encodeToString(payload)
+            val req = baseRequestBuilder("$cleanBase/api/v1/sync/key-handoff", token)
+                .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (resp.code == 401) throw CloudUnauthorizedException("云端登录已失效，请重新登录或扫码配对")
+                if (!resp.isSuccessful) throw IOException(extractErrorMessage(raw, resp.code))
+            }
+        }
+    }
+
+    suspend fun claimSyncKeyHandoff(
+        baseUrl: String,
+        token: String,
+        code: String,
+    ): Result<CloudKeyHandoffClaimResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanBase = normalizeBaseUrl(baseUrl)
+            val req = baseRequestBuilder("$cleanBase/api/v1/sync/key-handoff/${code.trim().uppercase()}", token)
+                .get()
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (resp.code == 401) throw CloudUnauthorizedException("云端登录已失效，请重新登录或扫码配对")
+                if (!resp.isSuccessful) throw IOException(extractErrorMessage(raw, resp.code))
+                json.decodeFromString<CloudKeyHandoffClaimResponse>(raw)
+            }
+        }
+    }
+
     private fun baseRequestBuilder(url: String, token: String? = null): Request.Builder {
         val origin = runCatching {
             val uri = java.net.URI(url)

@@ -53,7 +53,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -87,6 +89,7 @@ fun CloudAccountAndFeedbackSection(
     onOpenBugReport: () -> Unit,
 ) {
     val extColors = LocalYorozuyaColors.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val state by cloudSessionManager.state.collectAsState()
 
@@ -97,6 +100,7 @@ fun CloudAccountAndFeedbackSection(
     var password by remember { mutableStateOf("") }
     var nickname by remember { mutableStateOf("") }
     var inviteCode by remember { mutableStateOf("") }
+    var importRecoveryInput by remember { mutableStateOf("") }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // 账号与云端配置同步卡片
@@ -204,6 +208,107 @@ fun CloudAccountAndFeedbackSection(
                             Icon(Icons.Outlined.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("退出", fontSize = 13.sp)
+                        }
+                    }
+
+                    // 端到端加密跨端同步（Web / Apple 互通）
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Key,
+                                contentDescription = null,
+                                tint = extColors.brandWarm,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "端到端加密同步（Web / Apple 互通）",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Text(
+                            text = "记录、问答、证件夹与日本地址夹均在本地 AES-256-GCM 加密后上传，服务端仅存密文。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+
+                        val recoveryKey = state.e2eeRecoveryKey
+                        if (!recoveryKey.isNullOrBlank()) {
+                            Text(
+                                text = recoveryKey,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = extColors.brandWarm,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = { clipboard.setText(AnnotatedString(recoveryKey)) },
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("复制 Recovery Key", fontSize = 12.sp)
+                                }
+                                Button(
+                                    onClick = { scope.launch { cloudSessionManager.pushAllDataWithE2ee() } },
+                                    enabled = !state.e2eeSyncBusy,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(
+                                        if (state.e2eeSyncBusy) "加密推送中..." else "立即加密同步",
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                            }
+                        } else {
+                            Button(
+                                onClick = { cloudSessionManager.generateE2eeRecoveryKey() },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("开启 E2EE 同步（生成主密钥）", fontSize = 13.sp)
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = importRecoveryInput,
+                                onValueChange = { importRecoveryInput = it },
+                                label = { Text("导入已有 Recovery Key", fontSize = 11.sp) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    if (importRecoveryInput.isNotBlank()) {
+                                        val r = cloudSessionManager.importE2eeRecoveryKey(importRecoveryInput)
+                                        if (r.isSuccess) importRecoveryInput = ""
+                                    }
+                                },
+                            ) {
+                                Text("导入", fontSize = 12.sp)
+                            }
+                        }
+
+                        state.e2eeSyncMessage?.let { msg ->
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = extColors.brandWarm,
+                            )
                         }
                     }
                 } else {

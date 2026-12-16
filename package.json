@@ -1,0 +1,13 @@
+{
+  "name": "yorozuya-workspace",
+  "private": true,
+  "scripts": {
+    "core:typecheck": "pnpm --filter @yorozuya/core typecheck",
+    "core:test": "pnpm --filter @yorozuya/core test",
+    "web:dev": "pnpm --filter @yorozuya/web dev",
+    "web:typecheck": "pnpm --filter @yorozuya/web typecheck",
+    "web:test": "pnpm --filter @yorozuya/web test",
+    "web:build": "pnpm --filter @yorozuya/web build",
+    "guardrails": "python3 scripts/check_repo_guardrails.py"
+  }
+}

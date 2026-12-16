@@ -1,5 +1,6 @@
 import {
   bigint,
+  bigserial,
   boolean,
   index,
   integer,
@@ -470,4 +471,76 @@ export const userWebSearchAssignments = pgTable(
     uniqueIndex("user_web_search_assignment_unique_idx").on(table.userId, table.profileId),
     index("user_web_search_assignment_user_idx").on(table.userId),
   ],
+);
+
+/**
+ * 端到端加密（E2EE）增量同步密文信封表（服务端永不接触明文）。
+ */
+export const encryptedSyncItems = pgTable(
+  "encrypted_sync_items",
+  {
+    serverSeq: bigserial("server_seq", { mode: "bigint" }).primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    entityId: text("entity_id").notNull(),
+    entityType: text("entity_type").notNull(), // "record" | "vault_item" | "pocket_config"
+    keyVersion: integer("key_version").notNull().default(1),
+    ivBase64: text("iv_base64").notNull(),
+    ciphertextBase64: text("ciphertext_base64").notNull(),
+    ciphertextSha256: text("ciphertext_sha256").notNull(),
+    updatedAt: timestamp("updated_at").notNull(),
+    deletedAt: timestamp("deleted_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("encrypted_sync_items_user_entity_uidx").on(
+      table.userId,
+      table.entityType,
+      table.entityId,
+    ),
+    index("encrypted_sync_items_user_seq_idx").on(table.userId, table.serverSeq),
+  ],
+);
+
+/**
+ * 客户端已加密的不可变二进制附件索引表（密文体存于 S3/R2 或本地目录）。
+ */
+export const encryptedSyncBlobs = pgTable(
+  "encrypted_sync_blobs",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    storageObjectId: text("storage_object_id").references(() => storageObjects.id, {
+      onDelete: "set null",
+    }),
+    keyVersion: integer("key_version").notNull().default(1),
+    ivBase64: text("iv_base64").notNull(),
+    ciphertextSha256: text("ciphertext_sha256").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [index("encrypted_sync_blobs_user_idx").on(table.userId)],
+);
+
+/**
+ * 一次性 ECDH 密钥配对中转表（TTL 120s，读后即焚）。
+ */
+export const syncKeyHandoffs = pgTable(
+  "sync_key_handoffs",
+  {
+    code: text("code").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    senderPublicKeyX963Base64: text("sender_public_key_x963_base64").notNull(),
+    ivBase64: text("iv_base64").notNull(),
+    ciphertextBase64: text("ciphertext_base64").notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    consumedAt: timestamp("consumed_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [index("sync_key_handoffs_user_idx").on(table.userId)],
 );

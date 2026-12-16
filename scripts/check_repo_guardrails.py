@@ -44,7 +44,7 @@ SECRET_PATTERNS = [
 ]
 
 TEXT_EXTENSIONS = {
-    ".kt", ".kts", ".java", ".xml", ".json", ".ts", ".tsx", ".js", ".mjs", ".cjs",
+    ".kt", ".kts", ".java", ".swift", ".xml", ".json", ".ts", ".tsx", ".js", ".mjs", ".cjs",
     ".py", ".sh", ".yml", ".yaml", ".md", ".properties", ".pro", ".toml",
 }
 
@@ -77,13 +77,18 @@ def git_tracked_and_staged_files() -> list[str]:
     return sorted(files)
 
 
-def check_ssot_prompts(errors: list[str]) -> None:
+def check_ssot_prompts(files: list[str], errors: list[str]) -> None:
     forbidden_prompts = REPO_ROOT / "apps/android/app/src/main/assets/prompts.json"
     forbidden_spec_prompts = REPO_ROOT / "apps/android/app/src/main/assets/spec/prompts.json"
     for p in (forbidden_prompts, forbidden_spec_prompts):
         if p.exists():
             errors.append(
                 f"[SSOT] 禁止在 {p.relative_to(REPO_ROOT)} 手工存放静态 prompts.json，必须由 packages/spec/presets/prompts.json 构建期同步。"
+            )
+    for rel in files:
+        if rel.endswith("/prompts.json") and rel != "packages/spec/presets/prompts.json":
+            errors.append(
+                f"[SSOT] 禁止将静态 prompts.json 纳入 Git 追踪: {rel}（唯一事实源为 packages/spec/presets/prompts.json）。"
             )
 
 
@@ -154,7 +159,7 @@ def main() -> int:
     errors: list[str] = []
     files = git_tracked_and_staged_files()
 
-    check_ssot_prompts(errors)
+    check_ssot_prompts(files, errors)
     check_forbidden_tracked_files(files, errors)
     check_m3_primitives(errors)
     check_secrets(files, errors)

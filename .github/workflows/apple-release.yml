@@ -1,0 +1,64 @@
+name: Apple CI & macOS Sparkle Release
+
+on:
+  push:
+    tags:
+      - "apple-v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 0.1.0)"
+        required: false
+        default: "0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  test-and-release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Tuist
+        run: brew install tuist
+
+      - name: Resolve dependencies and generate workspace
+        working-directory: apps/apple
+        run: tuist install && tuist generate --no-open
+
+      - name: Run YorozuyaCore Swift tests (including cross-platform E2EE vectors)
+        working-directory: apps/apple
+        run: |
+          xcodebuild test \
+            -workspace Yorozuya.xcworkspace \
+            -scheme YorozuyaCore \
+            -destination 'platform=macOS'
+
+      - name: Build YorozuyaIOS (Simulator)
+        working-directory: apps/apple
+        run: |
+          xcodebuild build \
+            -workspace Yorozuya.xcworkspace \
+            -scheme YorozuyaIOS \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Archive & package macOS Release (on tag)
+        if: startsWith(github.ref, 'refs/tags/apple-v')
+        working-directory: apps/apple
+        env:
+          SPARKLE_ED_PUBLIC_KEY: ${{ secrets.SPARKLE_ED_PUBLIC_KEY }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#apple-v}"
+          xcodebuild archive \
+            -workspace Yorozuya.xcworkspace \
+            -scheme YorozuyaMac \
+            -configuration Release \
+            -archivePath build/YorozuyaMac.xcarchive \
+            MARKETING_VERSION="${VERSION}" \
+            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}"
+          APP="build/YorozuyaMac.xcarchive/Products/Applications/YorozuyaMac.app"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "build/Yorozuya-v${VERSION}-macOS.zip"

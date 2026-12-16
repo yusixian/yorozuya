@@ -190,3 +190,50 @@ data class CloudAiUsageBatchPayload(
 data class CloudAiUsageBatchResponse(
     val accepted: Int = 0,
 )
+
+@Serializable
+data class CloudEncryptedSyncEnvelopeDto(
+    val id: String,
+    val entityType: String,
+    val keyVersion: Int = 1,
+    val ivBase64: String,
+    val ciphertextBase64: String,
+    val ciphertextSha256: String,
+    val updatedAt: String,
+    val deletedAt: String? = null,
+    val serverSeq: String? = null,
+)
+
+@Serializable
+data class CloudSyncPullResponse(
+    val nextCursor: String = "0",
+    val hasMore: Boolean = false,
+    val items: List<CloudEncryptedSyncEnvelopeDto> = emptyList(),
+)
+
+@Serializable
+data class CloudSyncPushPayload(
+    val items: List<CloudEncryptedSyncEnvelopeDto>,
+)
+
+@Serializable
+data class CloudSyncPushResponse(
+    val accepted: Int = 0,
+    val serverCursor: String = "0",
+    val conflicts: List<String> = emptyList(),
+)
+
+@Serializable
+data class CloudKeyHandoffUploadPayload(
+    val code: String,
+    val senderPublicKeyX963Base64: String,
+    val ivBase64: String,
+    val ciphertextBase64: String,
+)
+
+@Serializable
+data class CloudKeyHandoffClaimResponse(
+    val senderPublicKeyX963Base64: String,
+    val ivBase64: String,
+    val ciphertextBase64: String,
+)

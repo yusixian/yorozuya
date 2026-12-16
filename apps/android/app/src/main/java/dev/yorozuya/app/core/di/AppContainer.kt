@@ -239,6 +239,8 @@ class AppContainer(context: Context) {
             userPreferences = userPreferences,
             mapProviderConfigStore = mapProviderConfigStore,
             webSearchConfigStore = webSearchConfigStore,
+            documentVaultStore = documentVaultStore,
+            pocketToolConfigStore = pocketToolConfigStore,
         )
     }
 }

@@ -1,0 +1,51 @@
+{
+  "schemaVersion": "1.0.0",
+  "algorithm": "HKDF-SHA256 + AES-256-GCM",
+  "hkdfSalt": "yorozuya-e2ee-v1",
+  "smkHex": "0b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4",
+  "recoveryKey": "YORO-BMJB-SIBH-FY2T-YQ2K-KFMF-6ZTN-OR5Y-FCMQ-S6PK-LLFT-XLA4-RT6W-3XSA",
+  "vectors": [
+    {
+      "scope": "record",
+      "userId": "user-demo-001",
+      "entityType": "record",
+      "entityId": "0195a000-0000-7000-8000-000000000001",
+      "keyVersion": 1,
+      "aad": "user-demo-001:record:0195a000-0000-7000-8000-000000000001:1",
+      "subKeyHex": "c8d00f3f0408344e748d25e3684a1fd7f5156830afa715f6b5a5f5abf722aa32",
+      "ivHex": "000102030405060708090a0b",
+      "ivBase64": "AAECAwQFBgcICQoL",
+      "plaintextBase64": "eyJ0aXRsZSI6IuS4lueUsOiwt+WMuuW9ueaJgCDkvY/msJHnqI7pgJrnn6UiLCJzdW1tYXJ5Ijoi56ysMeacn+aIquatoiAyMDI2LTA2LTMw77yM5Y+v5L6/5Yip5bqX5omr56CB57y06LS5IiwidG9vbFR5cGUiOiJ2aXNpb24ifQ==",
+      "ciphertextBase64": "pqeRlMWulDTU+ZHLYBaYW9Pd1ZCh4lpaTHYqzZgb/w6/8FTopJSfN32CGoLiA5UlHABiVJ/7qp4ZME4kudGpWyacd/HL+7uETzcKNZmRLkfttS5Y2LONGTnORforwNi2Sis3dAn5qcep0mrkIWwRZcDg1cTOwPaU28tYcuzeUSBIWcphGEuc9qGqFBFj0B4USEQ=",
+      "ciphertextSha256": "f5e3a10b141c68f8a8721ac6d0148cc24ac5e0dff93a51d09aa04c067f247db1"
+    },
+    {
+      "scope": "vault",
+      "userId": "user-demo-001",
+      "entityType": "vault_item",
+      "entityId": "0195a000-0000-7000-8000-000000000002",
+      "keyVersion": 1,
+      "aad": "user-demo-001:vault_item:0195a000-0000-7000-8000-000000000002:1",
+      "subKeyHex": "9f9715fd5eae31df9805ea62258c940efb4f6d7978de609af02c76167ad5380c",
+      "ivHex": "101112131415161718191a1b",
+      "ivBase64": "EBESExQVFhcYGRob",
+      "plaintextBase64": "eyJraW5kIjoiYWRkcmVzc19jYXJkIiwidGl0bGUiOiLoh6rlroXkvY/miYDvvIjomZrmnoTnpLrkvovvvIkiLCJwb3N0YWxDb2RlIjoiMTU0LTAwMDQiLCJhZGRyZXNzSmEiOiLmnbHkuqzpg73kuJbnlLDosLfljLrlpKrlrZDloIIxLTItMyDjg6Hjgr7jg7PmoZwyMDEiLCJrYXRha2FuYU5hbWUiOiLjg6Tjg57jg4Ag44OP44OK44KzIn0=",
+      "ciphertextBase64": "7evMVeXV6tFq1FKETGT4j6PuDlNmTR7JnynUGonkceulhrG1CnVcBeMh/oDE4TzVkWgtZ/hewOC1Le7kJa97leU2CzuCcKiVa/ikany0wu12SDjF8SpLlsNMbB6oM7cWlqvoHUtXif84iLYrmqOpPpigxJLdXViLHctOhYcoSF0Ll9fjSse9KXKmn8/ceDVZR84dgKRKsvBLS/UJC9qdadLjkTDDQy/+VSYSDawez6zaR494JMl/WsilqD2ojIy3CiG9+jqn2GRvKupxPb+R",
+      "ciphertextSha256": "0a1fb1b93f2f24b423a833befc60b3040009886ac005fc4beb374190b2509c8b"
+    },
+    {
+      "scope": "blob",
+      "userId": "user-demo-001",
+      "entityType": "blob",
+      "entityId": "0195a000-0000-7000-8000-000000000003",
+      "keyVersion": 1,
+      "aad": "user-demo-001:blob:0195a000-0000-7000-8000-000000000003:1",
+      "subKeyHex": "27fd78b4a7bef28369dcd989e7636aadc44304d498d64cad66f12a021b0052a6",
+      "ivHex": "202122232425262728292a2b",
+      "ivBase64": "ICEiIyQlJicoKSor",
+      "plaintextBase64": "WU9ST1pVWUEtREVNTy1FTkNSWVBURUQtRE9DVU1FTlQtUEFZTE9BRC1WMQ==",
+      "ciphertextBase64": "fIdGK4nUO/hU+O4lUcLAiLucwmuMiNjeQqwQ35DlBwrN5MSCrn0g8JvfVlfea5MXTcrcoJE5DKtPROQ=",
+      "ciphertextSha256": "3eedb11dce9ef714634c7a11a6e75ea1291b3d8a4ffbc4add92f97a527c5e0e9"
+    }
+  ]
+}

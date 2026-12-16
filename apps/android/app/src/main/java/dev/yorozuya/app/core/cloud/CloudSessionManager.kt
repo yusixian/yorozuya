@@ -33,6 +33,9 @@ data class CloudSessionUiState(
     val lastSyncAt: String = "",
     val statusMessage: String? = null,
     val isError: Boolean = false,
+    val e2eeRecoveryKey: String? = null,
+    val e2eeSyncBusy: Boolean = false,
+    val e2eeSyncMessage: String? = null,
 )
 
 /**
@@ -48,7 +51,16 @@ class CloudSessionManager(
     private val userPreferences: UserPreferencesRepository,
     private val mapProviderConfigStore: dev.yorozuya.app.core.places.MapProviderConfigStore? = null,
     private val webSearchConfigStore: dev.yorozuya.app.core.search.WebSearchConfigStore? = null,
+    private val documentVaultStore: dev.yorozuya.app.tools.vault.DocumentVaultStore? = null,
+    private val pocketToolConfigStore: dev.yorozuya.app.tools.pocket.PocketToolConfigStore? = null,
 ) {
+    private val e2eeSyncService = AndroidE2eeSyncService(
+        apiClient = apiClient,
+        secretStore = secretStore,
+        repository = repository,
+        documentVaultStore = documentVaultStore,
+        pocketToolConfigStore = pocketToolConfigStore,
+    )
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val usageSyncInFlight = AtomicBoolean(false)
     private val usageSyncPending = AtomicBoolean(false)
@@ -70,6 +82,7 @@ class CloudSessionManager(
                     userRole = prefs.cloudUserRole.ifBlank { "user" },
                     syncedProviderCount = cloudCount,
                     lastSyncAt = prefs.lastCloudSyncAt,
+                    e2eeRecoveryKey = e2eeSyncService.currentRecoveryKey(),
                 )
             }
         }
@@ -168,6 +181,7 @@ class CloudSessionManager(
         return res.fold(
             onSuccess = { bootstrap ->
                 val syncedCount = repository.syncCloudManagedProviders(bootstrap.aiProfiles)
+                secretStore.putSecret(CLOUD_USER_ID_SECRET_REF, bootstrap.user.id)
                 val syncedMapCount = mapProviderConfigStore?.syncCloudManagedMapProviders(bootstrap.mapProfiles) ?: 0
                 webSearchConfigStore?.syncCloudManagedWebSearchProviders(bootstrap.webSearchProfiles)
                 val now = TimeUtil.nowIsoUtc()
@@ -405,8 +419,86 @@ class CloudSessionManager(
         }
     }.getOrNull()
 
+    fun generateE2eeRecoveryKey(): String {
+        val key = e2eeSyncService.generateNewSyncKey()
+        _state.update {
+            it.copy(
+                e2eeRecoveryKey = key,
+                e2eeSyncMessage = "已生成新的 256-bit 加密主密钥，请复制到 Web / Apple 端或 1Password 备份。",
+            )
+        }
+        return key
+    }
+
+    fun importE2eeRecoveryKey(rawKey: String): Result<String> {
+        val res = e2eeSyncService.importRecoveryKey(rawKey)
+        res.fold(
+            onSuccess = { normalized ->
+                _state.update {
+                    it.copy(
+                        e2eeRecoveryKey = normalized,
+                        e2eeSyncMessage = "Recovery Key 导入成功，可以立即同步。",
+                    )
+                }
+            },
+            onFailure = { e ->
+                _state.update {
+                    it.copy(e2eeSyncMessage = e.message ?: "Recovery Key 格式无效")
+                }
+            },
+        )
+        return res
+    }
+
+    suspend fun pushAllDataWithE2ee(): Result<E2eeSyncSummary> {
+        val baseUrl = getEffectiveBaseUrl()
+        val token = getSessionToken()
+        if (baseUrl.isBlank() || token.isNullOrBlank()) {
+            val msg = "请先登录云端 Portal"
+            _state.update { it.copy(e2eeSyncMessage = msg) }
+            return Result.failure(IllegalStateException(msg))
+        }
+        _state.update { it.copy(e2eeSyncBusy = true, e2eeSyncMessage = "正在端到端加密并推送...") }
+
+        var userId = secretStore.getSecret(CLOUD_USER_ID_SECRET_REF).orEmpty()
+        if (userId.isBlank()) {
+            val boot = apiClient.fetchBootstrap(baseUrl, token).getOrNull()
+            if (boot != null) {
+                userId = boot.user.id
+                secretStore.putSecret(CLOUD_USER_ID_SECRET_REF, userId)
+            }
+        }
+        if (userId.isBlank()) {
+            val msg = "无法获取云端用户 ID，请先点一次「立即同步配置」"
+            _state.update { it.copy(e2eeSyncBusy = false, e2eeSyncMessage = msg) }
+            return Result.failure(IllegalStateException(msg))
+        }
+
+        val res = e2eeSyncService.pushAllToCloud(baseUrl, token, userId)
+        res.fold(
+            onSuccess = { summary ->
+                _state.update {
+                    it.copy(
+                        e2eeSyncBusy = false,
+                        e2eeSyncMessage = "已加密推送 ${summary.pushedRecords} 条记录与 ${summary.pushedVaultItems} 项证件/地址夹（打开 Web 端即可解密查看）",
+                    )
+                }
+            },
+            onFailure = { e ->
+                _state.update {
+                    it.copy(
+                        e2eeSyncBusy = false,
+                        e2eeSyncMessage = "加密同步失败：${e.message ?: "未知错误"}",
+                    )
+                }
+            },
+        )
+        return res
+    }
+
     companion object {
         const val SESSION_TOKEN_SECRET_REF = "ks:cloud_session_token"
+        const val CLOUD_USER_ID_SECRET_REF = "ks:cloud_user_id"
 
         private val SECRET_SANITIZE_REGEX = Regex(
             "(Bearer\\s+[A-Za-z0-9._~+/=-]{8,}|sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|ghp_[A-Za-z0-9]{20,})",

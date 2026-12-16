@@ -14,7 +14,7 @@ import { decryptSecret, encryptSecret, generateUuidV7, maskSecretPreview, sha256
 import { db, ensureDatabaseSchema } from "./db";
 import { storageObjects, storageSettings, user } from "./db/schema";
 
-export type StorageKind = "apk" | "bug_screenshot" | "user_backup";
+export type StorageKind = "apk" | "apk_delta" | "bug_screenshot" | "user_backup" | "sync_blob";
 
 export interface EffectiveS3Config {
   enabled: boolean;

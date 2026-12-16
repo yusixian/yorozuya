@@ -146,6 +146,9 @@ export function PortalNav({ active = "home", downloadHref, latestVersion }: Port
           >
             FAQ
           </Link>
+          <a href="/app/" className="nav-link">
+            Web 版
+          </a>
         </nav>
 
         <div className="flex items-center gap-2 sm:gap-2.5">
